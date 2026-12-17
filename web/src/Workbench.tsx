@@ -122,7 +122,10 @@ function WorkbenchInner({ project, timeline, picker, engine }: Props & { engine:
   const reloadList = useCallback(async () => {
     try {
       const list = await api.annotations(project.id);
-      setAnnotations(list.slice().sort(byTime));
+      // 晚到的列表不能覆盖事件推送带来的更新：同一条保留 rev 更高的
+      setAnnotations((prev) =>
+        list.map((a) => prev.find((p) => p.id === a.id && p.rev > a.rev) ?? a).sort(byTime),
+      );
       setListError(null);
     } catch (e) {
       setListError(errText(e));
@@ -131,8 +134,12 @@ function WorkbenchInner({ project, timeline, picker, engine }: Props & { engine:
 
   useEffect(() => {
     void reloadList();
+    let opened = false;
     return subscribeEvents(project.id, {
-      onOpen: () => void reloadList(), // 断线重连后事件不补发，重新拉取
+      onOpen: () => {
+        if (opened) void reloadList(); // 断线重连后事件不补发，重新拉取；首次连上不必重复拉
+        opened = true;
+      },
       onEvent: (ev) => {
         if (ev.type === 'annotation.changed' && ev.projectId === project.id) merge(ev.annotation);
       },
@@ -164,7 +171,7 @@ function WorkbenchInner({ project, timeline, picker, engine }: Props & { engine:
   /** 新建批注：定住画面、立即截图暂存（设计稿 3.3、4.2） */
   const startDraft = (region?: Region) => {
     engine.pause();
-    const t = engine.frame / cfg.fps;
+    const t = Math.min(cfg.duration, engine.frame / cfg.fps);
     engine.seek(t);
     const cap = captureRef.current;
     const shot = cap
@@ -184,7 +191,7 @@ function WorkbenchInner({ project, timeline, picker, engine }: Props & { engine:
   const saveDraft = async (text: string, linkLoop: boolean): Promise<boolean> => {
     const d = draft;
     if (!d) return false;
-    const snap = (x: number) => Math.round(x * cfg.fps) / cfg.fps;
+    const snap = (x: number) => Math.min(cfg.duration, Math.max(0, Math.round(x * cfg.fps) / cfg.fps));
     const loop = engine.loopRange;
     let time: AnnotationCreateInput['time'] = { start: d.t };
     if (linkLoop && loop) {
@@ -200,18 +207,19 @@ function WorkbenchInner({ project, timeline, picker, engine }: Props & { engine:
       toast(`保存失败：${errText(e)}`, 'error');
       return false;
     }
-    merge(created);
-    setSelectedId(created.id);
-    setDraft(null);
+    // 截图传完再交给编辑器，避免用户马上修改时撞上截图上传带来的 rev 变化
+    let latestAnn = created;
     const shot = await d.shot;
     if (shot) {
       try {
-        const r = await api.uploadShot(project.id, created.id, 'before', shot);
-        merge(r.annotation); // rev 加 1
+        latestAnn = (await api.uploadShot(project.id, created.id, 'before', shot)).annotation; // rev 加 1
       } catch (e) {
         toast(`截图上传失败：${errText(e)}`, 'error');
       }
     }
+    merge(latestAnn);
+    setSelectedId(created.id);
+    setDraft(null);
     return true;
   };
 
@@ -281,8 +289,13 @@ function WorkbenchInner({ project, timeline, picker, engine }: Props & { engine:
   };
 
   // ---------- 快捷键（设计稿 4.1） ----------
-  const latest = useRef({ engine, select, markIn, markOut, startDraft, filtered: [] as Annotation[], selected, draft });
-  latest.current = { engine, select, markIn, markOut, startDraft, filtered: applyFilter(annotations, filter), selected, draft };
+  const [showHelp, setShowHelp] = useState(false);
+  const [showWarn, setShowWarn] = useState(false);
+  const latest = useRef({ engine, select, markIn, markOut, startDraft, filtered: [] as Annotation[], selected, draft, overlay: false });
+  latest.current = {
+    engine, select, markIn, markOut, startDraft, filtered: applyFilter(annotations, filter), selected, draft,
+    overlay: showHelp || showWarn,
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -303,7 +316,7 @@ function WorkbenchInner({ project, timeline, picker, engine }: Props & { engine:
         const n = neighbor(s.filtered, eng.time, dir);
         if (n) s.select(n.id);
       };
-      switch (e.code) {
+      switch (keyCode(e)) {
         case 'Space': eng.toggle(); break;
         case 'Comma': if (e.shiftKey) gotoNeighbor(-1); else eng.step(-1); break;
         case 'Period': if (e.shiftKey) gotoNeighbor(1); else eng.step(1); break;
@@ -322,7 +335,8 @@ function WorkbenchInner({ project, timeline, picker, engine }: Props & { engine:
         case 'KeyN': s.startDraft(undefined); break;
         case 'KeyM': eng.setMuted(!eng.isMuted); break;
         case 'Escape':
-          if (s.draft) setDraft(null);
+          if (s.overlay) { setShowHelp(false); setShowWarn(false); }
+          else if (s.draft) setDraft(null);
           else setSelectedId(null);
           break;
         default:
@@ -346,8 +360,6 @@ function WorkbenchInner({ project, timeline, picker, engine }: Props & { engine:
   }, []);
 
   // ---------- 界面 ----------
-  const [showHelp, setShowHelp] = useState(false);
-  const [showWarn, setShowWarn] = useState(false);
   const blurAfter = (fn: (v: string) => void) => (e: { target: HTMLSelectElement }) => {
     fn(e.target.value);
     e.target.blur();
@@ -382,6 +394,9 @@ function WorkbenchInner({ project, timeline, picker, engine }: Props & { engine:
           </label>
         )}
         <button onClick={() => setReloadKey((k) => k + 1)} title="AI 改完代码后点这里，时间位置和循环区间不变">刷新预览</button>
+        {source.type === 'video' && (
+          <span className="muted small" title="浏览器解码视频时按关键帧定位，逐帧可能要按几下才动一帧">视频模式：逐帧不一定精确到帧</span>
+        )}
         <span className="spacer" />
         {project.git && (
           <span className="muted small mono" title="作品当前的 git 版本">
@@ -449,6 +464,21 @@ function WorkbenchInner({ project, timeline, picker, engine }: Props & { engine:
   );
 }
 
+/**
+ * 物理按键名。正常键盘总有 e.code；个别虚拟键盘、远程桌面或自动化工具发来的标点键没有 code，
+ * 这时按 e.key 推断（只覆盖用到的标点，字母键 code 为空时同理）。
+ */
+const KEY_TO_CODE: Record<string, string> = {
+  ' ': 'Space', ',': 'Comma', '<': 'Comma', '.': 'Period', '>': 'Period',
+  '[': 'BracketLeft', '{': 'BracketLeft', ']': 'BracketRight', '}': 'BracketRight', '\\': 'Backslash', '|': 'Backslash',
+};
+function keyCode(e: KeyboardEvent): string {
+  if (e.code) return e.code;
+  if (KEY_TO_CODE[e.key]) return KEY_TO_CODE[e.key];
+  if (/^[a-z]$/i.test(e.key)) return `Key${e.key.toUpperCase()}`;
+  return e.key;
+}
+
 /** 剪贴板接口被拒绝时（例如页面没有焦点）的退路：用隐藏文字框 + 复制命令 */
 function copyFallback(text: string): boolean {
   const ta = document.createElement('textarea');
@@ -474,8 +504,10 @@ const HELP: [string, string][] = [
   ['N', '新建整帧批注'],
   ['Shift+, / Shift+.', '上一条 / 下一条批注'],
   ['M', '静音'],
+  ['（视频模式）', '逐帧受浏览器解码限制，不一定精确到帧；要逐帧细看请用实时模式'],
   ['画面上单击 / 拖框', '新建点批注 / 框批注'],
   ['Ctrl+回车 / Esc', '保存 / 取消（在文字框里）'],
+  ['Esc', '关闭浮层或大图；取消新批注；取消选中'],
   ['时间轴刻度', '拖动搓画面；Shift+拖动选循环区间'],
   ['段落块', '单击跳到开头；双击设为循环区间'],
   ['Ctrl+滚轮', '缩放时间轴'],

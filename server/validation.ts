@@ -36,7 +36,7 @@ function validRegion(region: unknown): region is Region {
   const { kind, x, y, w, h } = region;
   if (!finite(x) || x < 0 || x > 1 || !finite(y) || y < 0 || y > 1) return false;
   return kind === 'point' || (kind === 'box' && finite(w) && finite(h) &&
-    w > 0 && h > 0 && x + w <= 1 && y + h <= 1);
+    w > 0 && w <= 1 && h > 0 && h <= 1 && x + w <= 1 + 1e-9 && y + h <= 1 + 1e-9);
 }
 
 function validSource(source: unknown): source is AnnotationSource {

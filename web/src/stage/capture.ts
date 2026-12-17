@@ -13,28 +13,30 @@ function toBlob(canvas: HTMLCanvasElement, type: string, quality: number): Promi
   return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
 }
 
-/** 把画布或视频当前帧缩小导出。source 可以来自同源 iframe。 */
-export async function captureSource(
-  source: CanvasImageSource,
-  srcW: number,
-  srcH: number,
-  t: number,
-): Promise<CapturedShot> {
+/** 同步：把画布或视频当前帧按画幅等比缩进 960×540 的框。要在取到画面的同一步里调用。 */
+export function drawScaled(source: CanvasImageSource, srcW: number, srcH: number): HTMLCanvasElement {
   if (!srcW || !srcH) throw new Error('画面尺寸为 0，无法截图');
   const scale = Math.min(1, BOX_W / srcW, BOX_H / srcH);
-  const w = Math.max(1, Math.round(srcW * scale));
-  const h = Math.max(1, Math.round(srcH * scale));
   const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
+  c.width = Math.max(1, Math.round(srcW * scale));
+  c.height = Math.max(1, Math.round(srcH * scale));
   const g = c.getContext('2d');
   if (!g) throw new Error('无法创建截图画布');
-  g.drawImage(source, 0, 0, w, h);
+  g.drawImage(source, 0, 0, c.width, c.height);
+  return c;
+}
+
+/** 异步：导出为 webp，浏览器不支持时改用 jpeg */
+export async function encodeShot(c: HTMLCanvasElement, t: number): Promise<CapturedShot> {
   let blob = await toBlob(c, 'image/webp', 0.85);
   // 浏览器不支持 webp 导出时会悄悄给 png，必须按实际类型判断
   if (!blob || blob.type !== 'image/webp') blob = await toBlob(c, 'image/jpeg', 0.9);
-  if (!blob || blob.type !== 'image/jpeg' && blob.type !== 'image/webp') throw new Error('浏览器无法导出 webp 或 jpeg 截图');
-  return { blob, width: w, height: h, t };
+  if (!blob || (blob.type !== 'image/jpeg' && blob.type !== 'image/webp')) throw new Error('浏览器无法导出 webp 或 jpeg 截图');
+  return { blob, width: c.width, height: c.height, t };
+}
+
+export function captureSource(source: CanvasImageSource, srcW: number, srcH: number, t: number): Promise<CapturedShot> {
+  return encodeShot(drawScaled(source, srcW, srcH), t);
 }
 
 /** 等视频定位完成、有画面可用 */

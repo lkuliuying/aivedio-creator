@@ -24,7 +24,7 @@ export async function readUpload(
   req: IncomingMessage, slot: string, query: URLSearchParams, duration: number,
 ): Promise<Upload> {
   if (slot !== 'before' && slot !== 'after') badRequest('截图位置必须为 before 或 after');
-  const mime = req.headers['content-type']?.toLowerCase();
+  const mime = req.headers['content-type']?.split(';', 1)[0].trim().toLowerCase();
   if (mime !== 'image/webp' && mime !== 'image/jpeg') badRequest('截图只支持 image/webp 和 image/jpeg');
   const t = parameter(query, 't');
   const width = parameter(query, 'w');

@@ -24,6 +24,8 @@ export class LivePreview {
   private target: number | null = null;
   private rendered: number | null = null;
   private busy = false;
+  private capturing = false;
+  private inFlight: Promise<void> | null = null;
   private lastRenderMs = 0;
 
   constructor(host: HTMLElement, onStatus: (s: LiveStatus) => void) {
@@ -43,6 +45,8 @@ export class LivePreview {
     this.ready = false;
     this.rendered = null;
     this.busy = false; // 旧页面的绘制循环会因代号变化自行退出
+    this.capturing = false;
+    this.inFlight = null;
     this.target = initialTime;
     this.onStatus({ state: 'loading' });
 
@@ -74,12 +78,19 @@ export class LivePreview {
       detachWinListeners = () => {
         try { win.removeEventListener('error', onErr); win.removeEventListener('unhandledrejection', onRej); } catch { /* 已卸载 */ }
       };
-      // 加载阶段的 404（脚本或数据读不到）：从资源记录里找
+      // 加载阶段的 404：页面本身读不到立即报错；子资源只有脚本读不到才判失败
+      //（图标、可选贴图等读不到不影响就绪，继续等 __ready）
       try {
-        const bad = (win.performance.getEntriesByType('resource') as PerformanceResourceTiming[])
-          .filter((r) => (r as PerformanceResourceTiming & { responseStatus?: number }).responseStatus! >= 400)
-          .map((r) => decodeURIComponent(new URL(r.name).pathname));
-        if (bad.length && !win.__ready) return fail(`预览页面有文件读取失败：${bad.join('、')}`);
+        type WithStatus = { responseStatus?: number };
+        const nav = win.performance.getEntriesByType('navigation')[0] as (PerformanceEntry & WithStatus) | undefined;
+        if (nav?.responseStatus && nav.responseStatus >= 400) {
+          return fail(`预览页面读取失败（${nav.responseStatus}）：${decodeURIComponent(new URL(url, location.href).pathname)}。请检查 studio.json 里的 page。`);
+        }
+        const badScripts = (win.performance.getEntriesByType('resource') as (PerformanceResourceTiming & WithStatus)[])
+          .filter((r) => (r.responseStatus ?? 0) >= 400)
+          .map((r) => decodeURIComponent(new URL(r.name).pathname))
+          .filter((path) => /\.m?js$/i.test(path));
+        if (badScripts.length && !win.__ready) return fail(`预览页面的脚本读取失败：${badScripts.join('、')}`);
       } catch { /* 浏览器不支持就跳过 */ }
 
       const started = performance.now();
@@ -130,7 +141,7 @@ export class LivePreview {
   /** 请求画时间 t 的帧：正在画就只记下最新目标，画完立刻补画 */
   requestRender(t: number): void {
     this.target = t;
-    if (this.ready && !this.busy) void this.drain();
+    if (this.ready && !this.busy && !this.capturing) void this.drain();
   }
 
   private async drain(): Promise<void> {
@@ -138,9 +149,9 @@ export class LivePreview {
     this.busy = true;
     const gen = this.generation;
     try {
-      while (this.ready && gen === this.generation && this.target !== null && this.target !== this.rendered) {
+      while (this.ready && !this.capturing && gen === this.generation && this.target !== null && this.target !== this.rendered) {
         const t = this.target;
-        await this.callRender(t);
+        await this.callRender(gen, t);
         if (gen !== this.generation) return;
         this.rendered = t;
       }
@@ -149,31 +160,49 @@ export class LivePreview {
     }
   }
 
-  private async callRender(t: number): Promise<void> {
-    const win = this.iframe?.contentWindow as PageWindow | null;
-    if (!win?.renderFrame) return;
-    const a = performance.now();
-    try {
-      const r = win.renderFrame(t) as unknown;
-      if (r && typeof (r as Promise<unknown>).then === 'function') await r;
-    } catch (e) {
-      this.ready = false;
-      this.onStatus({ state: 'error', message: `renderFrame(${t.toFixed(3)}) 出错：${e instanceof Error ? e.message : String(e)}` });
-    }
-    this.lastRenderMs = performance.now() - a;
+  /** 调用一次 renderFrame；记下进行中的那次，截图会等它画完，保证同一时刻只有一次在画 */
+  private callRender(gen: number, t: number): Promise<void> {
+    const run = (async () => {
+      const win = this.iframe?.contentWindow as PageWindow | null;
+      if (!win?.renderFrame) return;
+      const a = performance.now();
+      try {
+        const r = win.renderFrame(t) as unknown;
+        if (r && typeof (r as Promise<unknown>).then === 'function') await r;
+      } catch (e) {
+        if (gen !== this.generation) return; // 旧页面的错误不影响新页面
+        this.ready = false;
+        this.onStatus({ state: 'error', message: `renderFrame(${t.toFixed(3)}) 出错：${e instanceof Error ? e.message : String(e)}` });
+      }
+      this.lastRenderMs = performance.now() - a;
+    })();
+    this.inFlight = run;
+    void run.finally(() => { if (this.inFlight === run) this.inFlight = null; });
+    return run;
   }
 
   /**
-   * 截图用：确保画面就是时间 t，然后返回画布。
-   * renderFrame 返回 Promise 才等待；同步返回时紧接着取画布，避免画布被清空。
+   * 截图：等进行中的绘制画完，独占地画一次时间 t，紧接着把画布交给 use（同步取像素，避免画布被清空）。
+   * 页面被替换或出错时返回 null。
    */
-  async renderForCapture(t: number): Promise<HTMLCanvasElement | null> {
-    if (!this.ready || !this.iframe) return null;
-    const win = this.iframe.contentWindow as PageWindow | null;
-    if (!win?.renderFrame) return null;
-    const r = win.renderFrame(t) as unknown;
-    if (r && typeof (r as Promise<unknown>).then === 'function') await r;
-    this.rendered = t;
-    return (win.document.querySelector(this.canvasSelector) as HTMLCanvasElement | null) ?? null;
+  async capture<T>(t: number, use: (canvas: HTMLCanvasElement) => T): Promise<T | null> {
+    const gen = this.generation;
+    this.capturing = true;
+    try {
+      while (this.inFlight) await this.inFlight;
+      if (gen !== this.generation || !this.ready || !this.iframe) return null;
+      const win = this.iframe.contentWindow as PageWindow | null;
+      if (!win?.renderFrame) return null;
+      await this.callRender(gen, t);
+      if (gen !== this.generation || !this.ready) return null;
+      this.rendered = t;
+      const canvas = win.document.querySelector(this.canvasSelector) as HTMLCanvasElement | null;
+      return canvas ? use(canvas) : null;
+    } finally {
+      if (gen === this.generation) {
+        this.capturing = false;
+        if (this.target !== this.rendered) void this.drain();
+      }
+    }
   }
 }

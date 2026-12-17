@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import { cp, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { get } from 'node:http';
-import type { IncomingMessage } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -135,6 +135,17 @@ test('校验成片区间、坐标、文字和预览来源，区间边界与视�
   assert.deepEqual(item.source, source);
 });
 
+test('框选右边和下边只对坐标之和允许浮点误差', async t => {
+  const { request, ok, fails, create } = await setup(t);
+  const region = { kind: 'box', x: 0.5, y: 0.5, w: 0.5 + 1e-12, h: 0.5 + 1e-12 } as const;
+  const item = await create('user', { region });
+  assert.deepEqual((await ok(request(list + '/' + item.id))).region, region);
+  for (const fields of [
+    { w: 0.5001 }, { h: 0.5001 }, { x: 0, w: 1 + 1e-12 }, { y: 0, h: 1 + 1e-12 },
+    { x: 1 + 1e-12, w: 1e-12 }, { y: 1 + 1e-12, h: 1e-12 },
+  ]) await fails(request(list, 'POST', { ...sample, region: { ...region, ...fields } }, 'user'));
+});
+
 test('作品 Git 信息实时读取，工作台数据不影响 dirty，分离头指针省略分支', async t => {
   const { dir, request, ok, create } = await setup(t);
   const git = async (...args: string[]) => (await promisify(execFile)('git', args, {
@@ -180,6 +191,22 @@ test('编辑权限、整体替换时间、清除区域、只记修改前的字�
   const latest = await ok(request(ai, 'PATCH', { rev: 2, text: '再改', time: edited.time, region: null }, 'user'));
   assert.deepEqual(latest.history.at(-1)?.previous, { text: sample.text });
   assert.deepEqual(await ok(request(ai)), latest);
+});
+
+test('rev 过期时先按当前作者和状态判权，只有允许的操作返回冲突', async t => {
+  const { request, ok, create, fails } = await setup(t);
+  const item = await create();
+  const path = list + '/' + item.id;
+  const status = (to: AnnotationStatus, actor: string) =>
+    request(path + '/status', 'POST', { rev: item.rev, to }, actor);
+  const fixed = await ok(status('fixed', 'ai:codex'));
+  const edit = { rev: item.rev, text: '修改' };
+  await fails(request(path, 'PATCH', edit, 'ai:codex'), 403, 'FORBIDDEN_TRANSITION');
+  await fails(status('accepted', 'ai:codex'), 403, 'FORBIDDEN_TRANSITION');
+  await fails(status('fixed', 'user'), 403, 'FORBIDDEN_TRANSITION');
+  await fails(request(path, 'PATCH', edit, 'user'), 409, 'CONFLICT');
+  await fails(status('accepted', 'user'), 409, 'CONFLICT');
+  assert.deepEqual(await ok(request(path)), fixed);
 });
 
 test('遍历 STATUS_TRANSITIONS 中全部允许的身份和变化，拒绝非法流转', async t => {
@@ -282,7 +309,7 @@ test('截图权限、同槽位覆盖与换格式，读取禁缓存，修订号�
   const after = path + '/shots/after' + query;
   const webp = Buffer.from('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA', 'base64');
   const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
-  const first = await ok<Uploaded>(request(before, 'PUT', webp, 'ai:codex', 'image/webp'));
+  const first = await ok<Uploaded>(request(before, 'PUT', webp, 'ai:codex', 'image/webp; charset=binary'));
   assert.deepEqual(first.shot, {
     file: 'shots/' + item.id + '-before.webp', width: 960, height: 540, t: 2.5, mime: 'image/webp',
   });
@@ -355,6 +382,29 @@ test('模拟文件占用，改名最多重试三次，批注落盘失败恢复�
   assert.deepEqual(await readdir(join(studio, 'shots')), [item.id + '-before.jpg']);
 });
 
+test('批注落盘失败时，清理临时文件和回滚截图均失败仍保留原始错误', async t => {
+  const { request, ok, create, fails } = await setup(t);
+  const item = await create();
+  const path = list + '/' + item.id;
+  const original = new Error('批注改名失败');
+  const rename = fs.rename;
+  t.mock.method(fs, 'rename', async (from: string, to: string) => {
+    if (to.endsWith(item.id + '.json')) throw original;
+    await rename(from, to);
+  });
+  const remove = t.mock.method(fs, 'rm', async (file: string) => {
+    if (file.endsWith('.tmp')) throw new Error('临时文件清理失败');
+    throw Object.assign(new Error('截图被占用'), { code: 'EBUSY' });
+  });
+  const warn = t.mock.method(console, 'warn', () => {});
+  const log = t.mock.method(console, 'error', () => {});
+  await fails(request(path + '/shots/before' + query, 'PUT', Buffer.from('x'), 'user', 'image/webp'), 500, 'INTERNAL');
+  assert.equal(log.mock.calls[0].arguments[1], original);
+  assert.equal(warn.mock.callCount(), 2);
+  assert.equal(remove.mock.calls.filter(call => String(call.arguments[0]).endsWith('.webp')).length, 4);
+  assert.deepEqual(await ok(request(path)), item);
+});
+
 test('截图校验类型、时间、宽高和 2 MB 边界，同时上传的两个 AI 不可互相覆盖', async t => {
   const { request, ok, create, fails } = await setup(t);
   const item = await create();
@@ -377,8 +427,33 @@ test('截图校验类型、时间、宽高和 2 MB 边界，同时上传的两�
   assert.equal(annotation.rev, 3);
 });
 
-test('SSE 首包与心跳、按作品过滤、四种写入推送完整批注、断开释放连接', { timeout: 15000 }, async t => {
-  const { root, origin, request, ok, create, fails, server } = await setup(t);
+async function openEventResponse({ server, origin }: Awaited<ReturnType<typeof setup>>) {
+  const pending = once(server, 'request');
+  const client = get(origin + '/api/events', res => res.resume());
+  const [, response] = await pending as [IncomingMessage, ServerResponse];
+  await once(client, 'response');
+  return response;
+}
+
+test('SSE 心跳写入失败和异步 error 均释放连接', { timeout: 15000 }, async t => {
+  const app = await setup(t);
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const heartbeat = await openEventResponse(app);
+  const write = t.mock.method(heartbeat, 'write', () => { throw new Error('心跳失败'); });
+  t.mock.timers.tick(25_000);
+  assert.ok(heartbeat.destroyed);
+  assert.equal(app.server.events.size, 0);
+  const failed = await openEventResponse(app);
+  failed.emit('error', new Error('连接失效'));
+  assert.ok(failed.destroyed);
+  assert.equal(app.server.events.size, 0);
+  t.mock.timers.tick(25_000);
+  assert.equal(write.mock.callCount(), 1);
+});
+
+test('SSE 首包与心跳、按作品过滤、单个连接失败不影响写接口和其他订阅者', { timeout: 15000 }, async t => {
+  const app = await setup(t);
+  const { root, origin, request, ok, create, fails, server } = app;
   await cp(fixture, join(root, 'other'), { recursive: true });
   for (const project of ['missing', '', 'other%2F..%2Fdemo-project']) {
     await fails(request('/api/events?project=' + project), 404, 'NOT_FOUND');
@@ -405,15 +480,20 @@ test('SSE 首包与心跳、按作品过滤、四种写入推送完整批注、�
     await expectEvent({ type: 'hello', serverVersion: version });
     return { line, expectEvent, close: () => req.destroy() };
   }
+  const broken = await openEventResponse(app);
   const filtered = await subscribe('?project=demo-project');
   const all = await subscribe();
-  assert.equal(server.events.size, 2);
+  assert.equal(server.events.size, 3);
   t.mock.timers.tick(25_000);
   for (const stream of [filtered, all]) {
     assert.equal(await stream.line(), ': ping');
     assert.equal(await stream.line(), '');
   }
+  const write = t.mock.method(broken, 'write', () => { throw new Error('模拟连接失效'); });
   const other = await ok(request('/api/projects/other/annotations', 'POST', sample, 'user'), 201);
+  assert.equal(write.mock.callCount(), 1);
+  assert.ok(broken.destroyed);
+  assert.equal(server.events.size, 2);
   await all.expectEvent({ type: 'annotation.changed', projectId: 'other', annotation: other });
   // 用下一条应到达的消息作边界，避免用短超时猜测是否收到了其他作品的消息。
   const item = await create();

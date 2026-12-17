@@ -205,3 +205,61 @@ test('上一条 / 下一条批注，L 键的循环区间', () => {
   assert.deepEqual(loopRangeOf(ann({ time: { start: 10 } })), { start: 8, end: 12 });
   assert.deepEqual(loopRangeOf(ann({ time: { start: 10, end: 11 } })), { start: 10, end: 11 });
 });
+
+// ---------- 任务书：终审修正 ----------
+
+test('任务书：区间跨段落、区间内歌词、截图时间与起点不同时注明', () => {
+  const s = buildTaskCard({
+    annotation: ann({
+      time: { start: 84, end: 101 },
+      shots: { before: { file: 'shots/x-before.webp', width: 960, height: 540, t: 85, mime: 'image/webp' } },
+    }),
+    project,
+    timeline,
+  });
+  assert.match(s, /段落：副歌1 → 间奏2\n/);
+  assert.match(s, /区间内歌词：「去往梦的远方」（演唱：纳西妲）/);
+  assert.match(s, /x-before\.webp（截于 01:25\.00）/);
+});
+
+test('任务书：截图就在批注时间点时不注明', () => {
+  const s = buildTaskCard({ annotation: ann({}), project, timeline });
+  assert.match(s, /a_k3f9x2-before\.webp\n/);
+});
+
+test('任务书：打回理由与它之前最近一次修改配对', () => {
+  const h = (to: Annotation['status'], note: string, from: Annotation['status'] = 'open') =>
+    ({ at: 'x', actor: { kind: 'ai' as const, name: 'codex' }, action: 'status' as const, from, to, note });
+  const s = buildTaskCard({
+    annotation: ann({
+      status: 'open',
+      history: [h('fixed', '第一次修改'), h('returned', '第一次打回'), h('fixed', '第二次修改'), h('open', '撤回')],
+    }),
+    project,
+    timeline,
+  });
+  assert.match(s, /上次修改（codex）：第一次修改/);
+  assert.match(s, /打回理由：第一次打回/);
+  assert.doesNotMatch(s, /第二次修改/);
+});
+
+test('任务书：打回后已经通过过，不再附旧的打回记录', () => {
+  const h = (to: Annotation['status']) => ({ at: 'x', actor: { kind: 'user' as const }, action: 'status' as const, to, note: '旧' });
+  const s = buildTaskCard({
+    annotation: ann({ status: 'open', history: [h('fixed'), h('returned'), h('fixed'), h('accepted'), h('open')] }),
+    project,
+    timeline,
+  });
+  assert.doesNotMatch(s, /上次处理与打回/);
+});
+
+test('任务书：旁白短片写“旁白”而不是“歌词/演唱”', () => {
+  const tl: TimelineData = {
+    ...timeline,
+    cues: [{ id: 'n1', kind: 'narration', start: 83, end: 86, text: '那年夏天', speaker: 'V' }],
+    speakers: { V: { name: '旁白甲' } },
+  };
+  const s = buildTaskCard({ annotation: ann({}), project, timeline: tl });
+  assert.match(s, /当时旁白：「那年夏天」（旁白：旁白甲）/);
+  assert.doesNotMatch(s, /歌词|演唱/);
+});

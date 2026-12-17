@@ -66,36 +66,68 @@ function describePreview(a: Annotation, previews: PreviewSource[]): { line: stri
   return { line: parts.join(' · ') };
 }
 
-/** 段落：label，有 note 且不同于 label 时，括号里附 note 中冒号后面的部分 */
-function describeSection(timeline: TimelineData, t: number): string | null {
-  const s = spanAt(timeline.sections, t);
-  if (!s) return null;
+/** 单个段落：label，有 note 且不同于 label 时，括号里附 note 中冒号后面的部分 */
+function sectionText(s: TimelineData['sections'][number]): string {
   if (!s.note || s.note === s.label) return s.label;
   const m = s.note.match(/^[^：:]*[：:](.*)$/);
   const rest = (m ? m[1] : s.note).trim();
   return rest && rest !== s.label ? `${s.label}（${rest}）` : s.label;
 }
 
-function describeCue(timeline: TimelineData, t: number): string | null {
-  const c = spanAt(timeline.cues, t);
-  if (!c) return null;
-  const who = c.speaker && timeline.speakers?.[c.speaker]?.name;
-  return `「${c.text}」${who ? `（演唱：${who}）` : ''}`;
+/** 段落：时间点取所在段落；区间取所有重叠的段落（跨段时只写名字，用 → 连接） */
+function describeSection(timeline: TimelineData, start: number, end?: number): string | null {
+  if (end === undefined) {
+    const s = spanAt(timeline.sections, start);
+    return s ? sectionText(s) : null;
+  }
+  const hit = timeline.sections.filter((s) => s.start < end && s.end > start);
+  if (hit.length === 0) return null;
+  if (hit.length === 1) return sectionText(hit[0]);
+  return hit.map((s) => s.label).join(' → ');
 }
 
-/** 历史里最近一次“标为已改”的说明和最近一次“打回”的理由 */
+const MAX_CUES = 6;
+
+/** 文字条：时间点取所在的一条；区间取所有重叠的（最多 6 条）。按类型写“歌词/演唱”或“旁白/旁白者” */
+function describeCues(timeline: TimelineData, start: number, end?: number): { label: string; text: string } | null {
+  const cues = end === undefined
+    ? [spanAt(timeline.cues, start)].filter((c) => c !== undefined)
+    : timeline.cues.filter((c) => c.start < end && c.end > start);
+  if (cues.length === 0) return null;
+  const isLyric = cues.every((c) => c.kind === 'lyric');
+  const one = (c: TimelineData['cues'][number]) => {
+    const who = c.speaker && timeline.speakers?.[c.speaker]?.name;
+    return `「${c.text}」${who ? `（${c.kind === 'lyric' ? '演唱' : '旁白'}：${who}）` : ''}`;
+  };
+  const shown = cues.slice(0, MAX_CUES).map(one).join('、') + (cues.length > MAX_CUES ? ` 等 ${cues.length} 条` : '');
+  const kind = isLyric ? '歌词' : cues.every((c) => c.kind === 'narration') ? '旁白' : '文字';
+  return { label: end === undefined ? `当时${kind}` : `区间内${kind}`, text: shown };
+}
+
+/**
+ * 最近一次“打回”的理由，以及在它之前最近一次“标为已改”的说明（两者配对）。
+ * 打回之后已经通过或不采纳的，说明返修流程已结束，不再附上。
+ */
 function describeReturned(a: Annotation): string[] {
-  const lastFixed = [...a.history].reverse().find((h) => h.action === 'status' && h.to === 'fixed');
-  const lastReturned = [...a.history].reverse().find((h) => h.action === 'status' && h.to === 'returned');
-  if (!lastReturned) return [];
-  const lines = ['', '上次处理与打回：'];
-  if (lastFixed) {
-    const who = lastFixed.actor.kind === 'ai' ? (lastFixed.actor.name ?? 'AI') : '我';
-    lines.push(`- 上次修改（${who}）：${lastFixed.note?.trim() || '（没有写说明）'}`);
-    if (lastFixed.files?.length) lines.push(`  改动文件：${lastFixed.files.join('、')}`);
-    if (lastFixed.commits?.length) lines.push(`  提交：${lastFixed.commits.join('、')}`);
+  if (a.status === 'accepted' || a.status === 'dismissed') return [];
+  let idx = -1;
+  for (let i = a.history.length - 1; i >= 0; i--) {
+    const h = a.history[i];
+    if (h.action === 'status' && h.to === 'returned') { idx = i; break; }
   }
-  lines.push(`- 打回理由：${lastReturned.note?.trim() || '（没有写理由）'}`);
+  if (idx < 0) return [];
+  const closedAfter = a.history.slice(idx + 1).some((h) => h.action === 'status' && (h.to === 'accepted' || h.to === 'dismissed'));
+  if (closedAfter) return [];
+  const returned = a.history[idx];
+  const fixed = [...a.history.slice(0, idx)].reverse().find((h) => h.action === 'status' && h.to === 'fixed');
+  const lines = ['', '上次处理与打回：'];
+  if (fixed) {
+    const who = fixed.actor.kind === 'ai' ? (fixed.actor.name ?? 'AI') : '我';
+    lines.push(`- 上次修改（${who}）：${fixed.note?.trim() || '（没有写说明）'}`);
+    if (fixed.files?.length) lines.push(`  改动文件：${fixed.files.join('、')}`);
+    if (fixed.commits?.length) lines.push(`  提交：${fixed.commits.join('、')}`);
+  }
+  lines.push(`- 打回理由：${returned.note?.trim() || '（没有写理由）'}`);
   return lines;
 }
 
@@ -109,8 +141,8 @@ export function buildTaskCard({ annotation: a, project, timeline }: TaskCardInpu
   const cfg = project.config;
   const isRange = a.time.end !== undefined;
   const preview = describePreview(a, cfg.previews);
-  const section = describeSection(timeline, a.time.start);
-  const cue = describeCue(timeline, a.time.start);
+  const section = describeSection(timeline, a.time.start, a.time.end);
+  const cues = describeCues(timeline, a.time.start, a.time.end);
 
   const lines: string[] = [];
   lines.push(`【返修任务】${cfg.title} · 批注 ${a.id}`);
@@ -122,9 +154,14 @@ export function buildTaskCard({ annotation: a, project, timeline }: TaskCardInpu
   lines.push('');
   lines.push(`时间：${describeTime(a, cfg.fps)}`);
   if (section) lines.push(`段落：${section}`);
-  if (cue) lines.push(`当时歌词：${cue}`);
+  if (cues) lines.push(`${cues.label}：${cues.text}`);
   lines.push(`画面位置：${describeRegion(a.region, cfg.frame)}`);
-  if (a.shots.before) lines.push(`截图：${project.rootDir}/studio/${a.shots.before.file}`);
+  const shot = a.shots.before;
+  if (shot) {
+    // 截图那一帧和批注起点不同（区间批注、改过时间）时注明，免得 AI 找错画面
+    const when = isRange || Math.abs(shot.t - a.time.start) > 0.05 ? `（截于 ${fmtTime2(shot.t)}）` : '';
+    lines.push(`截图：${project.rootDir}/studio/${shot.file}${when}`);
+  }
   lines.push('');
   lines.push('问题：');
   lines.push(a.text.trim());

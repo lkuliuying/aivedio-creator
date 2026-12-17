@@ -22,6 +22,8 @@ class FakeAudio extends EventTarget {
   private _t = 0;
   paused = true;
   ended = false;
+  readyState = 4;
+  seeking = false;
   muted = false;
   volume = 1;
   seeks: number[] = [];
@@ -39,6 +41,9 @@ class FakeAudio extends EventTarget {
   }
   seeked() { this.dispatchEvent(new Event('seeked')); }
 }
+
+class FakeVideoEl extends FakeAudio {}
+g.HTMLVideoElement = FakeVideoEl;
 
 /** 时间前进 dt 秒：媒体前进、到期的定时器执行、跑一帧 */
 function step(media: FakeAudio | null, dt: number) {
@@ -186,4 +191,78 @@ test('播到结尾后再按播放，从头开始', () => {
   e.seek(1);
   e.play();
   assert.equal(e.time, 0);
+});
+
+// ---------- 终审修正 ----------
+
+test('媒体还没加载时起播：不进入定位锁定，媒体一动时间就跟着动', () => {
+  const e = new PlaybackEngine({ duration: 12, fps: 30 });
+  const a = new FakeAudio(10);
+  a.readyState = 0;
+  e.attachMedia(a as unknown as HTMLMediaElement, { start: 0, end: 10 });
+  e.play();
+  a.readyState = 4; // 不发 seeked
+  run(a, 0.2);
+  near(e.time, 0.2);
+});
+
+test('位置本来就对时不重复定位', () => {
+  const e = new PlaybackEngine({ duration: 12, fps: 30 });
+  const v = new FakeVideoEl(12);
+  e.attachMedia(v as unknown as HTMLMediaElement, { start: 0, end: 12 });
+  e.seek(5); // 暂停时视频定位到 5
+  v.seeked();
+  const n = v.seeks.length;
+  e.play();
+  assert.equal(v.seeks.length, n, '起播不再定位');
+  run(v, 0.2);
+  near(e.time, 5.2);
+});
+
+test('视频最后一帧不算超出范围，暂停时照样定位', () => {
+  const e = new PlaybackEngine({ duration: 12, fps: 30 });
+  const v = new FakeVideoEl(12);
+  e.attachMedia(v as unknown as HTMLMediaElement, { start: 0, end: 12 });
+  e.seek(12);
+  assert.equal(e.outsideMedia, false);
+  assert.equal(v.seeks.at(-1), 12);
+  e.seek(11.99);
+  assert.equal(e.outsideMedia, false);
+});
+
+test('时长×帧率不是整数：对齐后不超过时长', () => {
+  const e = new PlaybackEngine({ duration: 2.32, fps: 30 }); // 69.6 帧
+  e.seek(2.32);
+  assert.ok(e.time <= 2.32);
+  e.step(1);
+  assert.ok(e.time <= 2.32);
+  const e2 = new PlaybackEngine({ duration: 2.3, fps: 30 }); // 2.3×30 = 68.99999…
+  e2.jump(5);
+  e2.step(-1);
+  e2.step(1);
+  assert.equal(e2.frame, 69);
+});
+
+test('播放头在循环终点之后按播放：直接从循环起点开始', () => {
+  const e = new PlaybackEngine({ duration: 12, fps: 30 });
+  const a = new FakeAudio(10);
+  e.attachMedia(a as unknown as HTMLMediaElement, { start: 0, end: 10 });
+  e.setLoop(2, 3);
+  e.seek(8);
+  e.play();
+  assert.equal(e.time, 2);
+  assert.deepEqual(a.seeks, [2]);
+});
+
+test('元数据到达后区间缩短：播放中切到自由计时，不被拉回', () => {
+  const e = new PlaybackEngine({ duration: 12, fps: 30 });
+  const v = new FakeVideoEl(4);
+  e.attachMedia(v as unknown as HTMLMediaElement, { start: 0, end: 12 }); // 时长未知，先按全片
+  e.seek(6);
+  v.seeked();
+  e.play();
+  e.updateMediaSpan({ start: 0, end: 4 }); // 实际只有 4 秒
+  run(v, 0.5);
+  near(e.time, 6.5);
+  assert.equal(e.outsideMedia, true);
 });

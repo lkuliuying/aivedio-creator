@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { readFile, rm } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { SHOT_RULES, STATUS_TRANSITIONS } from '../shared/index.ts';
@@ -12,7 +12,7 @@ import type { StudioEvents } from './events.ts';
 import { gitInfo } from './projects.ts';
 import type { Project } from './projects.ts';
 import {
-  atomicWrite, exists, listAnnotations, prepareStorage, readAnnotation, removeOldShot, serialized, shotFile,
+  atomicWrite, exists, listAnnotations, prepareStorage, readAnnotation, removeOldShot, removeWithRetry, serialized, shotFile,
 } from './storage.ts';
 import { isStatus, shotName, validateCreate } from './validation.ts';
 
@@ -58,7 +58,6 @@ export async function createAnnotation(project: Project, actor: Actor, input: un
 }
 
 function edit(item: Annotation, actor: Actor, input: AnnotationEditInput) {
-  if (actor.kind === 'ai' && item.author.kind !== 'ai') forbidden('AI 只能编辑由 AI 创建的批注');
   const previous: NonNullable<HistoryEntry['previous']> = {};
   if (input.time !== undefined && !isDeepStrictEqual(input.time, item.time)) {
     previous.time = item.time;
@@ -80,9 +79,6 @@ function edit(item: Annotation, actor: Actor, input: AnnotationEditInput) {
 function transition(item: Annotation, actor: Actor, input: AnnotationStatusInput) {
   const { to, note, commits, files } = input;
   const from = item.status;
-  if (!STATUS_TRANSITIONS.some(rule => rule.from === from && rule.to === to && rule.by.includes(actor.kind))) {
-    forbidden(`当前身份不能将批注从 ${from} 改为 ${to}`);
-  }
   item.status = to;
   item.history.push({ at: item.updatedAt, actor, action: 'status', from, to, note, commits, files });
 }
@@ -113,8 +109,12 @@ async function saveShot(root: string, path: string, item: Annotation, actor: Act
   try {
     await save(path, item);
   } catch (error) {
-    if (backup) await atomicWrite(target, backup);
-    else await rm(target, { force: true });
+    try {
+      if (backup) await atomicWrite(target, backup);
+      else await removeWithRetry(target);
+    } catch (rollbackError) {
+      console.warn('截图回滚失败', target, rollbackError);
+    }
     throw error;
   }
   if (old && old.file !== file) {
@@ -127,12 +127,26 @@ type Change =
   | { kind: 'status'; input: AnnotationStatusInput }
   | { kind: 'shot'; input: Upload };
 
+function checkPermission(item: Annotation, actor: Actor, change: Change) {
+  if (change.kind === 'edit' && actor.kind === 'ai' && item.author.kind !== 'ai') {
+    forbidden('AI 只能编辑由 AI 创建的批注');
+  }
+  if (change.kind === 'status') {
+    const from = item.status;
+    const { to } = change.input;
+    if (!STATUS_TRANSITIONS.some(rule => rule.from === from && rule.to === to && rule.by.includes(actor.kind))) {
+      forbidden(`当前身份不能将批注从 ${from} 改为 ${to}`);
+    }
+  }
+}
+
 export async function updateAnnotation(
   project: Project, id: string, actor: Actor, change: Change, events: StudioEvents,
 ) {
   const path = recordPath(project.root, id);
   return serialized(path, async () => {
     const item = await readAnnotation(project.root, id);
+    checkPermission(item, actor, change);
     if (change.kind !== 'shot' && change.input.rev !== item.rev) {
       throw new HttpError(409, 'CONFLICT', '批注已被修改，请重新读取', { currentRev: item.rev });
     }

@@ -66,7 +66,7 @@ export class PlaybackEngine {
   /** 每次播放状态、循环、静音等变化时递增，供 React 判断是否重渲染 */
   get version(): number { return this.stateVersion; }
   /** 当前时间是否在媒体区间外（视频模式用来提示“超出视频范围”） */
-  get outsideMedia(): boolean { return !!this.media && !this.inSpan(this.t); }
+  get outsideMedia(): boolean { return !!this.media && !this.inShowSpan(this.t); }
 
   setBeats(beats: readonly number[]): void { this.beats = beats; }
 
@@ -118,6 +118,13 @@ export class PlaybackEngine {
   updateMediaSpan(span: MediaSpan): void {
     if (!this.media) return;
     this.span = { start: span.start, end: Math.min(this.duration, span.end) };
+    // 区间变了，重新判断当前该由谁驱动（例如视频比成片短，元数据到达后区间缩短）
+    if (this.playing) {
+      if (this.mode === 'media' && !this.inPlaySpan(this.t)) this.toFree(this.t);
+      else if (this.mode === 'free' && this.canUseMedia(this.t)) this.startAt(this.t);
+    } else {
+      this.syncPausedMedia();
+    }
     this.bump();
   }
 
@@ -137,7 +144,8 @@ export class PlaybackEngine {
 
   play(): void {
     if (this.playing) return;
-    if (this.t >= this.duration - 1 / this.fps && !this.loop) this.t = 0;
+    if (this.loop && (this.t >= this.loop.end - 1 / this.fps)) this.t = this.loop.start;
+    else if (!this.loop && this.t >= this.duration - 1 / this.fps) this.t = 0;
     this.playing = true;
     this.startAt(this.t);
     this.startRaf();
@@ -170,7 +178,7 @@ export class PlaybackEngine {
   /** 逐帧：先暂停，以内部时间为准 */
   step(delta: number): void {
     this.pause();
-    const f = clamp(frameOf(this.t, this.fps) + delta, 0, Math.floor(this.duration * this.fps));
+    const f = clamp(frameOf(this.t, this.fps) + delta, 0, Math.floor(this.duration * this.fps + 1e-6));
     this.seek(f / this.fps);
   }
 
@@ -223,15 +231,22 @@ export class PlaybackEngine {
 
   private snap(t: number): number {
     // 暂停状态下的时间对齐到帧，保证“暂停必准”和帧号一致
-    return this.playing ? t : frameOf(t, this.fps) / this.fps;
+    // 对齐后再钳位：时长×帧率不是整数时，最后一帧对齐后可能超过时长
+    return this.playing ? t : clamp(frameOf(t, this.fps) / this.fps, 0, this.duration);
   }
 
-  private inSpan(t: number): boolean {
+  /** 播放用：离终点不足 EDGE 就不再交给媒体，避免反复进出 */
+  private inPlaySpan(t: number): boolean {
     return t >= this.span.start && t < this.span.end - EDGE;
   }
 
+  /** 显示用（暂停定位、截图、“超出范围”提示）：包含终点，不留余量 */
+  private inShowSpan(t: number): boolean {
+    return t >= this.span.start && t <= this.span.end;
+  }
+
   private canUseMedia(t: number): boolean {
-    return !!this.media && !this.mediaBroken && this.inSpan(t);
+    return !!this.media && !this.mediaBroken && this.inPlaySpan(t);
   }
 
   private setAnchor(t: number): void {
@@ -268,8 +283,14 @@ export class PlaybackEngine {
   private seekMedia(t: number): void {
     if (!this.media) return;
     this.clearSeek();
+    const m = this.media;
+    const target = Math.min(Math.max(0, t - this.span.start), Number.isFinite(m.duration) ? m.duration : Infinity);
+    // 媒体还没加载（readyState 0）时设置位置不会触发 seeked；位置本来就对时也不必定位。
+    // 这两种情况都不进入“定位中锁定”，否则时间轴会白白冻结到超时。
+    if (m.readyState >= 1 && !m.seeking && Math.abs(m.currentTime - target) < 1e-3) return;
+    m.currentTime = target;
+    if (m.readyState === 0) return;
     this.seekTarget = t;
-    this.media.currentTime = Math.max(0, t - this.span.start);
     this.seekTimer = window.setTimeout(() => this.finishSeek(), SEEK_TIMEOUT_MS);
   }
 
@@ -288,7 +309,7 @@ export class PlaybackEngine {
   private syncPausedMedia(): void {
     const m = this.media;
     if (!m || this.mediaBroken || !(m instanceof HTMLVideoElement)) return;
-    if (this.inSpan(this.t)) this.seekMedia(this.t);
+    if (this.inShowSpan(this.t)) this.seekMedia(this.t);
   }
 
   private startRaf(): void {

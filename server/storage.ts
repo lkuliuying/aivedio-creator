@@ -34,9 +34,13 @@ async function retryBusy(operation: () => Promise<void>) {
   }
 }
 
+export function removeWithRetry(path: string) {
+  return retryBusy(() => fs.rm(path, { force: true }));
+}
+
 export async function removeOldShot(path: string) {
   try {
-    await retryBusy(() => fs.rm(path, { force: true }));
+    await removeWithRetry(path);
   } catch (error) {
     // 新图片与批注已经落盘，清理失败也要通知客户端新的修订号。
     console.warn(`旧截图清理失败 ${path}，${(error as NodeJS.ErrnoException).code}`);
@@ -49,7 +53,11 @@ export async function atomicWrite(path: string, data: string | Buffer) {
     await fs.writeFile(temp, data, { flag: 'wx' });
     await retryBusy(() => fs.rename(temp, path));
   } catch (error) {
-    await retryBusy(() => fs.rm(temp, { force: true }));
+    try {
+      await removeWithRetry(temp);
+    } catch (cleanupError) {
+      console.warn('临时文件清理失败', temp, cleanupError);
+    }
     throw error;
   }
 }

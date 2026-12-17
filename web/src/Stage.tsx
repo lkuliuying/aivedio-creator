@@ -5,7 +5,7 @@ import type { Annotation, Region } from '../../shared/annotation.ts';
 import type { PreviewSource } from '../../shared/studio-config.ts';
 import type { PlaybackEngine } from './engine/PlaybackEngine.ts';
 import { visibleOnStage } from './lib/annotations.ts';
-import { captureSource, waitVideoFrame } from './stage/capture.ts';
+import { captureSource, drawScaled, encodeShot, waitVideoFrame } from './stage/capture.ts';
 import type { CapturedShot } from './stage/capture.ts';
 import { LivePreview } from './stage/LivePreview.ts';
 import type { LiveStatus } from './stage/LivePreview.ts';
@@ -66,8 +66,9 @@ export function Stage(p: Props) {
     lp.load(p.liveUrl, source.canvasSelector, engine.time);
     const off = engine.onFrame((t) => lp.requestRender(t));
     p.captureRef.current = async (t) => {
-      const c = await lp.renderForCapture(t);
-      return c ? captureSource(c, c.width, c.height, t) : null;
+      // 取像素必须紧跟在绘制之后（同一步），导出可以之后慢慢做
+      const scaled = await lp.capture(t, (c) => drawScaled(c, c.width, c.height));
+      return scaled ? encodeShot(scaled, t) : null;
     };
     return () => {
       off();
@@ -132,15 +133,15 @@ export function Stage(p: Props) {
     const d = { ...drag, x1: x, y1: y };
     setDrag(null);
     if (d.w <= 0 || d.h <= 0) return;
-    const c = (v: number) => Math.min(1, Math.max(0, v));
-    const round = (v: number) => Math.round(v * 10000) / 10000;
+    // 坐标按万分之一取整：先把两端各自取整再相减，保证 x + w 不会因进位超过 1
+    const q = (v: number, size: number) => Math.round(Math.min(1, Math.max(0, v / size)) * 10000);
     if (Math.hypot(d.x1 - d.x0, d.y1 - d.y0) < CLICK_PX) {
-      p.onPickRegion({ kind: 'point', x: round(c(d.x0 / d.w)), y: round(c(d.y0 / d.h)) });
+      p.onPickRegion({ kind: 'point', x: q(d.x0, d.w) / 10000, y: q(d.y0, d.h) / 10000 });
     } else {
-      const x0 = c(Math.min(d.x0, d.x1) / d.w), x1 = c(Math.max(d.x0, d.x1) / d.w);
-      const y0 = c(Math.min(d.y0, d.y1) / d.h), y1 = c(Math.max(d.y0, d.y1) / d.h);
-      if (x1 - x0 <= 0 || y1 - y0 <= 0) return;
-      p.onPickRegion({ kind: 'box', x: round(x0), y: round(y0), w: round(x1 - x0), h: round(y1 - y0) });
+      const ix0 = q(Math.min(d.x0, d.x1), d.w), ix1 = q(Math.max(d.x0, d.x1), d.w);
+      const iy0 = q(Math.min(d.y0, d.y1), d.h), iy1 = q(Math.max(d.y0, d.y1), d.h);
+      if (ix1 <= ix0 || iy1 <= iy0) return;
+      p.onPickRegion({ kind: 'box', x: ix0 / 10000, y: iy0 / 10000, w: (ix1 - ix0) / 10000, h: (iy1 - iy0) / 10000 });
     }
   };
 
@@ -163,7 +164,7 @@ export function Stage(p: Props) {
     <div className="stage-outer" ref={outerRef}>
       <div className="stage-box" ref={boxRef} style={{ width: box.w, height: box.h }}>
         {source.type === 'video' && p.videoUrl && (
-          <video key={p.mediaKey} ref={setVideoEl} className="stage-media" src={p.videoUrl} preload="auto" playsInline />
+          <video key={`${source.id}:${p.mediaKey}`} ref={setVideoEl} className="stage-media" src={p.videoUrl} preload="auto" playsInline />
         )}
         <div className="stage-overlay" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => setDrag(null)}>
           {shown.map((a) => (

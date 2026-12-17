@@ -164,13 +164,33 @@ function AnnotationEditor(props: Props & { a: Annotation }) {
     baseText.current = a.text;
   }, [a.text]);
 
-  const dirty = text.trim() !== a.text || newTime !== null || clearRegion;
+  // AI 改了状态（不再是“AI 已改”），打回输入框就收起
+  useEffect(() => {
+    if (a.status !== 'fixed') setReturning(null);
+  }, [a.status]);
+
+  // 改出来的时间和原来一样，不算修改（否则后端会拒绝“没有改动”）
+  const timeChanged = newTime !== null && (newTime.start !== a.time.start || newTime.end !== a.time.end);
+  // 大图打开时 Esc 只关大图，不传给全局快捷键
+  useEffect(() => {
+    if (!lightbox) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      setLightbox(null);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [lightbox]);
+
+  const dirty = text.trim() !== a.text || timeChanged || clearRegion;
 
   const save = async () => {
     if (!dirty || saving || !text.trim()) return;
     const input: Omit<AnnotationEditInput, 'rev'> = {};
     if (text.trim() !== a.text) input.text = text.trim();
-    if (newTime) input.time = newTime;
+    if (newTime && timeChanged) input.time = newTime;
     if (clearRegion) input.region = null;
     setSaving(true);
     const ok = await props.onEdit(a, input);
@@ -180,7 +200,7 @@ function AnnotationEditor(props: Props & { a: Annotation }) {
 
   const revert = () => { setText(a.text); setNewTime(null); setClearRegion(false); };
 
-  const snap = (t: number) => Math.round(t * engine.fps) / engine.fps;
+  const snap = (t: number) => Math.min(engine.duration, Math.max(0, Math.round(t * engine.fps) / engine.fps));
   const loop = engine.loopRange;
   const shown = newTime ?? a.time;
   const actions = userActions(a.status);
@@ -195,7 +215,7 @@ function AnnotationEditor(props: Props & { a: Annotation }) {
         <span className="status-chip" style={{ borderColor: STATUS_COLORS[a.status], color: STATUS_COLORS[a.status] }}>
           {STATUS_LABELS[a.status]}
         </span>
-        <span className="mono small">{fmtSpan(shown)}{newTime && ' *'}</span>
+        <span className="mono small">{fmtSpan(shown)}{timeChanged && ' *'}</span>
         <span className="muted small">{actorName(a.author)} · {srcText}</span>
       </div>
 
@@ -220,6 +240,7 @@ function AnnotationEditor(props: Props & { a: Annotation }) {
       <div className="row small">
         <button onClick={() => setNewTime({ start: snap(engine.time) })}>改到当前时间</button>
         {loop && <button onClick={() => setNewTime({ start: snap(loop.start), end: snap(loop.end) })}>改为循环区间</button>}
+        {shown.end !== undefined && <button onClick={() => setNewTime({ start: shown.start })}>去掉区间（只留起点）</button>}
         {a.region && (
           <button onClick={() => setClearRegion(!clearRegion)}>
             {clearRegion ? '保留画面位置' : `清除画面位置（${regionText(a.region)}）`}

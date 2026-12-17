@@ -7,28 +7,44 @@ function encode(event: StudioEvent) {
 }
 
 export class StudioEvents {
-  private clients = new Map<ServerResponse, string | null>();
+  private clients = new Map<ServerResponse, { project: string | null; safeWrite: (chunk: string) => void }>();
 
   get size() {
     return this.clients.size;
   }
 
   subscribe(res: ServerResponse, project: string | null) {
-    if (res.destroyed) return;
-    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
-    this.clients.set(res, project);
-    const timer = setInterval(() => res.write(': ping\n\n'), 25_000);
-    res.once('close', () => {
+    if (res.destroyed || res.writableEnded) return;
+    const cleanup = () => {
       clearInterval(timer);
       this.clients.delete(res);
-    });
-    res.write(encode({ type: 'hello', serverVersion: pkg.version }));
+    };
+    const disconnect = () => {
+      cleanup();
+      res.destroy();
+    };
+    function safeWrite(chunk: string) {
+      if (res.destroyed || res.writableEnded) return cleanup();
+      try {
+        res.write(chunk);
+      } catch {
+        disconnect();
+      }
+    }
+
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
+    const timer = setInterval(() => safeWrite(': ping\n\n'), 25_000);
+    timer.unref();
+    res.once('close', cleanup);
+    res.once('error', disconnect);
+    this.clients.set(res, { project, safeWrite });
+    safeWrite(encode({ type: 'hello', serverVersion: pkg.version }));
   }
 
   changed(projectId: string, annotation: Annotation) {
     const message = encode({ type: 'annotation.changed', projectId, annotation });
-    for (const [res, project] of this.clients) {
-      if (project === null || project === projectId) res.write(message);
+    for (const { project, safeWrite } of this.clients.values()) {
+      if (project === null || project === projectId) safeWrite(message);
     }
   }
 }

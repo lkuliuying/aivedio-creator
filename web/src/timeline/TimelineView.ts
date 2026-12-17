@@ -61,6 +61,7 @@ export class TimelineView {
   private viewEnd = 1;
   private drag: Drag = null;
   private pending = false;
+  private rafId: number | null = null;
 
   constructor(canvas: HTMLCanvasElement, cb: TimelineCallbacks) {
     this.canvas = canvas;
@@ -79,6 +80,9 @@ export class TimelineView {
   }
 
   dispose(): void {
+    if (this.rafId !== null) cancelAnimationFrame(this.rafId);
+    this.rafId = null;
+    this.pending = false;
     this.ro.disconnect();
     this.canvas.removeEventListener('pointerdown', this.onDown);
     this.canvas.removeEventListener('pointermove', this.onMove);
@@ -150,7 +154,8 @@ export class TimelineView {
   private requestDraw(): void {
     if (this.pending) return;
     this.pending = true;
-    requestAnimationFrame(() => {
+    this.rafId = requestAnimationFrame(() => {
+      this.rafId = null;
       this.pending = false;
       this.draw();
     });
@@ -245,7 +250,7 @@ export class TimelineView {
     } else if (accents.length && denseEnough(accents, pps, MIN_BEAT_PX)) {
       lines = accents;
     } else {
-      lines = thinTimes(downs.length ? downs : beats, pps, MIN_BEAT_PX * 2);
+      lines = thinTimes(downs.length ? downs : accents.length ? accents : beats, pps, MIN_BEAT_PX * 2);
     }
     for (const t of lines) {
       const x = Math.round(this.xOf(t)) + 0.5;
@@ -357,21 +362,21 @@ export class TimelineView {
     return null;
   }
 
+  /** 点批注优先（图钉在 7 像素内），其次是包含该位置的区间批注（取最短的那段） */
   private hitAnnotation(x: number): Annotation | null {
     let best: Annotation | null = null;
     let bestD = Infinity;
     for (const a of this.annotations) {
-      const x0 = this.xOf(a.time.start);
-      if (a.time.end !== undefined) {
-        const x1 = this.xOf(a.time.end);
-        if (x >= x0 - 4 && x <= x1 + 4) {
-          const d = Math.min(Math.abs(x - x0), Math.abs(x - x1), 0);
-          if (d < bestD) { bestD = d; best = a; }
-        }
-      } else {
-        const d = Math.abs(x - x0);
-        if (d <= 7 && d < bestD) { bestD = d; best = a; }
-      }
+      if (a.time.end !== undefined) continue;
+      const d = Math.abs(x - this.xOf(a.time.start));
+      if (d <= 7 && d < bestD) { bestD = d; best = a; }
+    }
+    if (best) return best;
+    let bestW = Infinity;
+    for (const a of this.annotations) {
+      if (a.time.end === undefined) continue;
+      const x0 = this.xOf(a.time.start), x1 = this.xOf(a.time.end);
+      if (x >= x0 - 4 && x <= x1 + 4 && x1 - x0 < bestW) { bestW = x1 - x0; best = a; }
     }
     return best;
   }
