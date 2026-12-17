@@ -2,19 +2,23 @@ import { realpath } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
-import { ACTOR_HEADER, ANNOTATION_ID_PATTERN } from '../shared/index.ts';
+import { ACTOR_HEADER, ANNOTATION_ID_PATTERN, DEV_FRONTEND_PORT } from '../shared/index.ts';
 import type { ApiError, Routes } from '../shared/index.ts';
 import pkg from '../package.json' with { type: 'json' };
 import { annotations, createAnnotation, updateAnnotation } from './annotations.ts';
 import { readConfig } from './config.ts';
-import { asHttpError, notFound } from './errors.ts';
+import { asHttpError, HttpError, notFound } from './errors.ts';
 import { StudioEvents } from './events.ts';
-import { serveProjectFile, serveShot, serveWeb } from './files.ts';
+import { serveImage, serveProjectFile, serveWeb } from './files.ts';
 import { decodeSegment } from './paths.ts';
 import { createTimelineReader, findProject, listProjects, projectDetail } from './projects.ts';
 import { readBody, readUpload } from './requests.ts';
 import { readAnnotation } from './storage.ts';
 import { actorFromHeader, validateEdit, validateStatus } from './validation.ts';
+import { createStillRenderer } from './stills.ts';
+import type { StillOptions } from './stills.ts';
+import { createWatchers } from './watch.ts';
+import type { WatchOptions } from './watch.ts';
 
 function json(res: ServerResponse, data: unknown, status = 200) {
   const body = JSON.stringify(data);
@@ -32,12 +36,25 @@ function handleError(res: ServerResponse, error: unknown) {
   json(res, { error: { code, message, details } } satisfies ApiError, status);
 }
 
-export async function createStudioServer(projectsRoot: string, dist = resolve(import.meta.dirname, '../web/dist')) {
+export async function createStudioServer(
+  projectsRoot: string, dist = resolve(import.meta.dirname, '../web/dist'),
+  options: { watch?: WatchOptions; stills?: StillOptions } = {},
+) {
   const root = await realpath(projectsRoot);
   const readTimeline = createTimelineReader();
   const events = new StudioEvents();
+  const watchers = createWatchers(events, readTimeline.invalidate, options.watch);
+  const stills = createStillRenderer(watchers.version, options.stills);
+  let origin: string;
+  let hosts: Set<string>;
+  let stopping = false;
 
   async function route(req: IncomingMessage, res: ServerResponse) {
+    const from = req.headers.origin?.toLowerCase();
+    if (req.headersDistinct.host?.length !== 1 || !hosts.has(req.headers.host?.toLowerCase() ?? '') ||
+        (from !== undefined && (!from.startsWith('http://') || !hosts.has(from.slice(7))))) {
+      throw new HttpError(403, 'FORBIDDEN', '只允许从本机工作台访问');
+    }
     // URL 构造器会提前消除 ..，因此先拆原始请求目标，再对每段单独解码。
     const [path, search] = (req.url ?? '').split(/\?(.*)/s, 2);
     const query = new URLSearchParams(search);
@@ -60,17 +77,24 @@ export async function createStudioServer(projectsRoot: string, dist = resolve(im
     if (path === '/api/projects') return json(res, await listProjects(root));
     if (path === '/api/events') {
       const id = query.get('project');
-      if (id !== null) await findProject(root, id);
-      return events.subscribe(res, id);
+      const project = id === null ? undefined : await findProject(root, id);
+      if (stopping) return res.end();
+      const release = project && await watchers.subscribe(project);
+      if (stopping) return res.end();
+      return events.subscribe(res, id, release);
     }
     if (parts[1] !== 'projects' || parts.length < 3) notFound();
     const project = await findProject(root, decodeSegment(parts[2]));
     if (method === 'GET') {
       if (parts.length === 3) return json(res, await projectDetail(project));
       if (parts.length === 4 && parts[3] === 'timeline') return json(res, await readTimeline(project));
-      if (parts.length === 5 && parts[3] === 'shots') {
-        return serveShot(req, res, project.root, decodeSegment(parts[4]));
+      if (parts.length === 5 && (parts[3] === 'shots' || parts[3] === 'stills')) {
+        return serveImage(req, res, project.root, parts[3], decodeSegment(parts[4]));
       }
+    }
+    if (method === 'POST' && parts.length === 4 && parts[3] === 'stills') {
+      actorFromHeader(req.headers[ACTOR_HEADER.toLowerCase()]);
+      return json(res, await stills.render(project, await readBody(req), origin));
     }
     if (parts[3] !== 'annotations') notFound();
     const id = parts.length > 4 ? decodeSegment(parts[4]) : undefined;
@@ -108,8 +132,25 @@ export async function createStudioServer(projectsRoot: string, dist = resolve(im
     notFound();
   }
 
-  const server = createServer((req, res) => {
+  const server = createServer({ requireHostHeader: false }, (req, res) => {
     route(req, res).catch(error => handleError(res, error));
   });
-  return Object.assign(server, { events });
+  server.on('listening', () => {
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('工作台需要本机 TCP 端口');
+    origin = 'http://127.0.0.1:' + address.port;
+    hosts = new Set([address.port, DEV_FRONTEND_PORT].flatMap(port => ['127.0.0.1:' + port, 'localhost:' + port]));
+  });
+  server.once('close', () => {
+    watchers.close();
+    void stills.close();
+  });
+  async function shutdown() {
+    stopping = true;
+    events.close();
+    watchers.close();
+    await stills.close();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+  return Object.assign(server, { events, watchers, shutdown });
 }

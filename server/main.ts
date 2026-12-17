@@ -14,6 +14,8 @@ const port = Number(values.port);
 if (!/^\d+$/.test(values.port) || port > 65535) throw new Error('端口必须是 0 到 65535 之间的整数');
 const projectsRoot = resolve(values['projects-root']);
 const server = await createStudioServer(projectsRoot);
+process.once('SIGINT', server.shutdown);
+process.once('SIGTERM', server.shutdown);
 server.listen(port, '127.0.0.1', () => {
   const address = server.address();
   if (address && typeof address !== 'string') {

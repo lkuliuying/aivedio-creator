@@ -82,9 +82,11 @@ function unchanged(a: FileStamp, b: FileStamp): boolean {
 }
 
 export function createTimelineReader() {
-  const cache = new Map<string, CachedTimeline>();
-  return async ({ root, configFile }: Project): Promise<TimelineData> => {
-    const previous = cache.get(root);
+  const cache = new Map<string, { value?: CachedTimeline }>();
+  async function read({ root, configFile }: Project): Promise<TimelineData> {
+    const entry = cache.get(root) ?? {};
+    cache.set(root, entry);
+    const previous = entry.value;
     if (previous && unchanged(previous.configFile, configFile)) {
       let current = true;
       for (const [path, file] of previous.sources) {
@@ -107,7 +109,8 @@ export function createTimelineReader() {
       inputs.set(ref.path, await readJson(file.path, ref.path));
     }
     const data = convertTimeline(config, timing && inputs.get(timing.path), cues && inputs.get(cues.path));
-    cache.set(root, { configFile, sources, data });
+    entry.value = { configFile, sources, data };
     return data;
-  };
+  }
+  return Object.assign(read, { invalidate: (root: string) => cache.delete(root) });
 }

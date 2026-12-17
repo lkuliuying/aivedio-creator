@@ -13,11 +13,11 @@ export class StudioEvents {
     return this.clients.size;
   }
 
-  subscribe(res: ServerResponse, project: string | null) {
-    if (res.destroyed || res.writableEnded) return;
+  subscribe(res: ServerResponse, project: string | null, release?: () => void) {
+    if (res.destroyed || res.writableEnded) return release?.();
     const cleanup = () => {
       clearInterval(timer);
-      this.clients.delete(res);
+      if (this.clients.delete(res)) release?.();
     };
     const disconnect = () => {
       cleanup();
@@ -42,9 +42,17 @@ export class StudioEvents {
   }
 
   changed(projectId: string, annotation: Annotation) {
-    const message = encode({ type: 'annotation.changed', projectId, annotation });
+    this.publish({ type: 'annotation.changed', projectId, annotation });
+  }
+
+  publish(event: Exclude<StudioEvent, { type: 'hello' }>) {
+    const message = encode(event);
     for (const { project, safeWrite } of this.clients.values()) {
-      if (project === null || project === projectId) safeWrite(message);
+      if (project === null || project === event.projectId) safeWrite(message);
     }
+  }
+
+  close() {
+    for (const res of this.clients.keys()) res.end();
   }
 }

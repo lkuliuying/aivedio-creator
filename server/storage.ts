@@ -79,9 +79,20 @@ async function directory(path: string, create: boolean) {
   return path;
 }
 
-async function dataDir(root: string, name: 'annotations' | 'shots', create = false) {
+async function dataDir(root: string, name: 'annotations' | 'shots' | 'cache', create = false) {
   const studio = await directory(join(root, 'studio'), create);
   return directory(join(studio, name), create);
+}
+
+export async function stillDir(root: string, create = false) {
+  return directory(join(await dataDir(root, 'cache', create), 'stills'), create);
+}
+
+export const stillName = /^s_(\d+)_\d+\.\d{3}\.(png|jpg)$/;
+
+export async function stillFile(root: string, file: string) {
+  if (!stillName.test(file)) notFound();
+  return regularFile(await stillDir(root), file);
 }
 
 export async function prepareStorage(root: string) {

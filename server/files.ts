@@ -4,7 +4,7 @@ import { extname } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { HttpError, isMissing } from './errors.ts';
 import { resolveFile } from './paths.ts';
-import { shotFile } from './storage.ts';
+import { shotFile, stillFile } from './storage.ts';
 
 const mime: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -48,9 +48,11 @@ async function sendFile(req: IncomingMessage, res: ServerResponse, path: string)
   }
 }
 
-export async function serveShot(req: IncomingMessage, res: ServerResponse, root: string, file: string) {
+export async function serveImage(
+  req: IncomingMessage, res: ServerResponse, root: string, kind: 'shots' | 'stills', file: string,
+) {
   res.setHeader('Cache-Control', 'no-store');
-  await sendFile(req, res, await shotFile(root, file));
+  await sendFile(req, res, await (kind === 'shots' ? shotFile : stillFile)(root, file));
 }
 
 export async function serveProjectFile(

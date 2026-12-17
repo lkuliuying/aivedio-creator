@@ -17,6 +17,7 @@ import type {
   Annotation, AnnotationCreateInput, AnnotationStatus, ApiError, ProjectDetail, ProjectSummary, Routes, StudioEvent,
 } from '../shared/index.ts';
 import { createStudioServer } from './server.ts';
+import { listenForTest } from './test-port.ts';
 import demo from '../fixtures/demo-project/studio/studio.json' with { type: 'json' };
 
 const fixture = resolve(import.meta.dirname, '../fixtures/demo-project');
@@ -40,11 +41,7 @@ async function setup(t: TestContext) {
     server.closeAllConnections();
     await new Promise<void>(done => server.close(() => done()));
   });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address();
-  assert.ok(address && typeof address !== 'string');
-  const origin = 'http://127.0.0.1:' + address.port;
+  const origin = 'http://127.0.0.1:' + await listenForTest(server);
 
   function request(path: string, method = 'GET', body?: unknown, actor?: string, mime = 'application/json') {
     const headers: Record<string, string> = {};
