@@ -573,7 +573,7 @@ function WorkbenchInner({ project, timeline, picker, engine, toast, focus }: Pro
           </button>
         )}
         <button onClick={() => setReloadKey((k) => k + 1)} title="作品文件变化时会自动刷新；没刷新时点这里。时间位置和循环区间不变">刷新预览</button>
-        {autoReloadedAt && <span className="muted small" title="AI 改了作品文件后自动刷新">{autoReloadedAt} 已自动刷新</span>}
+        {autoReloadedAt && <span className="muted small" title="AI 改了作品文件后自动刷新">自动刷新 {autoReloadedAt}</span>}
         {source.type === 'video' && (
           <span className="muted small" title="浏览器解码视频时按关键帧定位，逐帧可能要按几下才动一帧">视频模式：逐帧不一定精确到帧</span>
         )}

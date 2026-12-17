@@ -46,7 +46,7 @@ textarea:focus, select:focus { outline: 1px solid var(--accent); }
 /* ---------- 整体布局 ---------- */
 .wb { display: grid; grid-template-rows: auto 1fr auto; height: 100%; }
 .wb-top {
-  display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+  display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
   padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--panel);
 }
 .wb-top label { display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: 13px; }
@@ -176,3 +176,4 @@ textarea:focus, select:focus { outline: 1px solid var(--accent); }
 .still-box .muted { cursor: default; }
 button.active { border-color: var(--accent); color: var(--accent); }
 .toast.notice { border-left-color: #6fd08c; }
+.wb-top > * { white-space: nowrap; }

@@ -110,7 +110,12 @@ export class LivePreview {
           this.onStatus({ state: 'error', message });
         }
       },
-      soft: () => { /* 后台加载，不打扰 */ },
+      // 语法错误发生在作品脚本运行之前，页面不会设 __error，只能靠超时发现：5 秒没就绪先提醒，就绪后提醒自动消失
+      soft: () => {
+        if (page === this.pending && this.ready) {
+          this.onStatus({ state: 'ready', stale: '新页面 5 秒还没就绪，可能脚本有语法错误（继续等待，按 F12 看控制台）' });
+        }
+      },
     });
     page.iframe.classList.add('pending');
     this.pending = page;
