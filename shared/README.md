@@ -1,6 +1,6 @@
 # 前后端契约（shared/）
 
-> 状态：**v0.4**（2026-12-17）。v0.2 按第二轮评审修订，v0.3 补充 Codex 在 P0 提出的 4 处说明，v0.4 按第三轮讨论补批注分支名。
+> 状态：**v0.5**（2026-12-17）。v0.2 按第二轮评审修订，v0.3 补充 Codex 在 P0 提出的 4 处说明，v0.4 按第三轮讨论补批注分支名，v0.5 为 P2（MCP、静帧、文件监听、本机访问检查）。
 > 起草：Claude，2026-12-17
 
 这是前端（Claude）和后端（Codex）之间唯一的约定。有冲突时，以这里的 `.ts` 文件为准。
@@ -13,8 +13,11 @@
 | `timeline.ts` | 标准时间轴模型：段落、节拍、文字条、包络 |
 | `annotation.ts` | 批注、状态、谁能改什么、截图权限 |
 | `api.ts` | 路由表、身份请求头、错误格式、作品文件的提供方式 |
-| `events.ts` | 后端推给网页的变化事件，以及什么变化发什么事件 |
-| `index.ts` | 统一导出 |
+| `events.ts` | 后端推给网页的变化事件，什么变化发什么事件，文件监听规则 |
+| `mcp.ts` | MCP 工具：协议铁律、工具定义、给 AI 的说明文字、返回格式（P2） |
+| `time.ts` | 时间格式和帧号换算（纯函数，前后端共用，P2 从 `web/` 移来） |
+| `taskCard.ts` | 任务书生成（纯函数，前端「复制为任务书」和 MCP 共用，P2 从 `web/` 移来） |
+| `index.ts` | 统一导出类型和常量（`time.ts`、`taskCard.ts` 直接按文件导入） |
 
 ## 写法规定
 
@@ -141,6 +144,22 @@
 - 批注 id 只允许字母、数字、`-`、`_`（`ANNOTATION_ID_PATTERN`）。
 - 某个批注文件损坏（不是合法 JSON 或缺字段）：列表和计数跳过它，在后端日志里记一行；直接读取这一条时返回 `INTERNAL`，message 写明文件名。
 
+## 静帧渲染（v0.5，后端实现）
+
+接口见 `api.ts` 的 `POST /api/projects/:id/stills`。做法与试点 `nerverforget/render/cdp.mjs` 一致：
+
+- Node 自带的 WebSocket 走 Chrome 调试协议，**不装 puppeteer**。无头模式，GPU 参数与试点相同（`--headless=new --ignore-gpu-blocklist --enable-gpu --use-angle=d3d11 --enable-unsafe-webgpu --hide-scrollbars --mute-audio` 以及三个防后台节流参数）。
+- 浏览器查找顺序：环境变量 `STUDIO_CHROME` → Chrome（`Program Files`、`Program Files (x86)`、`%LOCALAPPDATA%\Google\Chrome\Application`）→ Edge。都没有 → `RENDER_FAILED`。
+- `--remote-debugging-port=0`，从浏览器的标准错误读 `DevTools listening on ws://...` 得到地址。配置目录用系统临时目录下新建的文件夹。
+- 视口设为成片尺寸（`Emulation.setDeviceMetricsOverride`，`deviceScaleFactor: 1`），页面地址用 `liveUrl()`（`api.ts`）加 `http://127.0.0.1:<实际端口>` 前缀。
+- 等 `window.__ready`（60 秒），期间 `window.__error` 有值 → `RENDER_FAILED`，message 带上它。然后 `await window.renderFrame(t)`（30 秒），再 `Page.captureScreenshot({ format: 'png' })`。原图超过 1 MB 时再截一张 `format: 'jpeg', quality: 85` 作为 `preview`。
+- **全局最多 1 个后台浏览器**，空闲 5 分钟关闭。渲染请求排队串行执行。
+- **代码变化必须重新加载页面。** 后台页面记下打开时的（作品、预览页、风格、尺寸）和该作品的“文件版本号”。文件版本号：该作品每发一次 `project.files_changed` 或 `project.config_changed` 加 1。作品当前没有被监听（没人打开）时，每次渲染都重新加载。任一不同 → 重新 `Page.navigate` 并等 `__ready`。打开页面前 `Network.setCacheDisabled({ cacheDisabled: true })`。
+- 调试连接意外断开：关掉浏览器，本次请求重试一次。
+- **关闭**：先发 `Browser.close`，2 秒内没退出就 `taskkill /PID <pid> /T /F`（结束整棵进程树）；再删临时配置目录，遇到占用重试几次，删不掉只记警告。后端正常退出、`SIGINT`、`SIGTERM` 时都要关。
+- 静帧存 `studio/cache/stills/`，文件名 `s_<毫秒时间戳>_<t 保留 3 位小数>.png`（压缩版同名 `.jpg`）。最多保留最近 50 张原图（连同压缩版一起删）。
+- **可测试**：浏览器启动做成可替换的接口（例如 `createStillRenderer({ launchBrowser })`），`npm run test:backend` 用模拟浏览器测路由、排队、重新加载判断、超时、清理和错误码。真 Chrome 的冒烟脚本 `server/smoke-still.ts` 单独运行，不进 `test:backend`。
+
 ## 小约定
 
 - 新建批注返回 201，其余成功返回 200。
@@ -158,3 +177,4 @@
 | v0.2 | 2026-12-17 | 按 `review/agy/r02-核对.md` 修订：写操作必须带身份请求头；AI 只能改自己的批注、不能覆盖已有“改前”截图、不能传“改后”截图；编辑时记下旧值；截图上传不需要 rev、禁缓存；新增 `fixed → open`；冲突时返回当前 rev；串行写入和原子写盘；`ProjectDetail.rootDir`；`audio` 改为可选，视频模式用视频自带的声音；timing 和 cues 各管各的；包络采样率取数据文件自己的 fps；段落名和空翻译规则；时间平移和越界处理；事件过滤和“什么变化发什么事件”；`studio.json` 校验范围；地址拼接函数 `filesUrl`；LRC 和音频算波形推迟到 P5 |
 | v0.3 | 2026-12-17 | 补充 Codex 在 P0 提出的 4 处说明：Range 超出范围返回 416 + `BAD_REQUEST`；数据文件不存在为 `NOT_FOUND`、内容损坏为 `CONFIG_INVALID`；`sectionsOverride` 按成片时间、不平移；`audio.offset` 范围 `0 <= offset < duration`。**后端待改**：`audio.offset` 的范围校验（目前接受任意有限数值），并入 P1 后端任务 |
 | v0.4 | 2026-12-17 | 按 `review/agy/r03-核对.md`：`Annotation.git` 增加 `branch?`，创建时实时读取；修正 `annotation.ts` 中“编辑不写 history”的笔误（新建、编辑、改状态都写，只有上传截图不写）；单个批注文件损坏时，列表和计数跳过它并在后端日志记录，不让整个接口失败 |
+| v0.5 | 2026-12-17 | P2，按 `docs/p2/设计.md` v0.2 和 `review/agy/r05-核对.md`：新增 `mcp.ts`（MCP 进程、协议铁律、5 个工具、给 AI 的说明文字、返回格式）；`time.ts`、`taskCard.ts` 从 `web/` 移到这里，任务书分 `clipboard` / `mcp` 两种结尾；`api.ts` 新增静帧接口（`StillRequest`、`StillResult`，读取路由）、错误码 `FORBIDDEN`、`RENDER_FAILED`、Host 和 Origin 检查、共用的 `liveUrl()`；`events.ts` 新增 `project.git_changed`，写明文件监听规则（只监听有人打开的作品、排除和例外、文件名为空、出错重建）；README 新增“静帧渲染”。`clips`、`jobs` 推迟 |

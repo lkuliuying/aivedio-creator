@@ -4,3 +4,4 @@ export * from './timeline.ts';
 export * from './annotation.ts';
 export * from './api.ts';
 export * from './events.ts';
+export * from './mcp.ts';

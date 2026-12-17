@@ -120,6 +120,20 @@ test('任务书：实时模式、框批注', () => {
   assert.doesNotMatch(s, /上次处理与打回/);
 });
 
+test('任务书：MCP 版只换“要求”，正文相同', () => {
+  const a = ann({});
+  const clip = buildTaskCard({ annotation: a, project, timeline });
+  const mcp = buildTaskCard({ annotation: a, project, timeline, mode: 'mcp' });
+  const body = (x: string) => x.slice(0, x.indexOf('要求：'));
+  assert.equal(body(mcp), body(clip));
+  assert.match(mcp, /studio_render_still/);
+  assert.match(mcp, /studio_mark_fixed/);
+  assert.match(mcp, /不能把批注标为已通过/);
+  assert.doesNotMatch(clip, /studio_/);
+  const range = buildTaskCard({ annotation: ann({ time: { start: 83.5, end: 86 } }), project, timeline, mode: 'mcp' });
+  assert.match(range, /区间的起点和中间/);
+});
+
 test('任务书：视频模式、区间、无截图、有未提交改动、无分支、被打回过', () => {
   const s = buildTaskCard({
     annotation: ann({
