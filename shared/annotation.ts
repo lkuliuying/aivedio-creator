@@ -83,7 +83,7 @@ export interface ShotRef {
   mime: 'image/webp' | 'image/jpeg';
 }
 
-/** 状态变化以外的操作（编辑文字、上传截图）不写 history，只更新 rev 和 updatedAt */
+/** 新建、编辑、改状态都写 history；只有上传截图不写 history（只更新 rev 和 updatedAt） */
 export type HistoryAction = 'created' | 'edited' | 'status';
 
 export interface HistoryEntry {
@@ -122,8 +122,11 @@ export interface Annotation {
   text: string;
   status: AnnotationStatus;
   source: AnnotationSource;
-  /** 批注创建时作品仓库的 git 版本（短哈希）和是否有未提交改动；作品不是 git 仓库时省略 */
-  git?: { head: string; dirty: boolean };
+  /**
+   * 批注创建时作品仓库的 git 版本（短哈希）、分支名（分离头指针时省略）和是否有未提交改动。
+   * 创建时实时读取，不用缓存。作品不是 git 仓库时省略。
+   */
+  git?: { head: string; dirty: boolean; branch?: string };
   shots: { before?: ShotRef; after?: ShotRef };
   history: HistoryEntry[];
 }
