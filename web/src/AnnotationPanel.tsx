@@ -34,6 +34,9 @@ interface Props {
   onStatus: (a: Annotation, to: AnnotationStatus, note?: string) => Promise<boolean>;
   onCopy: (a: Annotation) => void;
   taskPreview: { id: string; text: string } | null;
+  /** 正在对比的批注 id */
+  comparingId: string | null;
+  onCompare: (a: Annotation) => void;
 }
 
 const fmtSpan = (time: Annotation['time']) =>
@@ -258,6 +261,15 @@ function AnnotationEditor(props: Props & { a: Annotation }) {
 
       <div className="row">
         <button className="primary" onClick={() => props.onCopy(a)}>复制为任务书</button>
+        {a.shots.before && (
+          <button
+            className={props.comparingId === a.id ? 'active' : undefined}
+            onClick={() => props.onCompare(a)}
+            title="改前截图盖在当前画面上，拖动分界线对比；按住 C 看改前"
+          >
+            {props.comparingId === a.id ? '退出对比' : '对比改前'}
+          </button>
+        )}
       </div>
 
       <div className="row">

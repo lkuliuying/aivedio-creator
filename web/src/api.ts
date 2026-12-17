@@ -1,7 +1,7 @@
 // 前端访问后端的唯一入口。类型全部来自 shared/ 契约。
 // 所有写请求自动带 X-Studio-Actor: user（契约 api.ts）。
 import type { Annotation, AnnotationCreateInput, AnnotationEditInput, AnnotationStatusInput, ShotRef, ShotSlot } from '../../shared/annotation.ts';
-import type { ApiError, ProjectDetail, ProjectSummary } from '../../shared/api.ts';
+import type { ApiError, ProjectDetail, ProjectSummary, StillRequest, StillResult } from '../../shared/api.ts';
 import type { StudioEvent } from '../../shared/events.ts';
 import type { TimelineData } from '../../shared/timeline.ts';
 
@@ -49,6 +49,9 @@ export const api = {
     request<Annotation>('POST', `${P(id)}/annotations`, json(input), 'application/json'),
   editAnnotation: (id: string, aid: string, input: AnnotationEditInput) =>
     request<Annotation>('PATCH', `${P(id)}/annotations/${enc(aid)}`, json(input), 'application/json'),
+  /** 后端无头浏览器渲染一张高清静帧（契约 v0.5），可能要几十秒 */
+  renderStill: (id: string, input: StillRequest) =>
+    request<StillResult>('POST', `${P(id)}/stills`, json(input), 'application/json'),
   setStatus: (id: string, aid: string, input: AnnotationStatusInput) =>
     request<Annotation>('POST', `${P(id)}/annotations/${enc(aid)}/status`, json(input), 'application/json'),
   uploadShot: (id: string, aid: string, slot: ShotSlot, shot: { blob: Blob; width: number; height: number; t: number }) =>

@@ -5,6 +5,7 @@ import type { Annotation, Region } from '../../shared/annotation.ts';
 import type { PreviewSource } from '../../shared/studio-config.ts';
 import type { PlaybackEngine } from './engine/PlaybackEngine.ts';
 import { visibleOnStage } from './lib/annotations.ts';
+import { fmtTime } from './lib/time.ts';
 import { captureSource, drawScaled, encodeShot, waitVideoFrame } from './stage/capture.ts';
 import type { CapturedShot } from './stage/capture.ts';
 import { LivePreview } from './stage/LivePreview.ts';
@@ -12,6 +13,20 @@ import type { LiveStatus } from './stage/LivePreview.ts';
 import { STATUS_COLORS } from './timeline/TimelineView.ts';
 
 export type CaptureFn = (t: number) => Promise<CapturedShot | null>;
+
+/** 改前改后对比（P2 设计稿 4.1） */
+export interface CompareView {
+  /** 改前截图地址 */
+  url: string;
+  /** 改前截图的时间，用于角落标签 */
+  t: number;
+  /** 按住 C：整张显示改前 */
+  peek: boolean;
+  /** 当前预览和批注时的预览页或风格不同 */
+  mismatch: string | null;
+  onSwitchBack: (() => void) | null;
+  onExit: () => void;
+}
 
 const CLICK_PX = 8;
 
@@ -31,6 +46,7 @@ interface Props {
   captureRef: { current: CaptureFn | null };
   onPickRegion: (r: Region) => void;
   onSelect: (id: string) => void;
+  compare: CompareView | null;
 }
 
 interface Drag { x0: number; y0: number; x1: number; y1: number; w: number; h: number }
@@ -44,6 +60,9 @@ export function Stage(p: Props) {
   const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
   const [videoErr, setVideoErr] = useState<string | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
+  /** 卷帘分界线位置 0..1：左边改前，右边当前 */
+  const [wipe, setWipe] = useState(0.5);
+  const [wiping, setWiping] = useState(false);
 
   // 内层画面盒：按画幅居中，批注坐标只在它里面算
   useEffect(() => {
@@ -129,8 +148,20 @@ export function Stage(p: Props) {
     return { x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, h: r.height };
   };
 
+  // 对比模式下在画面上拖动只移动卷帘，不新建批注
+  const moveWipe = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const { x, w } = local(e);
+    if (w > 0) setWipe(Math.min(1, Math.max(0, x / w)));
+  };
+
   const onDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
+    if (p.compare) {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setWiping(true);
+      moveWipe(e);
+      return;
+    }
     engine.pause(); // 先定住画面，截图截的就是这一帧
     const { x, y, w, h } = local(e);
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -138,12 +169,14 @@ export function Stage(p: Props) {
   };
 
   const onMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (wiping) { moveWipe(e); return; }
     if (!drag) return;
     const { x, y } = local(e);
     setDrag({ ...drag, x1: x, y1: y });
   };
 
   const onUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (wiping) { setWiping(false); return; }
     if (!drag) return;
     const { x, y } = local(e);
     const d = { ...drag, x1: x, y1: y };
@@ -184,7 +217,26 @@ export function Stage(p: Props) {
         {source.type === 'video' && p.videoUrl && (
           <video key={`${source.id}:${p.mediaKey}`} ref={setVideoEl} className="stage-media" src={p.videoUrl} preload="auto" playsInline />
         )}
-        <div className="stage-overlay" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => setDrag(null)}>
+        {p.compare && (
+          <>
+            <img
+              className="compare-before"
+              src={p.compare.url}
+              alt="改前截图"
+              style={{ clipPath: p.compare.peek ? 'none' : `inset(0 ${(1 - wipe) * 100}% 0 0)` }}
+            />
+            {!p.compare.peek && <div className="compare-line" style={{ left: `${wipe * 100}%` }} />}
+            <span className="compare-tag left">改前 {fmtTime(p.compare.t)}</span>
+            {!p.compare.peek && <span className="compare-tag right">当前画面</span>}
+          </>
+        )}
+        <div
+          className={p.compare ? 'stage-overlay comparing' : 'stage-overlay'}
+          onPointerDown={onDown}
+          onPointerMove={onMove}
+          onPointerUp={onUp}
+          onPointerCancel={() => { setDrag(null); setWiping(false); }}
+        >
           {shown.map((a) => (
             <RegionMark
               key={a.id}
@@ -209,6 +261,14 @@ export function Stage(p: Props) {
           )}
         </div>
         {message && <div className={isError ? 'stage-msg error' : 'stage-msg'}>{message}</div>}
+        {p.compare && (
+          <div className="compare-bar">
+            <span>对比：拖动画面移动分界线 · 按住 C 看改前 · Esc 退出</span>
+            {p.compare.mismatch && <span className="compare-warn">{p.compare.mismatch}</span>}
+            {p.compare.onSwitchBack && <button onClick={p.compare.onSwitchBack}>切回批注时的预览</button>}
+            <button onClick={p.compare.onExit}>退出对比</button>
+          </div>
+        )}
         {stale && (
           <div className="stage-stale" title={stale}>
             新代码出错，仍显示上一版画面：{stale}

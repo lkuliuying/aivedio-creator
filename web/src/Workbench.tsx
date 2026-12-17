@@ -2,13 +2,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Annotation, AnnotationCreateInput, AnnotationEditInput, AnnotationSource, AnnotationStatus, Region } from '../../shared/annotation.ts';
-import type { ProjectDetail } from '../../shared/api.ts';
+import type { ProjectDetail, StillResult } from '../../shared/api.ts';
 import { filesUrl, liveUrl as buildLiveUrl } from '../../shared/api.ts';
 import type { PreviewSource } from '../../shared/studio-config.ts';
 import type { TimelineData } from '../../shared/timeline.ts';
 import { AnnotationPanel } from './AnnotationPanel.tsx';
 import type { Draft } from './AnnotationPanel.tsx';
-import { ApiRequestError, api, subscribeEvents } from './api.ts';
+import { ApiRequestError, api, shotUrl, subscribeEvents } from './api.ts';
 import { PlaybackEngine } from './engine/PlaybackEngine.ts';
 import { errText, useEngineTick } from './hooks.ts';
 import type { ToastFn } from './hooks.ts';
@@ -17,7 +17,7 @@ import type { AnnotationFilter } from './lib/annotations.ts';
 import { buildTaskCard } from './lib/taskCard.ts';
 import { fmtTime } from './lib/time.ts';
 import { Stage } from './Stage.tsx';
-import type { CaptureFn } from './Stage.tsx';
+import type { CaptureFn, CompareView } from './Stage.tsx';
 import type { CapturedShot } from './stage/capture.ts';
 import { TimelinePanel } from './TimelinePanel.tsx';
 
@@ -117,11 +117,13 @@ function WorkbenchInner({ project, timeline, picker, engine, toast, focus }: Pro
     return () => { engine.onMediaError = null; };
   }, [engine, toast]);
 
-  const switchPreview = (id: string) => {
+  const switchPreview = (id: string, wantVariant?: Record<string, string>) => {
     engine.pause();
     const next = cfg.previews.find((p) => p.id === id);
-    if (next?.type === 'live' && next.variants && !next.variants.options.some((o) => o.value === variant)) {
-      setVariant(firstVariant(next));
+    if (next?.type === 'live' && next.variants) {
+      const want = wantVariant?.[next.variants.param];
+      if (want && next.variants.options.some((o) => o.value === want)) setVariant(want);
+      else if (!next.variants.options.some((o) => o.value === variant)) setVariant(firstVariant(next));
     }
     setPreviewId(id);
   };
@@ -134,6 +136,9 @@ function WorkbenchInner({ project, timeline, picker, engine, toast, focus }: Pro
   const [draft, setDraft] = useState<PendingDraft | null>(null);
   const [taskPreview, setTaskPreview] = useState<{ id: string; text: string } | null>(null);
   const draftSeq = useRef(0);
+  /** 正在对比的批注 id（P2 设计稿 4.1） */
+  const [compareId, setCompareId] = useState<string | null>(null);
+  const [peek, setPeek] = useState(false);
 
   const merge = useCallback((a: Annotation) => setAnnotations((list) => upsert(list, a)), []);
 
@@ -183,6 +188,7 @@ function WorkbenchInner({ project, timeline, picker, engine, toast, focus }: Pro
     const a = annotations.find((x) => x.id === id);
     setDraft(null);
     setSelectedId(id);
+    setCompareId((cur) => (cur === id ? cur : null));
     if (a) {
       engine.pause();
       engine.seek(a.time.start);
@@ -212,6 +218,7 @@ function WorkbenchInner({ project, timeline, picker, engine, toast, focus }: Pro
 
   /** 新建批注：定住画面、立即截图暂存（设计稿 3.3、4.2） */
   const startDraft = (region?: Region) => {
+    setCompareId(null);
     engine.pause();
     const t = Math.min(cfg.duration, engine.frame / cfg.fps);
     engine.seek(t);
@@ -286,15 +293,139 @@ function WorkbenchInner({ project, timeline, picker, engine, toast, focus }: Pro
   };
 
   const changeStatus = async (a: Annotation, to: AnnotationStatus, note?: string) => {
+    let updated: Annotation;
     try {
       const n = note?.trim();
-      merge(await api.setStatus(project.id, a.id, { rev: a.rev, to, ...(n ? { note: n } : {}) }));
-      return true;
+      updated = await api.setStatus(project.id, a.id, { rev: a.rev, to, ...(n ? { note: n } : {}) });
+      merge(updated);
     } catch (e) {
       await handleWriteError(a, e);
       return false;
     }
+    if (to === 'accepted') {
+      setCompareId(null);
+      void saveAfterShot(updated);
+    }
+    return true;
   };
+
+  /**
+   * 通过后存一张“改后截图”留档（P2 设计稿 4.3）：截改前截图那一秒，没有改前截图就截起点。
+   * 先通过、再截图；截图失败不影响通过。
+   */
+  const saveAfterShot = async (a: Annotation) => {
+    const cap = captureRef.current;
+    const t = a.shots.before?.t ?? a.time.start;
+    if (!cap) { toast('已通过；当前画面无法截图，改后截图未保存', 'error'); return; }
+    if (Math.abs(engine.time - t) > 0.02) { engine.pause(); engine.seek(t); }
+    try {
+      const shot = await cap(t);
+      if (!shot) throw new Error(engine.outsideMedia ? '超出视频范围' : '画面还没就绪');
+      merge((await api.uploadShot(project.id, a.id, 'after', shot)).annotation);
+      toast('已通过，改后截图已保存');
+    } catch (e) {
+      toast(`已通过，改后截图未保存：${errText(e)}`, 'error');
+    }
+  };
+
+  // ---------- 改前改后对比（P2 设计稿 4.1） ----------
+  const compareAnn = compareId ? annotations.find((x) => x.id === compareId) ?? null : null;
+  const startCompare = (a: Annotation) => {
+    const shot = a.shots.before;
+    if (!shot) return;
+    setDraft(null);
+    engine.pause();
+    engine.seek(shot.t);
+    setPeek(false);
+    setCompareId(a.id);
+  };
+  const exitCompare = useCallback(() => { setCompareId(null); setPeek(false); }, []);
+  // 开始播放就退出对比
+  const playing = engine.isPlaying;
+  useEffect(() => { if (playing) exitCompare(); }, [playing, exitCompare]);
+  // 按住 C 看改前；松开、窗口失焦都恢复
+  useEffect(() => {
+    if (!compareId) return;
+    const down = (e: KeyboardEvent) => {
+      if (keyCode(e) !== 'KeyC' || e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'INPUT' || el.tagName === 'SELECT')) return;
+      e.preventDefault();
+      if (!e.repeat) setPeek(true);
+    };
+    const up = (e: KeyboardEvent) => { if (keyCode(e) === 'KeyC') setPeek(false); };
+    const blur = () => setPeek(false);
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', blur);
+    };
+  }, [compareId]);
+
+  /** 批注时的预览和现在不同时的说明；可以一键切回 */
+  const compareMismatch = (a: Annotation): { text: string; back: (() => void) | null } | null => {
+    const src = a.source;
+    const target = cfg.previews.find((x) => x.id === src.previewId);
+    if (!target) return { text: '批注时的预览页已不在配置里', back: null };
+    if (src.previewId !== source.id) {
+      return { text: `批注时用的是「${target.label}」，现在是「${source.label}」`, back: () => switchPreview(src.previewId, src.type === 'live' ? src.variant : undefined) };
+    }
+    if (src.type === 'live' && target.type === 'live' && target.variants) {
+      const want = src.variant?.[target.variants.param] ?? target.variants.options[0]?.value;
+      if (want && want !== variant) {
+        const label = target.variants.options.find((o) => o.value === want)?.label ?? want;
+        return { text: `批注时的风格是「${label}」`, back: () => setVariant(want) };
+      }
+    }
+    return null;
+  };
+
+  let compareView: CompareView | null = null;
+  if (compareAnn?.shots.before) {
+    const mm = compareMismatch(compareAnn);
+    compareView = {
+      url: shotUrl(project.id, compareAnn.shots.before.file, compareAnn.rev),
+      t: compareAnn.shots.before.t,
+      peek,
+      mismatch: mm?.text ?? null,
+      onSwitchBack: mm?.back ?? null,
+      onExit: exitCompare,
+    };
+  }
+
+  // ---------- 高清静帧（P2 设计稿第 5、6 节） ----------
+  const [still, setStill] = useState<{ state: 'busy' } | { state: 'ok'; r: StillResult } | null>(null);
+  const renderStill = async () => {
+    if (source.type !== 'live' || still?.state === 'busy') return;
+    engine.pause();
+    const t = engine.time;
+    setStill({ state: 'busy' });
+    try {
+      const r = await api.renderStill(project.id, {
+        t,
+        previewId: source.id,
+        ...(source.variants && variant ? { variant: { [source.variants.param]: variant } } : {}),
+      });
+      setStill({ state: 'ok', r });
+    } catch (e) {
+      setStill(null);
+      toast(`高清静帧渲染失败：${errText(e)}`, 'error');
+    }
+  };
+  useEffect(() => {
+    if (still?.state !== 'ok') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      setStill(null);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [still]);
 
   const copyTask = async (a: Annotation) => {
     const text = buildTaskCard({ annotation: a, project, timeline });
@@ -333,10 +464,10 @@ function WorkbenchInner({ project, timeline, picker, engine, toast, focus }: Pro
   // ---------- 快捷键（设计稿 4.1） ----------
   const [showHelp, setShowHelp] = useState(false);
   const [showWarn, setShowWarn] = useState(false);
-  const latest = useRef({ engine, select, markIn, markOut, startDraft, filtered: [] as Annotation[], selected, draft, overlay: false });
+  const latest = useRef({ engine, select, markIn, markOut, startDraft, filtered: [] as Annotation[], selected, draft, overlay: false, comparing: false });
   latest.current = {
     engine, select, markIn, markOut, startDraft, filtered: applyFilter(annotations, filter), selected, draft,
-    overlay: showHelp || showWarn,
+    overlay: showHelp || showWarn, comparing: compareId !== null,
   };
 
   useEffect(() => {
@@ -378,6 +509,7 @@ function WorkbenchInner({ project, timeline, picker, engine, toast, focus }: Pro
         case 'KeyM': eng.setMuted(!eng.isMuted); break;
         case 'Escape':
           if (s.overlay) { setShowHelp(false); setShowWarn(false); }
+          else if (s.comparing) { setCompareId(null); setPeek(false); }
           else if (s.draft) setDraft(null);
           else setSelectedId(null);
           break;
@@ -435,6 +567,11 @@ function WorkbenchInner({ project, timeline, picker, engine, toast, focus }: Pro
             </select>
           </label>
         )}
+        {source.type === 'live' && (
+          <button onClick={() => void renderStill()} disabled={still?.state === 'busy'} title="用后端无头浏览器渲染当前时间的 1080p 静帧，与成片渲染环境一致">
+            {still?.state === 'busy' ? '渲染中…' : '高清静帧'}
+          </button>
+        )}
         <button onClick={() => setReloadKey((k) => k + 1)} title="作品文件变化时会自动刷新；没刷新时点这里。时间位置和循环区间不变">刷新预览</button>
         {autoReloadedAt && <span className="muted small" title="AI 改了作品文件后自动刷新">{autoReloadedAt} 已自动刷新</span>}
         {source.type === 'video' && (
@@ -476,6 +613,7 @@ function WorkbenchInner({ project, timeline, picker, engine, toast, focus }: Pro
           captureRef={captureRef}
           onPickRegion={(r) => startDraft(r)}
           onSelect={select}
+          compare={compareView}
         />
         <AnnotationPanel
           project={project}
@@ -493,8 +631,21 @@ function WorkbenchInner({ project, timeline, picker, engine, toast, focus }: Pro
           onStatus={changeStatus}
           onCopy={(a) => void copyTask(a)}
           taskPreview={taskPreview}
+          comparingId={compareId}
+          onCompare={(a) => (compareId === a.id ? exitCompare() : startCompare(a))}
         />
       </div>
+
+      {still?.state === 'ok' && (
+        <div className="lightbox" onClick={() => setStill(null)}>
+          <div className="still-box">
+            <img src={`${still.r.url}`} alt="高清静帧" />
+            <span className="muted small">
+              高清静帧 · {fmtTime(still.r.t)} · {still.r.width}×{still.r.height} · 用时 {(still.r.ms / 1000).toFixed(1)} 秒 · {still.r.path}
+            </span>
+          </div>
+        </div>
+      )}
 
       <TimelinePanel engine={engine} timeline={timeline} annotations={annotations} selectedId={selectedId} onSelect={select} />
 
@@ -542,6 +693,7 @@ const HELP: [string, string][] = [
   ['N', '新建整帧批注'],
   ['Shift+, / Shift+.', '上一条 / 下一条批注'],
   ['M', '静音'],
+  ['（对比时）按住 C', '看改前截图，松开回到当前画面'],
   ['（视频模式）', '逐帧受浏览器解码限制，不一定精确到帧；要逐帧细看请用实时模式'],
   ['画面上单击 / 拖框', '新建点批注 / 框批注'],
   ['Ctrl+回车 / Esc', '保存 / 取消（在文字框里）'],
