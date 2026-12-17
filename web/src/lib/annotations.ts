@@ -1,6 +1,6 @@
 // 批注的纯函数：合并、排序、筛选、状态按钮、画面上何时显示。可在 Node 里测试。
 import { STATUS_TRANSITIONS } from '../../../shared/annotation.ts';
-import type { Annotation, AnnotationStatus } from '../../../shared/annotation.ts';
+import type { Annotation, AnnotationStatus, HistoryEntry } from '../../../shared/annotation.ts';
 
 export const STATUS_LABELS: Record<AnnotationStatus, string> = {
   open: '待处理',
@@ -16,6 +16,7 @@ export const FILTER_LABELS: Record<AnnotationFilter, string> = {
   active: '未完成',
   all: '全部',
   ...STATUS_LABELS,
+  fixed: '待验收（AI 已改）',
 };
 
 const ACTIVE: ReadonlySet<AnnotationStatus> = new Set(['open', 'fixed', 'returned']);
@@ -85,4 +86,20 @@ export function loopRangeOf(a: Annotation): { start: number; end: number } {
   return a.time.end !== undefined
     ? { start: a.time.start, end: a.time.end }
     : { start: a.time.start - 2, end: a.time.start + 2 };
+}
+
+/**
+ * AI 刚把这条批注标为已改时，返回那条历史（用来弹提示）；否则返回 null。
+ * 判断依据：当前状态是 fixed，且最后一条历史是 AI 做的“改为 fixed”。
+ * 之后上传截图（不写历史）不会再次命中，因为调用方按“批注 id + 历史条数”去重。
+ */
+export function aiFixedEntry(a: Annotation): HistoryEntry | null {
+  const last = a.history.at(-1);
+  if (a.status !== 'fixed' || !last || last.action !== 'status' || last.to !== 'fixed' || last.actor.kind !== 'ai') return null;
+  return last;
+}
+
+/** 提示用的身份名：AI 显示名字，例如 codex；我显示“我” */
+export function actorLabel(actor: { kind: 'user' | 'ai'; name?: string }): string {
+  return actor.kind === 'ai' ? (actor.name ?? 'AI') : '我';
 }

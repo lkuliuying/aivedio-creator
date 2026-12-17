@@ -10,17 +10,24 @@ export function useEngineTick(engine: PlaybackEngine): void {
 export interface Toast {
   id: number;
   text: string;
-  kind: 'info' | 'error';
+  /** notice：AI 标为已改之类需要注意的提示，停留更久，可以点击 */
+  kind: 'info' | 'error' | 'notice';
+  /** 点击时执行（之后提示消失） */
+  onClick?: () => void;
 }
 
-/** 右上角的短提示，info 3 秒、error 6 秒后消失 */
+export type ToastFn = (text: string, kind?: Toast['kind'], onClick?: () => void) => void;
+
+const TOAST_MS: Record<Toast['kind'], number> = { info: 3000, error: 6000, notice: 15000 };
+
+/** 右上角的提示：info 3 秒、error 6 秒、notice 15 秒后消失 */
 export function useToasts() {
   const [items, setItems] = useState<Toast[]>([]);
   const seq = useRef(0);
-  const push = useCallback((text: string, kind: Toast['kind'] = 'info') => {
+  const push = useCallback<ToastFn>((text, kind = 'info', onClick) => {
     const id = ++seq.current;
-    setItems((list) => [...list.slice(-4), { id, text, kind }]);
-    window.setTimeout(() => setItems((list) => list.filter((t) => t.id !== id)), kind === 'error' ? 6000 : 3000);
+    setItems((list) => [...list.slice(-4), { id, text, kind, ...(onClick ? { onClick } : {}) }]);
+    window.setTimeout(() => setItems((list) => list.filter((t) => t.id !== id)), TOAST_MS[kind]);
   }, []);
   const dismiss = useCallback((id: number) => setItems((list) => list.filter((t) => t.id !== id)), []);
   return { items, push, dismiss };

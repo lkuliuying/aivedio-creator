@@ -172,7 +172,7 @@ test('任务书：不是 git 仓库', () => {
 });
 
 // ---------- 批注的纯函数 ----------
-import { applyFilter, loopRangeOf, neighbor, upsert, userActions, visibleOnStage } from './annotations.ts';
+import { actorLabel, aiFixedEntry, applyFilter, loopRangeOf, neighbor, upsert, userActions, visibleOnStage } from './annotations.ts';
 
 test('合并批注：rev 小的不覆盖大的，按时间排序', () => {
   const a1 = ann({ id: 'a', rev: 3, time: { start: 5 } });
@@ -276,4 +276,14 @@ test('任务书：旁白短片写“旁白”而不是“歌词/演唱”', () =
   const s = buildTaskCard({ annotation: ann({}), project, timeline: tl });
   assert.match(s, /当时旁白：「那年夏天」（旁白：旁白甲）/);
   assert.doesNotMatch(s, /歌词|演唱/);
+});
+
+test('aiFixedEntry：只有 AI 最后一步改为 fixed 时命中', () => {
+  const h = (actor: { kind: 'user' | 'ai'; name?: string }, to: 'fixed' | 'returned') =>
+    ({ at: '2026-12-17T00:00:00Z', actor, action: 'status' as const, from: 'open' as const, to });
+  assert.equal(aiFixedEntry(ann({ status: 'fixed', history: [h({ kind: 'ai', name: 'codex' }, 'fixed')] }))?.actor.name, 'codex');
+  assert.equal(aiFixedEntry(ann({ status: 'fixed', history: [h({ kind: 'user' }, 'fixed')] })), null);
+  assert.equal(aiFixedEntry(ann({ status: 'open', history: [h({ kind: 'ai', name: 'codex' }, 'fixed')] })), null);
+  assert.equal(actorLabel({ kind: 'ai', name: 'claude' }), 'claude');
+  assert.equal(actorLabel({ kind: 'user' }), '我');
 });

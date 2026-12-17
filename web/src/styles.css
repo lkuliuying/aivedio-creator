@@ -144,3 +144,11 @@ textarea:focus, select:focus { outline: 1px solid var(--accent); }
   border-radius: 5px; padding: 6px 12px; max-width: 380px; cursor: pointer; font-size: 13px;
 }
 .toast.error { border-left-color: var(--error); }
+
+/* ---------- P2：双缓冲刷新、对比、提示 ---------- */
+.stage-media.pending { opacity: 0; }
+.stage-stale {
+  position: absolute; left: 8px; right: 8px; top: 8px; padding: 6px 10px; border-radius: 5px;
+  background: rgba(60, 10, 10, 0.85); color: var(--error); font-size: 12px; pointer-events: none;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}

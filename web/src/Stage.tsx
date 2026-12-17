@@ -58,12 +58,19 @@ export function Stage(p: Props) {
     return () => ro.disconnect();
   }, [p.aspect]);
 
-  // 实时模式
+  // 实时模式。预览控制器跨网址变化存活：网址变了（AI 改了代码、换画质或风格）走双缓冲刷新，不卸载重建。
+  // 依赖只看来源的身份，不看对象本身（配置刷新后 source 是新对象，但同一个预览页不该重载）。
+  const lpRef = useRef<{ lp: LivePreview; url: string } | null>(null);
+  const urlRef = useRef(p.liveUrl);
+  urlRef.current = p.liveUrl;
+  const liveKey = source.type === 'live' ? `${source.id}\n${source.canvasSelector}` : null;
   useEffect(() => {
     const host = boxRef.current;
-    if (source.type !== 'live' || !p.liveUrl || !host) return;
+    const url = urlRef.current;
+    if (source.type !== 'live' || !url || !host) return;
     const lp = new LivePreview(host, setLive);
-    lp.load(p.liveUrl, source.canvasSelector, engine.time);
+    lp.load(url, source.canvasSelector, engine.time);
+    lpRef.current = { lp, url };
     const off = engine.onFrame((t) => lp.requestRender(t));
     p.captureRef.current = async (t) => {
       // 取像素必须紧跟在绘制之后（同一步），导出可以之后慢慢做
@@ -73,12 +80,21 @@ export function Stage(p: Props) {
     return () => {
       off();
       lp.unload();
+      lpRef.current = null;
       p.captureRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.liveUrl, engine, source]);
+  }, [liveKey, engine]);
+
+  useEffect(() => {
+    const cur = lpRef.current;
+    if (!cur || !p.liveUrl || cur.url === p.liveUrl) return;
+    cur.url = p.liveUrl;
+    cur.lp.reload(p.liveUrl);
+  }, [p.liveUrl]);
 
   // 视频模式
+  const videoKey = source.type === 'video' ? `${source.id}\n${source.path}\n${source.offset ?? 0}` : null;
   useEffect(() => {
     if (!videoEl || source.type !== 'video') return;
     const offset = source.offset ?? 0;
@@ -104,7 +120,7 @@ export function Stage(p: Props) {
       p.captureRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [videoEl, engine, source]);
+  }, [videoEl, engine, videoKey]);
 
   // ---------- 在画面上点或框 ----------
 
@@ -149,9 +165,11 @@ export function Stage(p: Props) {
 
   let message: string | null = null;
   let isError = false;
+  let stale: string | null = null;
   if (source.type === 'live') {
     if (live.state === 'loading') message = live.note ?? '预览页面加载中…';
     if (live.state === 'error') { message = live.message; isError = true; }
+    if (live.state === 'ready' && live.stale) stale = live.stale;
   } else {
     if (videoErr) { message = videoErr; isError = true; }
     else if (engine.outsideMedia) message = '超出视频范围';
@@ -191,6 +209,11 @@ export function Stage(p: Props) {
           )}
         </div>
         {message && <div className={isError ? 'stage-msg error' : 'stage-msg'}>{message}</div>}
+        {stale && (
+          <div className="stage-stale" title={stale}>
+            新代码出错，仍显示上一版画面：{stale}
+          </div>
+        )}
       </div>
     </div>
   );

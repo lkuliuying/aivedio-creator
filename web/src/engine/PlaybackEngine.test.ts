@@ -266,3 +266,36 @@ test('元数据到达后区间缩短：播放中切到自由计时，不被拉�
   near(e.time, 6.5);
   assert.equal(e.outsideMedia, true);
 });
+
+test('updateMeta：时长变短时钳位时间和循环，拍点换新，不重建', () => {
+  const e = new PlaybackEngine({ duration: 12, fps: 30, beats: [1, 2, 3] });
+  e.seek(11);
+  e.setLoop(9, 11.5);
+  e.updateMeta({ duration: 10, fps: 30, beats: [5, 6] });
+  assert.equal(e.duration, 10);
+  assert.equal(e.time, 10);
+  assert.deepEqual(e.loopRange, { start: 9, end: 10 });
+  e.seek(0);
+  e.jumpBeat(1);
+  assert.equal(e.time, 5);
+  // 循环区间整个落在新时长外 → 取消
+  e.setLoop(9.5, 9.9);
+  e.updateMeta({ duration: 9.5, fps: 30 });
+  assert.equal(e.loopRange, null);
+  e.dispose();
+});
+
+test('updateMeta：时长变长时保持时间，播放中继续播放，媒体区间按新时长重算', () => {
+  const e = new PlaybackEngine({ duration: 10, fps: 30 });
+  const a = new FakeAudio(12);
+  e.attachMedia(a as unknown as HTMLMediaElement, { start: 0, end: 12 });
+  assert.deepEqual(e.mediaSpan, { start: 0, end: 10 });
+  e.seek(4);
+  e.play();
+  a.seeked();
+  e.updateMeta({ duration: 15, fps: 30 });
+  assert.ok(e.isPlaying);
+  near(e.time, 4);
+  assert.deepEqual(e.mediaSpan, { start: 0, end: 12 });
+  e.dispose();
+});

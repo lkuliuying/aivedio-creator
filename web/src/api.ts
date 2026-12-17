@@ -69,12 +69,18 @@ export function shotUrl(projectId: string, file: string, rev: number): string {
  * 订阅某个作品的变化推送。连接建立（含断线重连）时调用 onOpen，调用方应重新拉取批注列表。
  * 返回取消订阅的函数。
  */
+/**
+ * 订阅变化推送。projectId 为 null 时接收所有作品的事件（不会触发后端监听作品文件）；
+ * 指定作品时后端开始监听这个作品的文件（契约 events.ts）。
+ */
 export function subscribeEvents(
-  projectId: string,
+  projectId: string | null,
   handlers: { onEvent: (e: StudioEvent) => void; onOpen?: () => void; onError?: () => void },
 ): () => void {
-  const es = new EventSource(`/api/events?project=${enc(projectId)}`);
-  const types: StudioEvent['type'][] = ['hello', 'annotation.changed', 'project.files_changed', 'project.config_changed'];
+  const es = new EventSource(projectId ? `/api/events?project=${enc(projectId)}` : '/api/events');
+  const types: StudioEvent['type'][] = [
+    'hello', 'annotation.changed', 'project.files_changed', 'project.config_changed', 'project.git_changed',
+  ];
   for (const type of types) {
     es.addEventListener(type, (ev) => {
       try {

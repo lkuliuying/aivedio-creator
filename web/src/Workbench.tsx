@@ -3,14 +3,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Annotation, AnnotationCreateInput, AnnotationEditInput, AnnotationSource, AnnotationStatus, Region } from '../../shared/annotation.ts';
 import type { ProjectDetail } from '../../shared/api.ts';
-import { filesUrl } from '../../shared/api.ts';
-import type { LivePreviewSource, PreviewSource } from '../../shared/studio-config.ts';
+import { filesUrl, liveUrl as buildLiveUrl } from '../../shared/api.ts';
+import type { PreviewSource } from '../../shared/studio-config.ts';
 import type { TimelineData } from '../../shared/timeline.ts';
 import { AnnotationPanel } from './AnnotationPanel.tsx';
 import type { Draft } from './AnnotationPanel.tsx';
 import { ApiRequestError, api, subscribeEvents } from './api.ts';
 import { PlaybackEngine } from './engine/PlaybackEngine.ts';
-import { errText, useEngineTick, useToasts } from './hooks.ts';
+import { errText, useEngineTick } from './hooks.ts';
+import type { ToastFn } from './hooks.ts';
 import { applyFilter, byTime, loopRangeOf, neighbor, upsert } from './lib/annotations.ts';
 import type { AnnotationFilter } from './lib/annotations.ts';
 import { buildTaskCard } from './lib/taskCard.ts';
@@ -23,21 +24,37 @@ import { TimelinePanel } from './TimelinePanel.tsx';
 const QUALITIES = [540, 720, 1080];
 const DEFAULT_QUALITY = 1080; // D11
 
+/** 从提示打开某条批注（可能来自另一个作品，App 切换作品后再交给新的工作台） */
+export interface FocusRequest {
+  projectId: string;
+  annotationId: string;
+  /** 每次点击都不同，同一条批注可以反复打开 */
+  seq: number;
+}
+
 interface Props {
   project: ProjectDetail;
   timeline: TimelineData;
   /** 顶栏左侧的作品下拉框 */
   picker: ReactNode;
+  /** 右上角提示（由 App 统一显示） */
+  toast: ToastFn;
+  focus: FocusRequest | null;
 }
 
 export function Workbench(props: Props) {
   const { config } = props.project;
   const [engine, setEngine] = useState<PlaybackEngine | null>(null);
+  const initial = useRef({ duration: config.duration, fps: config.fps, beats: props.timeline.beats });
+  // 引擎只建一次；配置或时间轴变了就地更新（P2 设计稿 3.2），时间、播放状态、循环区间都保留
   useEffect(() => {
-    const e = new PlaybackEngine({ duration: config.duration, fps: config.fps, beats: props.timeline.beats });
+    const e = new PlaybackEngine(initial.current);
     setEngine(e);
     return () => e.dispose();
-  }, [config.duration, config.fps, props.timeline]);
+  }, []);
+  useEffect(() => {
+    engine?.updateMeta({ duration: config.duration, fps: config.fps, beats: props.timeline.beats });
+  }, [engine, config.duration, config.fps, props.timeline.beats]);
   if (!engine) return <div className="wb"><header className="wb-top">{props.picker}</header></div>;
   return <WorkbenchInner {...props} engine={engine} />;
 }
@@ -46,53 +63,54 @@ function firstVariant(src: PreviewSource): string | undefined {
   return src.type === 'live' ? src.variants?.options[0]?.value : undefined;
 }
 
-function buildLiveUrl(project: ProjectDetail, src: LivePreviewSource, quality: number, variant: string | undefined, reloadKey: number): string {
-  const { width, height } = project.config.frame;
-  const q = new URLSearchParams(src.query ?? {});
-  q.set(src.sizeParams.width, String(Math.round((quality * width) / height)));
-  q.set(src.sizeParams.height, String(quality));
-  if (src.variants && variant) q.set(src.variants.param, variant);
-  if (reloadKey) q.set('_studio_reload', String(reloadKey)); // 刷新预览时让浏览器重新取页面
-  return `${filesUrl(project.filesBase, src.page)}?${q.toString()}`;
+function hhmmss(d: Date): string {
+  return d.toTimeString().slice(0, 8);
 }
 
 interface PendingDraft extends Draft {
   shot: Promise<CapturedShot | null>;
 }
 
-function WorkbenchInner({ project, timeline, picker, engine }: Props & { engine: PlaybackEngine }) {
+function WorkbenchInner({ project, timeline, picker, engine, toast, focus }: Props & { engine: PlaybackEngine }) {
   const cfg = project.config;
   useEngineTick(engine);
-  const toasts = useToasts();
-  const toast = toasts.push;
 
   // ---------- 预览来源 ----------
   const [previewId, setPreviewId] = useState(cfg.previews[0].id);
   const source = cfg.previews.find((p) => p.id === previewId) ?? cfg.previews[0];
   const [quality, setQuality] = useState(DEFAULT_QUALITY);
-  const [variant, setVariant] = useState(() => firstVariant(cfg.previews[0]));
+  const [variantState, setVariant] = useState(() => firstVariant(cfg.previews[0]));
+  // 配置刷新后风格选项可能变了：选中的不在了就回到第一个
+  const variant = source.type === 'live' && source.variants && !source.variants.options.some((o) => o.value === variantState)
+    ? firstVariant(source)
+    : variantState;
   const [reloadKey, setReloadKey] = useState(0);
+  const [autoReloadedAt, setAutoReloadedAt] = useState<string | null>(null);
   const captureRef = useRef<CaptureFn | null>(null);
 
-  const liveUrl = source.type === 'live' ? buildLiveUrl(project, source, quality, variant, reloadKey) : null;
+  const liveUrl = source.type === 'live'
+    ? buildLiveUrl(project.filesBase, source, cfg.frame, quality, variant,
+        reloadKey ? { _studio_reload: String(reloadKey) } : undefined) // 刷新时让浏览器重新取页面
+    : null;
   const videoUrl = source.type === 'video'
     ? filesUrl(project.filesBase, source.path) + (reloadKey ? `?_studio_reload=${reloadKey}` : '')
     : null;
 
   // 实时模式的音频（视频模式用视频自带的声音）
   const audioUrl = source.type === 'live' && cfg.audio ? filesUrl(project.filesBase, cfg.audio.path) : null;
+  const { start: audioStart, end: audioEnd } = timeline.audioSpan;
   useEffect(() => {
     if (!audioUrl) return;
     const a = new Audio();
     a.preload = 'auto';
     a.src = audioUrl;
-    engine.attachMedia(a, timeline.audioSpan);
+    engine.attachMedia(a, { start: audioStart, end: audioEnd });
     return () => {
       engine.detachMedia(a);
       a.removeAttribute('src');
       a.load();
     };
-  }, [engine, audioUrl, timeline.audioSpan]);
+  }, [engine, audioUrl, audioStart, audioEnd]);
 
   useEffect(() => {
     engine.onMediaError = (m) => toast(m, 'error');
@@ -132,6 +150,18 @@ function WorkbenchInner({ project, timeline, picker, engine }: Props & { engine:
     }
   }, [project.id]);
 
+  // 作品文件变了（AI 改了代码）：实时模式走双缓冲刷新；视频模式只在当前视频文件变化时重新加载
+  const sourceRef = useRef(source);
+  sourceRef.current = source;
+  const onFilesChanged = useCallback((paths: string[]) => {
+    const src = sourceRef.current;
+    if (src.type === 'video' && paths.length > 0 && !paths.includes(src.path)) return;
+    setReloadKey((k) => k + 1);
+    setAutoReloadedAt(hhmmss(new Date()));
+  }, []);
+
+  // 订阅当前作品：后端只在有这条订阅时监听作品文件（契约 events.ts）。
+  // 配置和 git 的变化由 App 的全局订阅处理。
   useEffect(() => {
     void reloadList();
     let opened = false;
@@ -142,9 +172,10 @@ function WorkbenchInner({ project, timeline, picker, engine }: Props & { engine:
       },
       onEvent: (ev) => {
         if (ev.type === 'annotation.changed' && ev.projectId === project.id) merge(ev.annotation);
+        if (ev.type === 'project.files_changed' && ev.projectId === project.id) onFilesChanged(ev.paths);
       },
     });
-  }, [project.id, reloadList, merge]);
+  }, [project.id, reloadList, merge, onFilesChanged]);
 
   const selected = annotations.find((a) => a.id === selectedId) ?? null;
 
@@ -157,6 +188,17 @@ function WorkbenchInner({ project, timeline, picker, engine }: Props & { engine:
       engine.seek(a.time.start);
     }
   }, [annotations, engine]);
+
+  // 从右上角提示打开批注：等列表里有了这一条再选中；当前筛选看不到它就切到“全部”
+  const handledFocus = useRef(0);
+  useEffect(() => {
+    if (!focus || focus.seq === handledFocus.current) return;
+    const a = annotations.find((x) => x.id === focus.annotationId);
+    if (!a) return;
+    handledFocus.current = focus.seq;
+    if (!applyFilter([a], filter).length) setFilter('all');
+    select(a.id);
+  }, [focus, annotations, filter, select]);
 
   const annotationSource = (): AnnotationSource =>
     source.type === 'live'
@@ -393,7 +435,8 @@ function WorkbenchInner({ project, timeline, picker, engine }: Props & { engine:
             </select>
           </label>
         )}
-        <button onClick={() => setReloadKey((k) => k + 1)} title="AI 改完代码后点这里，时间位置和循环区间不变">刷新预览</button>
+        <button onClick={() => setReloadKey((k) => k + 1)} title="作品文件变化时会自动刷新；没刷新时点这里。时间位置和循环区间不变">刷新预览</button>
+        {autoReloadedAt && <span className="muted small" title="AI 改了作品文件后自动刷新">{autoReloadedAt} 已自动刷新</span>}
         {source.type === 'video' && (
           <span className="muted small" title="浏览器解码视频时按关键帧定位，逐帧可能要按几下才动一帧">视频模式：逐帧不一定精确到帧</span>
         )}
@@ -455,11 +498,6 @@ function WorkbenchInner({ project, timeline, picker, engine }: Props & { engine:
 
       <TimelinePanel engine={engine} timeline={timeline} annotations={annotations} selectedId={selectedId} onSelect={select} />
 
-      <div className="toasts">
-        {toasts.items.map((t) => (
-          <div key={t.id} className={`toast ${t.kind}`} onClick={() => toasts.dismiss(t.id)}>{t.text}</div>
-        ))}
-      </div>
     </div>
   );
 }

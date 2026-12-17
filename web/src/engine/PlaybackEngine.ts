@@ -18,8 +18,8 @@ const SLOW_INTERVAL_MS = 100;
 const EDGE = 0.02; // 离区间终点不足 20 毫秒视为到头，避免反复进出
 
 export class PlaybackEngine {
-  readonly duration: number;
-  readonly fps: number;
+  private _duration: number;
+  private _fps: number;
   private beats: readonly number[];
 
   private t = 0;
@@ -30,6 +30,8 @@ export class PlaybackEngine {
 
   private media: HTMLMediaElement | null = null;
   private span: MediaSpan = { start: 0, end: 0 };
+  /** 媒体自己的区间（未按成片时长截断），时长变化时据此重算 span */
+  private rawSpan: MediaSpan = { start: 0, end: 0 };
   private mediaBroken = false;
   private seekTarget: number | null = null;
   private seekTimer: number | null = null;
@@ -49,9 +51,30 @@ export class PlaybackEngine {
   onMediaError: ((message: string) => void) | null = null;
 
   constructor(opts: { duration: number; fps: number; beats?: readonly number[] }) {
-    this.duration = opts.duration;
-    this.fps = opts.fps;
+    this._duration = opts.duration;
+    this._fps = opts.fps;
     this.beats = opts.beats ?? [];
+  }
+
+  get duration(): number { return this._duration; }
+  get fps(): number { return this._fps; }
+
+  /**
+   * 作品配置或时间轴变了（P2 设计稿 3.2）：就地更新时长、帧率、拍点，不重建引擎。
+   * 当前时间、循环区间钳位到新时长内；循环区间不足一帧时取消。播放状态保持。
+   */
+  updateMeta(m: { duration: number; fps: number; beats?: readonly number[] }): void {
+    this._duration = m.duration;
+    this._fps = m.fps;
+    if (m.beats) this.beats = m.beats;
+    if (this.media) this.span = { start: this.rawSpan.start, end: Math.min(this._duration, this.rawSpan.end) };
+    if (this.loop) {
+      const lo = clamp(this.loop.start, 0, this._duration), hi = clamp(this.loop.end, 0, this._duration);
+      this.loop = hi - lo >= 1 / this._fps ? { start: lo, end: hi } : null;
+    }
+    if (this.t > this._duration || !this.playing) this.seek(this.t);
+    else if (this.media) this.updateMediaSpan(this.rawSpan);
+    this.bump();
   }
 
   // ---------- 读取 ----------
@@ -90,6 +113,7 @@ export class PlaybackEngine {
   attachMedia(el: HTMLMediaElement, span: MediaSpan): void {
     this.detachMedia();
     this.media = el;
+    this.rawSpan = { ...span };
     this.span = { start: span.start, end: Math.min(this.duration, span.end) };
     this.mediaBroken = false;
     el.muted = this.muted;
@@ -117,6 +141,7 @@ export class PlaybackEngine {
   /** 媒体时长确定后（loadedmetadata）更新区间终点 */
   updateMediaSpan(span: MediaSpan): void {
     if (!this.media) return;
+    this.rawSpan = { ...span };
     this.span = { start: span.start, end: Math.min(this.duration, span.end) };
     // 区间变了，重新判断当前该由谁驱动（例如视频比成片短，元数据到达后区间缩短）
     if (this.playing) {
