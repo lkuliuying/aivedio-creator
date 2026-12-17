@@ -1,0 +1,88 @@
+// 批注的纯函数：合并、排序、筛选、状态按钮、画面上何时显示。可在 Node 里测试。
+import { STATUS_TRANSITIONS } from '../../../shared/annotation.ts';
+import type { Annotation, AnnotationStatus } from '../../../shared/annotation.ts';
+
+export const STATUS_LABELS: Record<AnnotationStatus, string> = {
+  open: '待处理',
+  fixed: 'AI 已改',
+  returned: '打回',
+  accepted: '已通过',
+  dismissed: '不采纳',
+};
+
+export type AnnotationFilter = 'active' | 'all' | AnnotationStatus;
+
+export const FILTER_LABELS: Record<AnnotationFilter, string> = {
+  active: '未完成',
+  all: '全部',
+  ...STATUS_LABELS,
+};
+
+const ACTIVE: ReadonlySet<AnnotationStatus> = new Set(['open', 'fixed', 'returned']);
+
+export function byTime(a: Annotation, b: Annotation): number {
+  return a.time.start - b.time.start || a.createdAt.localeCompare(b.createdAt);
+}
+
+/** 合并一条批注：rev 更大的覆盖更小的（事件推送和接口返回可能乱序到达） */
+export function upsert(list: readonly Annotation[], a: Annotation): Annotation[] {
+  const i = list.findIndex((x) => x.id === a.id);
+  if (i < 0) return [...list, a].sort(byTime);
+  if (list[i].rev >= a.rev) return list as Annotation[];
+  const next = list.slice();
+  next[i] = a;
+  return next.sort(byTime);
+}
+
+export function applyFilter(list: readonly Annotation[], f: AnnotationFilter): Annotation[] {
+  if (f === 'all') return list.slice();
+  if (f === 'active') return list.filter((a) => ACTIVE.has(a.status));
+  return list.filter((a) => a.status === f);
+}
+
+/** 当前时间附近要在画面上显示的批注（设计稿 3.2） */
+export function visibleOnStage(a: Annotation, t: number, selectedId: string | null): boolean {
+  if (!a.region) return false;
+  if (a.id === selectedId) return true;
+  if (a.time.end === undefined) return Math.abs(t - a.time.start) <= 0.5;
+  return a.time.start <= t && t <= a.time.end;
+}
+
+export interface StatusAction {
+  to: AnnotationStatus;
+  label: string;
+  /** 需要填写理由（打回） */
+  askNote?: boolean;
+}
+
+/** 我（user）在当前状态下能点的状态按钮，按 STATUS_TRANSITIONS 生成（设计稿 4.3） */
+export function userActions(status: AnnotationStatus): StatusAction[] {
+  const order: AnnotationStatus[] = ['accepted', 'returned', 'fixed', 'open', 'dismissed'];
+  return STATUS_TRANSITIONS.filter((r) => r.from === status && r.by.includes('user'))
+    .sort((a, b) => order.indexOf(a.to) - order.indexOf(b.to))
+    .map((r) => {
+      switch (r.to) {
+        case 'accepted': return { to: r.to, label: '通过' };
+        case 'returned': return { to: r.to, label: '打回', askNote: true };
+        case 'fixed': return { to: r.to, label: '标为已改' };
+        case 'open': return { to: r.to, label: r.from === 'fixed' ? '撤回为待处理' : '重新打开' };
+        case 'dismissed': return { to: r.to, label: '不采纳' };
+        default: return { to: r.to, label: STATUS_LABELS[r.to] };
+      }
+    });
+}
+
+/** 从 t 出发的上一条 / 下一条批注 */
+export function neighbor(list: readonly Annotation[], t: number, dir: 1 | -1, eps = 1e-3): Annotation | null {
+  const sorted = list.slice().sort(byTime);
+  if (dir > 0) return sorted.find((a) => a.time.start > t + eps) ?? null;
+  for (let i = sorted.length - 1; i >= 0; i--) if (sorted[i].time.start < t - eps) return sorted[i];
+  return null;
+}
+
+/** L 键：循环选中的批注。点批注取前后各 2 秒，区间批注用它的区间 */
+export function loopRangeOf(a: Annotation): { start: number; end: number } {
+  return a.time.end !== undefined
+    ? { start: a.time.start, end: a.time.end }
+    : { start: a.time.start - 2, end: a.time.start + 2 };
+}

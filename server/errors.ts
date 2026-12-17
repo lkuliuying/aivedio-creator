@@ -3,12 +3,22 @@ import type { ErrorCode } from '../shared/index.ts';
 export class HttpError extends Error {
   readonly status: number;
   readonly code: ErrorCode;
+  readonly details?: unknown;
 
-  constructor(status: number, code: ErrorCode, message: string) {
+  constructor(status: number, code: ErrorCode, message: string, details?: unknown) {
     super(message);
     this.status = status;
     this.code = code;
+    this.details = details;
   }
+}
+
+export function badRequest(message: string): never {
+  throw new HttpError(400, 'BAD_REQUEST', message);
+}
+
+export function forbidden(message: string): never {
+  throw new HttpError(403, 'FORBIDDEN_TRANSITION', message);
 }
 
 function missingResource(): HttpError {

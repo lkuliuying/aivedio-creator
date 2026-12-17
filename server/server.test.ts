@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { get } from 'node:http';
 import type { IncomingMessage } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -59,7 +59,7 @@ async function temporaryServer(t: TestContext) {
   assert.ok(address && typeof address !== 'string');
   async function project(id: string, config: unknown) {
     const dir = join(root, id);
-    await mkdir(join(dir, 'studio'), { recursive: true });
+    await cp(join(fixtures, 'demo-project'), dir, { recursive: true, force: false });
     await writeFile(join(dir, 'studio/studio.json'), typeof config === 'string' ? config : JSON.stringify(config));
     return dir;
   }
@@ -98,7 +98,7 @@ test('命令行从相对路径启动假作品服务', { timeout: 15000 }, async 
     assert.deepEqual(detail.config, demo);
     assert.ok(!('git' in detail), '不能把 Software 仓库当作假作品的仓库');
     await fails('/api/projects/unknown', 404, 'NOT_FOUND');
-    await fails('/api/events', 404, 'NOT_FOUND');
+    await fails('/api/events?project=unknown', 404, 'NOT_FOUND');
   });
 
   await t.test('成片 12 秒、音频 10 秒、三条歌词及 30 Hz 包络', async () => {
@@ -149,7 +149,8 @@ test('命令行从相对路径启动假作品服务', { timeout: 15000 }, async 
 
 test('只扫描一层，坏配置回退，未支持格式和缺失数据分别报错', async t => {
   const { project, json, fails } = await temporaryServer(t);
-  await project('z', demo);
+  const z = await project('z', demo);
+  await rm(join(z, demo.timeline.timing.path));
   await project('a', '{');
   await project('nested/ignored', demo);
   for (const format of ['srt', 'lrc', 'unknown']) {
@@ -173,6 +174,7 @@ test('配置校验覆盖嵌套字段、非正尺寸、重复预览和错误类�
     { title: ' ' }, { schemaVersion: 2 }, { kind: 'invalid' }, { duration: 0 }, { fps: -1 },
     { frame: { width: 1.5, height: 10 } }, { audio: { path: '../test' } },
     { audio: { path: 'test', offset: '0' } }, { timeline: null },
+    { audio: { ...demo.audio, offset: -0.1 } }, { audio: { ...demo.audio, offset: demo.duration } },
     { timeline: { sectionsOverride: [{ start: 1, end: 2, label: false }] } },
     { previews: [] }, { previews: [live, live] }, { previews: [{ ...live, query: { k: 1 } }] },
     { previews: [{ ...live, variants: { param: 'look', options: [{}] } }] },
@@ -201,7 +203,6 @@ test('更新数据、更新配置或删除数据后，缓存不返回旧时间�
   const { project, json, fails } = await temporaryServer(t);
   const dir = await project('work', demo);
   const data = join(dir, demo.timeline.timing.path);
-  await mkdir(join(dir, 'build'));
   await writeFile(data, JSON.stringify(audioMap));
   const url = '/api/projects/work/timeline';
   const first = await json<TimelineData>(url);
@@ -219,7 +220,8 @@ test('更新数据、更新配置或删除数据后，缓存不返回旧时间�
 });
 
 test('没有前端时显示中文提示，构建后提供静态文件和单页路由回退', async t => {
-  const { request, dist, fails } = await temporaryServer(t);
+  const { request, dist, fails, project } = await temporaryServer(t);
+  await project('demo-project', demo);
   assert.match((await request('/')).body.toString(), /前端/);
   await mkdir(dist);
   await writeFile(join(dist, 'index.html'), '首页');

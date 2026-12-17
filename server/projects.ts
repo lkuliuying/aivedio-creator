@@ -1,16 +1,17 @@
 import { execFile } from 'node:child_process';
 import { readdir, realpath } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { ProjectDetail, ProjectSummary, TimelineData } from '../shared/index.ts';
 import { readConfig, readJson } from './config.ts';
 import { HttpError, isMissing, notFound } from './errors.ts';
-import { resolveFile } from './paths.ts';
+import { resolveFile, validSegment } from './paths.ts';
+import { listAnnotations } from './storage.ts';
 import { convertTimeline } from './timeline.ts';
 
 const run = promisify(execFile);
 
-async function gitInfo(root: string): Promise<ProjectDetail['git']> {
+export async function gitInfo(root: string): Promise<ProjectDetail['git']> {
   // 避免 status 刷新索引，也不把外层仓库误认为作品仓库。
   const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_CEILING_DIRECTORIES: dirname(root) };
   const git = async (...args: string[]) => {
@@ -23,22 +24,25 @@ async function gitInfo(root: string): Promise<ProjectDetail['git']> {
     git('rev-parse', '--abbrev-ref', 'HEAD'),
   ]);
   if (head.status === 'rejected' || status.status === 'rejected' || branch.status === 'rejected') return;
-  return { head: head.value, dirty: status.value.length > 0, branch: branch.value };
+  return { head: head.value, dirty: status.value.length > 0,
+    ...(branch.value !== 'HEAD' && { branch: branch.value }) };
 }
 
 export async function findProject(projectsRoot: string, id: string) {
+  if (!validSegment(id)) notFound();
   const root = await realpath(join(projectsRoot, id));
-  if (dirname(root) !== projectsRoot) notFound();
+  if (dirname(root) !== projectsRoot || basename(root) !== id) notFound();
   const configFile = await resolveFile(root, ['studio', 'studio.json']);
   return { id, root, configFile };
 }
 
-type Project = Awaited<ReturnType<typeof findProject>>;
+export type Project = Awaited<ReturnType<typeof findProject>>;
 
 async function summary(projectsRoot: string, id: string): Promise<ProjectSummary | undefined> {
   const counts = { open: 0, fixed: 0, returned: 0, accepted: 0, dismissed: 0 };
   try {
-    const { configFile } = await findProject(projectsRoot, id);
+    const { root, configFile } = await findProject(projectsRoot, id);
+    for (const annotation of await listAnnotations(root)) counts[annotation.status]++;
     const { title, kind } = await readConfig(configFile.path);
     return { id, title, kind, counts };
   } catch (error) {

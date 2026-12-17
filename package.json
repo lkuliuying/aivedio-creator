@@ -12,11 +12,13 @@
     "server:demo": "node --env-file-if-exists=.env server/main.ts --projects-root fixtures",
     "web": "vite --config web/vite.config.ts",
     "web:build": "vite build --config web/vite.config.ts",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "npm run typecheck:server && npm run typecheck:web",
     "test:server": "node --test \"server/**/*.test.ts\"",
-    "test": "npm run typecheck && npm run test:server",
+    "test": "npm run typecheck && npm run test:server && npm run test:web",
     "typecheck:server": "tsc --noEmit -p tsconfig.server.json",
-    "test:backend": "npm run typecheck:server && npm run test:server"
+    "test:backend": "npm run typecheck:server && npm run test:server",
+    "typecheck:web": "tsc --noEmit -p tsconfig.json",
+    "test:web": "node --test \"web/src/**/*.test.ts\""
   },
   "dependencies": {
     "react": "19.3.1",

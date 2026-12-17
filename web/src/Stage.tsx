@@ -1,0 +1,212 @@
+// 预览舞台（设计稿 3.2）：锁作品画幅的内层画面盒，里面是 iframe 或 <video>，上面盖批注层。
+import { useEffect, useRef, useState } from 'react';
+import type { PointerEvent as ReactPointerEvent } from 'react';
+import type { Annotation, Region } from '../../shared/annotation.ts';
+import type { PreviewSource } from '../../shared/studio-config.ts';
+import type { PlaybackEngine } from './engine/PlaybackEngine.ts';
+import { visibleOnStage } from './lib/annotations.ts';
+import { captureSource, waitVideoFrame } from './stage/capture.ts';
+import type { CapturedShot } from './stage/capture.ts';
+import { LivePreview } from './stage/LivePreview.ts';
+import type { LiveStatus } from './stage/LivePreview.ts';
+import { STATUS_COLORS } from './timeline/TimelineView.ts';
+
+export type CaptureFn = (t: number) => Promise<CapturedShot | null>;
+
+const CLICK_PX = 8;
+
+interface Props {
+  engine: PlaybackEngine;
+  /** 画幅宽高比 frame.width / frame.height */
+  aspect: number;
+  source: PreviewSource;
+  liveUrl: string | null;
+  videoUrl: string | null;
+  /** 变化时整体替换视频元素（刷新预览） */
+  mediaKey: number;
+  annotations: Annotation[];
+  selectedId: string | null;
+  /** 新批注的临时标记；没有新批注或整帧批注时为 null */
+  draftRegion: Region | null;
+  captureRef: { current: CaptureFn | null };
+  onPickRegion: (r: Region) => void;
+  onSelect: (id: string) => void;
+}
+
+interface Drag { x0: number; y0: number; x1: number; y1: number; w: number; h: number }
+
+export function Stage(p: Props) {
+  const { engine, source } = p;
+  const outerRef = useRef<HTMLDivElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  const [live, setLive] = useState<LiveStatus>({ state: 'loading' });
+  const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
+  const [videoErr, setVideoErr] = useState<string | null>(null);
+  const [drag, setDrag] = useState<Drag | null>(null);
+
+  // 内层画面盒：按画幅居中，批注坐标只在它里面算
+  useEffect(() => {
+    const el = outerRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      const W = el.clientWidth, H = el.clientHeight;
+      const w = Math.min(W, H * p.aspect);
+      setBox({ w: Math.floor(w), h: Math.floor(w / p.aspect) });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [p.aspect]);
+
+  // 实时模式
+  useEffect(() => {
+    const host = boxRef.current;
+    if (source.type !== 'live' || !p.liveUrl || !host) return;
+    const lp = new LivePreview(host, setLive);
+    lp.load(p.liveUrl, source.canvasSelector, engine.time);
+    const off = engine.onFrame((t) => lp.requestRender(t));
+    p.captureRef.current = async (t) => {
+      const c = await lp.renderForCapture(t);
+      return c ? captureSource(c, c.width, c.height, t) : null;
+    };
+    return () => {
+      off();
+      lp.unload();
+      p.captureRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.liveUrl, engine, source]);
+
+  // 视频模式
+  useEffect(() => {
+    if (!videoEl || source.type !== 'video') return;
+    const offset = source.offset ?? 0;
+    const span = () => ({
+      start: offset,
+      end: offset + (Number.isFinite(videoEl.duration) ? videoEl.duration : engine.duration),
+    });
+    setVideoErr(null);
+    engine.attachMedia(videoEl, span());
+    const onMeta = () => { engine.updateMediaSpan(span()); setVideoErr(null); };
+    const onErr = () => setVideoErr(`视频读取失败：${source.path}`);
+    videoEl.addEventListener('loadedmetadata', onMeta);
+    videoEl.addEventListener('error', onErr);
+    p.captureRef.current = async (t) => {
+      if (engine.outsideMedia) return null;
+      await waitVideoFrame(videoEl);
+      return captureSource(videoEl, videoEl.videoWidth, videoEl.videoHeight, t);
+    };
+    return () => {
+      videoEl.removeEventListener('loadedmetadata', onMeta);
+      videoEl.removeEventListener('error', onErr);
+      engine.detachMedia(videoEl);
+      p.captureRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [videoEl, engine, source]);
+
+  // ---------- 在画面上点或框 ----------
+
+  const local = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, h: r.height };
+  };
+
+  const onDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    engine.pause(); // 先定住画面，截图截的就是这一帧
+    const { x, y, w, h } = local(e);
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDrag({ x0: x, y0: y, x1: x, y1: y, w, h });
+  };
+
+  const onMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!drag) return;
+    const { x, y } = local(e);
+    setDrag({ ...drag, x1: x, y1: y });
+  };
+
+  const onUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!drag) return;
+    const { x, y } = local(e);
+    const d = { ...drag, x1: x, y1: y };
+    setDrag(null);
+    if (d.w <= 0 || d.h <= 0) return;
+    const c = (v: number) => Math.min(1, Math.max(0, v));
+    const round = (v: number) => Math.round(v * 10000) / 10000;
+    if (Math.hypot(d.x1 - d.x0, d.y1 - d.y0) < CLICK_PX) {
+      p.onPickRegion({ kind: 'point', x: round(c(d.x0 / d.w)), y: round(c(d.y0 / d.h)) });
+    } else {
+      const x0 = c(Math.min(d.x0, d.x1) / d.w), x1 = c(Math.max(d.x0, d.x1) / d.w);
+      const y0 = c(Math.min(d.y0, d.y1) / d.h), y1 = c(Math.max(d.y0, d.y1) / d.h);
+      if (x1 - x0 <= 0 || y1 - y0 <= 0) return;
+      p.onPickRegion({ kind: 'box', x: round(x0), y: round(y0), w: round(x1 - x0), h: round(y1 - y0) });
+    }
+  };
+
+  // ---------- 提示文字 ----------
+
+  let message: string | null = null;
+  let isError = false;
+  if (source.type === 'live') {
+    if (live.state === 'loading') message = live.note ?? '预览页面加载中…';
+    if (live.state === 'error') { message = live.message; isError = true; }
+  } else {
+    if (videoErr) { message = videoErr; isError = true; }
+    else if (engine.outsideMedia) message = '超出视频范围';
+  }
+
+  const t = engine.time;
+  const shown = p.annotations.filter((a) => visibleOnStage(a, t, p.selectedId));
+
+  return (
+    <div className="stage-outer" ref={outerRef}>
+      <div className="stage-box" ref={boxRef} style={{ width: box.w, height: box.h }}>
+        {source.type === 'video' && p.videoUrl && (
+          <video key={p.mediaKey} ref={setVideoEl} className="stage-media" src={p.videoUrl} preload="auto" playsInline />
+        )}
+        <div className="stage-overlay" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => setDrag(null)}>
+          {shown.map((a) => (
+            <RegionMark
+              key={a.id}
+              region={a.region!}
+              color={STATUS_COLORS[a.status]}
+              selected={a.id === p.selectedId}
+              onPick={() => p.onSelect(a.id)}
+            />
+          ))}
+          {p.draftRegion && <RegionMark region={p.draftRegion} color="#ffffff" dashed />}
+          {drag && Math.hypot(drag.x1 - drag.x0, drag.y1 - drag.y0) >= CLICK_PX && (
+            <div
+              className="region-box dashed"
+              style={{
+                left: Math.min(drag.x0, drag.x1),
+                top: Math.min(drag.y0, drag.y1),
+                width: Math.abs(drag.x1 - drag.x0),
+                height: Math.abs(drag.y1 - drag.y0),
+                borderColor: '#ffffff',
+              }}
+            />
+          )}
+        </div>
+        {message && <div className={isError ? 'stage-msg error' : 'stage-msg'}>{message}</div>}
+      </div>
+    </div>
+  );
+}
+
+function RegionMark(props: { region: Region; color: string; selected?: boolean; dashed?: boolean; onPick?: () => void }) {
+  const { region: r, color, selected, dashed, onPick } = props;
+  const cls = `${r.kind === 'point' ? 'region-point' : 'region-box'}${selected ? ' selected' : ''}${dashed ? ' dashed' : ''}`;
+  const style =
+    r.kind === 'point'
+      ? { left: `${r.x * 100}%`, top: `${r.y * 100}%`, borderColor: color }
+      : { left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%`, borderColor: color };
+  return (
+    <div
+      className={cls}
+      style={style}
+      onPointerDown={onPick ? (e) => { e.stopPropagation(); onPick(); } : undefined}
+    />
+  );
+}

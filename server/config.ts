@@ -12,7 +12,7 @@ export function finite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
-function positive(value: unknown): boolean {
+function positive(value: unknown): value is number {
   return finite(value) && value > 0;
 }
 
@@ -70,8 +70,13 @@ export function validateConfig(value: unknown): asserts value is StudioConfig {
   if (!isObject(frame) || ![frame.width, frame.height].every(n => positive(n) && Number.isInteger(n))) {
     invalid('studio.json 的画面宽高必须为正整数');
   }
-  if (audio !== undefined && (!isObject(audio) || !validPath(audio.path) ||
-      (audio.offset !== undefined && !finite(audio.offset)))) invalid('studio.json 的音频设置不合法');
+  if (audio !== undefined) {
+    if (!isObject(audio) || !validPath(audio.path)) invalid('studio.json 的音频设置不合法');
+    const { offset } = audio;
+    if (offset !== undefined && (!finite(offset) || offset < 0 || offset >= duration)) {
+      invalid('studio.json 的 audio.offset 必须大于等于 0 且小于成片时长');
+    }
+  }
   if (!isObject(timeline)) invalid('studio.json 的 timeline 必须为对象');
   validateSource(timeline.timing, 'timing');
   validateSource(timeline.cues, 'cues');

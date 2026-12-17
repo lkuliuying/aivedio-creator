@@ -1,0 +1,307 @@
+// 右侧：批注列表 + 编辑器（设计稿 2、4.2、4.3）。
+import { useEffect, useRef, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+import type { Actor, Annotation, AnnotationEditInput, AnnotationStatus, HistoryEntry, Region } from '../../shared/annotation.ts';
+import type { ProjectDetail } from '../../shared/api.ts';
+import type { PlaybackEngine } from './engine/PlaybackEngine.ts';
+import { shotUrl } from './api.ts';
+import { FILTER_LABELS, STATUS_LABELS, applyFilter, userActions } from './lib/annotations.ts';
+import type { AnnotationFilter } from './lib/annotations.ts';
+import { regionDirection } from './lib/taskCard.ts';
+import { fmtTime } from './lib/time.ts';
+import { STATUS_COLORS } from './timeline/TimelineView.ts';
+
+export interface Draft {
+  id: number;
+  region?: Region;
+  t: number;
+  shotState: 'pending' | 'ok' | 'failed' | 'none';
+}
+
+interface Props {
+  project: ProjectDetail;
+  engine: PlaybackEngine;
+  annotations: Annotation[];
+  listError: string | null;
+  filter: AnnotationFilter;
+  onFilter: (f: AnnotationFilter) => void;
+  selected: Annotation | null;
+  onSelect: (id: string) => void;
+  draft: Draft | null;
+  onSaveDraft: (text: string, linkLoop: boolean) => Promise<boolean>;
+  onCancelDraft: () => void;
+  onEdit: (a: Annotation, input: Omit<AnnotationEditInput, 'rev'>) => Promise<boolean>;
+  onStatus: (a: Annotation, to: AnnotationStatus, note?: string) => Promise<boolean>;
+  onCopy: (a: Annotation) => void;
+  taskPreview: { id: string; text: string } | null;
+}
+
+const fmtSpan = (time: Annotation['time']) =>
+  time.end !== undefined ? `${fmtTime(time.start)}–${fmtTime(time.end)}` : fmtTime(time.start);
+
+const actorName = (a: Actor) => (a.kind === 'user' ? '我' : a.name ?? 'AI');
+
+function regionText(r: Region | undefined): string {
+  if (!r) return '整个画面';
+  return `${r.kind === 'point' ? '点' : '框'}·${regionDirection(r)}`;
+}
+
+/** Ctrl+回车保存，Esc 取消 */
+function editorKeys(save: () => void, cancel: () => void) {
+  return (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); }
+    else if (e.key === 'Escape') { e.preventDefault(); cancel(); }
+  };
+}
+
+export function AnnotationPanel(p: Props) {
+  const list = applyFilter(p.annotations, p.filter);
+  const counts = p.annotations.length;
+
+  return (
+    <aside className="side">
+      <div className="side-head">
+        <strong>批注</strong>
+        <select value={p.filter} onChange={(e) => { p.onFilter(e.target.value as AnnotationFilter); e.currentTarget.blur(); }}>
+          {(Object.keys(FILTER_LABELS) as AnnotationFilter[]).map((f) => (
+            <option key={f} value={f}>{FILTER_LABELS[f]}</option>
+          ))}
+        </select>
+        <span className="muted small">{list.length} / {counts}</span>
+      </div>
+      <ul className="ann-list">
+        {p.listError && <li className="error small">批注读取失败：{p.listError}</li>}
+        {list.map((a) => (
+          <li key={a.id}>
+            <button className={a.id === p.selected?.id ? 'ann-item active' : 'ann-item'} onClick={() => p.onSelect(a.id)}>
+              <span className="dot" style={{ background: STATUS_COLORS[a.status] }} title={STATUS_LABELS[a.status]} />
+              <span className="mono small">{fmtSpan(a.time)}</span>
+              <span className="ann-text">{a.text}</span>
+            </button>
+          </li>
+        ))}
+        {!p.listError && list.length === 0 && (
+          <li className="muted small hint">没有{p.filter === 'all' ? '' : FILTER_LABELS[p.filter]}批注。在画面上点一下或框一块，就能新建。</li>
+        )}
+      </ul>
+      <div className="editor">
+        {p.draft ? (
+          <DraftEditor key={p.draft.id} draft={p.draft} engine={p.engine} onSave={p.onSaveDraft} onCancel={p.onCancelDraft} />
+        ) : p.selected ? (
+          <AnnotationEditor key={p.selected.id} {...p} a={p.selected} />
+        ) : (
+          <p className="muted small hint">
+            在画面上单击（点批注）或拖出一个框（框批注），也可以按 N 新建针对整个画面的批注。
+            <br />选中一条批注可以修改、改状态、复制为任务书。
+          </p>
+        )}
+      </div>
+    </aside>
+  );
+}
+
+function DraftEditor(props: { draft: Draft; engine: PlaybackEngine; onSave: Props['onSaveDraft']; onCancel: () => void }) {
+  const { draft, engine } = props;
+  const [text, setText] = useState('');
+  const [linkLoop, setLinkLoop] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const loop = engine.loopRange;
+
+  const save = async () => {
+    if (!text.trim() || saving) return;
+    setSaving(true);
+    const ok = await props.onSave(text, linkLoop);
+    if (!ok) setSaving(false);
+  };
+
+  const shotLabel = { pending: '截图中…', ok: '已截图', failed: '截图失败', none: '不截图' }[draft.shotState];
+
+  return (
+    <div className="editor-body">
+      <div className="editor-title">
+        <strong>新批注</strong>
+        <span className="mono small">{loop && linkLoop ? `${fmtTime(loop.start)}–${fmtTime(loop.end)}` : fmtTime(draft.t)}</span>
+        <span className="muted small">{regionText(draft.region)} · {shotLabel}</span>
+      </div>
+      {loop && (
+        <label className="check small">
+          <input type="checkbox" checked={linkLoop} onChange={(e) => setLinkLoop(e.target.checked)} />
+          关联循环区间 {fmtTime(loop.start)}–{fmtTime(loop.end)}
+        </label>
+      )}
+      <textarea
+        autoFocus
+        value={text}
+        placeholder="写下问题，例如：雾太浓，把后面的角色剪影遮住了"
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={editorKeys(() => void save(), props.onCancel)}
+        rows={5}
+      />
+      <div className="row">
+        <button className="primary" disabled={!text.trim() || saving} onClick={() => void save()}>
+          {saving ? '保存中…' : '保存（Ctrl+回车）'}
+        </button>
+        <button onClick={props.onCancel}>取消（Esc）</button>
+      </div>
+    </div>
+  );
+}
+
+function AnnotationEditor(props: Props & { a: Annotation }) {
+  const { a, engine, project } = props;
+  const [text, setText] = useState(a.text);
+  const baseText = useRef(a.text);
+  const [newTime, setNewTime] = useState<Annotation['time'] | null>(null);
+  const [clearRegion, setClearRegion] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [returning, setReturning] = useState<string | null>(null);
+  const [lightbox, setLightbox] = useState<string | null>(null);
+
+  // 别人（AI）改了文字，而我还没动过文字框：跟着更新
+  useEffect(() => {
+    setText((cur) => (cur === baseText.current ? a.text : cur));
+    baseText.current = a.text;
+  }, [a.text]);
+
+  const dirty = text.trim() !== a.text || newTime !== null || clearRegion;
+
+  const save = async () => {
+    if (!dirty || saving || !text.trim()) return;
+    const input: Omit<AnnotationEditInput, 'rev'> = {};
+    if (text.trim() !== a.text) input.text = text.trim();
+    if (newTime) input.time = newTime;
+    if (clearRegion) input.region = null;
+    setSaving(true);
+    const ok = await props.onEdit(a, input);
+    setSaving(false);
+    if (ok) { setNewTime(null); setClearRegion(false); baseText.current = text.trim(); }
+  };
+
+  const revert = () => { setText(a.text); setNewTime(null); setClearRegion(false); };
+
+  const snap = (t: number) => Math.round(t * engine.fps) / engine.fps;
+  const loop = engine.loopRange;
+  const shown = newTime ?? a.time;
+  const actions = userActions(a.status);
+
+  const srcText = a.source.type === 'live'
+    ? `实时${a.source.variant ? ' · ' + Object.values(a.source.variant).join(' · ') : ''} · ${a.source.quality}p`
+    : `视频 · ${a.source.path}`;
+
+  return (
+    <div className="editor-body">
+      <div className="editor-title">
+        <span className="status-chip" style={{ borderColor: STATUS_COLORS[a.status], color: STATUS_COLORS[a.status] }}>
+          {STATUS_LABELS[a.status]}
+        </span>
+        <span className="mono small">{fmtSpan(shown)}{newTime && ' *'}</span>
+        <span className="muted small">{actorName(a.author)} · {srcText}</span>
+      </div>
+
+      {(a.shots.before || a.shots.after) && (
+        <div className="shots">
+          {(['before', 'after'] as const).map((slot) => {
+            const s = a.shots[slot];
+            if (!s) return null;
+            const url = shotUrl(project.id, s.file, a.rev);
+            return (
+              <figure key={slot} onClick={() => setLightbox(url)}>
+                <img src={url} alt={slot === 'before' ? '改前截图' : '改后截图'} />
+                <figcaption className="muted small">{slot === 'before' ? '改前' : '改后'} · {fmtTime(s.t)}</figcaption>
+              </figure>
+            );
+          })}
+        </div>
+      )}
+
+      <textarea value={text} onChange={(e) => setText(e.target.value)} onKeyDown={editorKeys(() => void save(), revert)} rows={4} />
+
+      <div className="row small">
+        <button onClick={() => setNewTime({ start: snap(engine.time) })}>改到当前时间</button>
+        {loop && <button onClick={() => setNewTime({ start: snap(loop.start), end: snap(loop.end) })}>改为循环区间</button>}
+        {a.region && (
+          <button onClick={() => setClearRegion(!clearRegion)}>
+            {clearRegion ? '保留画面位置' : `清除画面位置（${regionText(a.region)}）`}
+          </button>
+        )}
+      </div>
+      {dirty && (
+        <div className="row">
+          <button className="primary" disabled={saving || !text.trim()} onClick={() => void save()}>
+            {saving ? '保存中…' : '保存修改（Ctrl+回车）'}
+          </button>
+          <button onClick={revert}>撤销（Esc）</button>
+        </div>
+      )}
+
+      <div className="row">
+        <button className="primary" onClick={() => props.onCopy(a)}>复制为任务书</button>
+      </div>
+
+      <div className="row">
+        {actions.map((act) =>
+          act.askNote ? (
+            <button key={act.to} onClick={() => setReturning('')}>{act.label}</button>
+          ) : (
+            <button key={act.to} onClick={() => void props.onStatus(a, act.to)}>{act.label}</button>
+          ),
+        )}
+      </div>
+      {returning !== null && (
+        <div className="return-box">
+          <textarea
+            autoFocus
+            rows={2}
+            placeholder="打回理由（可以不写），例如：还是太浓"
+            value={returning}
+            onChange={(e) => setReturning(e.target.value)}
+            onKeyDown={editorKeys(
+              () => void props.onStatus(a, 'returned', returning).then((ok) => ok && setReturning(null)),
+              () => setReturning(null),
+            )}
+          />
+          <div className="row">
+            <button className="primary" onClick={() => void props.onStatus(a, 'returned', returning).then((ok) => ok && setReturning(null))}>
+              确认打回
+            </button>
+            <button onClick={() => setReturning(null)}>取消</button>
+          </div>
+        </div>
+      )}
+
+      {props.taskPreview?.id === a.id && (
+        <details className="task-preview" open>
+          <summary className="small">任务书预览（已复制）</summary>
+          <pre>{props.taskPreview.text}</pre>
+        </details>
+      )}
+
+      <details className="history">
+        <summary className="small muted">历史记录（{a.history.length}）</summary>
+        <ol>
+          {a.history.map((h, i) => (
+            <li key={i} className="small">{historyText(h)}</li>
+          ))}
+        </ol>
+      </details>
+
+      {lightbox && (
+        <div className="lightbox" onClick={() => setLightbox(null)}>
+          <img src={lightbox} alt="截图" />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function historyText(h: HistoryEntry): string {
+  const when = new Date(h.at).toLocaleString('zh-CN', { hour12: false });
+  const who = actorName(h.actor);
+  let what: string;
+  if (h.action === 'created') what = '新建';
+  else if (h.action === 'edited') what = '修改了内容';
+  else what = `${h.from ? STATUS_LABELS[h.from] : '?'} → ${h.to ? STATUS_LABELS[h.to] : '?'}`;
+  const note = h.note ? `：${h.note}` : '';
+  return `${when} ${who} ${what}${note}`;
+}
