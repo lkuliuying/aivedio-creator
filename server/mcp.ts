@@ -50,7 +50,8 @@ export function runMcp({ input, output, error, actor, baseUrl, fetch = globalThi
       return fail(null, -32700, '无法解析 JSON 消息');
     }
     if (!isObject(msg) || !('id' in msg)) return;
-    const { id, method, params = {} } = msg;
+    const { id, method } = msg;
+    const params = msg.params ?? {};
     const ok = (result: unknown) => reply(id, { result });
     if (typeof method !== 'string' || !isObject(params)) return fail(id, -32602, '方法名或参数格式不正确');
     switch (method) {
@@ -71,7 +72,7 @@ export function runMcp({ input, output, error, actor, baseUrl, fetch = globalThi
       case 'tools/call': {
         const tool = MCP_TOOLS.find(item => item.name === params.name);
         if (!tool) return fail(id, -32602, '工具名缺失或不存在，请先调用 tools/list');
-        void callTool(tool, params.arguments === undefined ? {} : params.arguments, context).then(ok);
+        void callTool(tool, params.arguments ?? {}, context).then(ok);
         return;
       }
       default: fail(id, -32601, '不支持该方法');
@@ -89,11 +90,13 @@ export function runMcp({ input, output, error, actor, baseUrl, fetch = globalThi
       input.off('data', read);
       input.off('end', stop);
       input.off('close', stop);
+      output.off('error', stop);
       output.off('drain', flush);
       pending.length = 0;
       controller.abort();
       resolve();
     }
+    output.once('error', stop);
     input.once('end', stop).once('close', stop);
     input.setEncoding('utf8').on('data', read);
   });

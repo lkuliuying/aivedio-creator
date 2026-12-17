@@ -5,7 +5,7 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { MCP_INLINE_IMAGE_MAX_BYTES } from '../shared/index.ts';
 import type { ApiError, StillResult } from '../shared/index.ts';
-import { Disconnected } from './chrome.ts';
+import { Disconnected, launchChrome } from './chrome.ts';
 import { base, setup, until } from './p2-test-utils.ts';
 
 async function ok(response: Promise<Response>) {
@@ -112,6 +112,25 @@ test('并发渲染串行执行，空闲后关闭并可重新启动', async t => 
   assert.equal(mock.launches, 2);
 });
 
+test('空闲关闭失败只告警，不打断下一批静帧的串行队列', async t => {
+  const { mock, render } = await setup(t, { idleMs: 30 });
+  const warn = t.mock.method(console, 'warn', () => {});
+  mock.close = async () => { throw new Error('模拟关闭失败'); };
+  await ok(render({ t: 0 }));
+  await until(() => warn.mock.callCount() > 0);
+  mock.close = async () => {};
+  assert.match(String(warn.mock.calls[0].arguments[1]), /模拟关闭失败/);
+  let running = false;
+  mock.frame = async () => {
+    assert.equal(running, false);
+    running = true;
+    await delay(50);
+    running = false;
+  };
+  await Promise.all([ok(render({ t: 1 })), ok(render({ t: 2 }))]);
+  assert.equal(mock.launches, 2);
+});
+
 test('服务退出结束 SSE、关闭监听器和仍在复用的浏览器', async t => {
   const { mock, server, render, subscribe } = await setup(t);
   await subscribe();
@@ -136,6 +155,38 @@ test('页面 __error、加载和绘制超时返回 RENDER_FAILED，不阻塞后�
   assert.match(await fail(), /绘制.*超时/);
   mock.frame = async () => {};
   await ok(render({ t: 1 }));
+});
+
+test('真浏览器：主文档 404 在 5 秒内报错', async t => {
+  const { config, render } = await setup(t, { launchBrowser: launchChrome, loadMs: 8000 });
+  const cfg = JSON.parse(await readFile(config, 'utf8'));
+  cfg.previews[0].page = 'src/missing.html';
+  await writeFile(config, JSON.stringify(cfg));
+  const start = performance.now();
+  assert.match(await fails(render({ t: 0 }), 500, 'RENDER_FAILED'), /预览页打不开（HTTP 404）/);
+  assert.ok(performance.now() - start < 5000);
+});
+
+test('真浏览器：语法错误后仍未就绪，约 3 秒报出首条异常', async t => {
+  const { dir, render } = await setup(t, { launchBrowser: launchChrome, loadMs: 8000 });
+  await writeFile(join(dir, 'src/index.html'), '<script>const broken = ;</script>');
+  const start = performance.now();
+  assert.match(await fails(render({ t: 0 }), 500, 'RENDER_FAILED'), /预览页报错 .*SyntaxError/);
+  const elapsed = performance.now() - start;
+  assert.ok(elapsed >= 2900 && elapsed < 6500, `实际耗时 ${elapsed} ms`);
+});
+
+test('真浏览器：子框架 404 和非致命异常不影响随后就绪的页面出图', async t => {
+  const { dir, render } = await setup(t, { launchBrowser: launchChrome, loadMs: 8000 });
+  await writeFile(join(dir, 'src/index.html'), `
+    <iframe src="missing.html"></iframe>
+    <script>throw new Error('非致命错误')</script>
+    <script>
+      window.renderFrame = () => {};
+      setTimeout(() => window.__ready = true, 250);
+    </script>`);
+  const still = await ok(render({ t: 0, height: 360 }));
+  assert.equal((await readFile(still.path)).toString('ascii', 1, 4), 'PNG');
 });
 
 test('调试连接异常只重试一次，启动失败保留错误原因', async t => {

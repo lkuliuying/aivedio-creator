@@ -150,7 +150,10 @@ export async function createStudioServer(
     events.close();
     watchers.close();
     await stills.close();
-    await new Promise<void>(resolve => server.close(() => resolve()));
+    await new Promise<void>(resolve => {
+      server.close(() => resolve());
+      server.closeIdleConnections();
+    });
   }
   return Object.assign(server, { events, watchers, shutdown });
 }

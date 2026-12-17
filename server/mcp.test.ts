@@ -56,6 +56,7 @@ function connect(t: TestContext, baseUrl = 'http://127.0.0.1:8790', request = fe
     input.end();
     await ended;
     assert.equal(output.listenerCount('drain'), 0);
+    assert.equal(output.listenerCount('error'), 0);
   });
   let seq = 0;
   async function call(name: string, args?: unknown) {
@@ -66,7 +67,7 @@ function connect(t: TestContext, baseUrl = 'http://127.0.0.1:8790', request = fe
     assert.equal(message.error, undefined);
     return message.result;
   }
-  return { input, messages, logs: () => logs, call, ended };
+  return { input, output, messages, logs: () => logs, call, ended };
 }
 
 test('MCP 流按 UTF-8 和换行分帧、协商协议、只回复有 id 的请求，输出仅 JSON-RPC', async t => {
@@ -92,6 +93,40 @@ test('MCP 流按 UTF-8 和换行分帧、协商协议、只回复有 id 的请�
   assert.deepEqual(messages.slice(4).map(m => m.error?.code), [-32700, -32601, -32602, -32602]);
   input.end();
   await ended;
+});
+
+test('MCP 将 null 视为省略参数，仍拒绝其他非对象值', async t => {
+  const { input, messages, call } = connect(t, undefined, async () => Response.json([]));
+  input.write(line(0, 'tools/list', null) + line('bad', 'tools/list', false));
+  await until(() => messages.length === 2);
+  assert.deepEqual(messages[0].result, { tools: MCP_TOOLS });
+  assert.equal(messages[1].error?.code, -32602);
+  assert.equal(contentText(await call('studio_list_projects', null)), '[]');
+  assert.match(toolError(await call('studio_list_projects', 0)), /arguments/);
+});
+
+test('MCP 输出断管时正常退出，清除等待写入的消息和监听器', async t => {
+  const { input, output, messages, ended } = connect(t);
+  input.write(line(1, 'ping') + line(2, 'ping'));
+  assert.equal(output.listenerCount('drain'), 1);
+  output.emit('error', Object.assign(new Error('断管'), { code: 'EPIPE' }));
+  await ended;
+  assert.equal(input.listenerCount('data'), 0);
+  assert.equal(output.listenerCount('drain'), 0);
+  assert.equal(output.listenerCount('error'), 0);
+  assert.deepEqual(messages.map(m => m.id), [1]);
+});
+
+test('MCP 收到 HTML 或不符合约定的错误体时提示状态码和工作台地址', async t => {
+  const url = 'http://127.0.0.1:18790';
+  for (const body of ['<html>Bad Gateway</html>', '{}', '{"error":{"code":502,"message":"bad"}}',
+    '{"error":{"code":"BAD","message":null}}']) {
+    const { call } = connect(t, url, async () => new Response(body, { status: 502 }));
+    const message = toolError(await call('studio_list_projects'));
+    assert.ok(message.includes(url));
+    assert.match(message, /502/);
+    assert.match(message, /这个端口可能被别的程序占用，或者工作台没有在运行/);
+  }
 });
 
 test('MCP 非法身份、参数错误、后端不可达和输入关闭时取消未完成请求', async t => {

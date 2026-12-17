@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { liveUrl, MCP_INLINE_IMAGE_MAX_BYTES } from '../shared/index.ts';
 import type { StillResult, StudioConfig } from '../shared/index.ts';
 import { Disconnected, launchChrome, timeout } from './chrome.ts';
-import type { Browser } from './chrome.ts';
+import type { Browser, PageEvent, Reply } from './chrome.ts';
 import { finite, isObject, readConfig } from './config.ts';
 import { badRequest, HttpError } from './errors.ts';
 import type { Project } from './projects.ts';
@@ -62,21 +62,61 @@ async function load(browser: Browser, page: ReturnType<typeof settings>, ms: num
   await wait(browser.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }));
   // 同一 URL 再次导航时，旧文档在提交新文档之前可能仍然就绪。
   await wait(evaluate(browser, 'window.__studioLeaving = true'));
-  const nav = await wait(browser.send('Page.navigate', { url }));
-  if (nav.errorText) throw new Error('无法打开预览页 ' + nav.errorText);
-  while (performance.now() < deadline) {
-    const state = await wait(evaluate(browser,
+  // 导航响应有时晚于文档事件。拿到本次导航的标识后再按原顺序处理。
+  const early: PageEvent[] = [];
+  let nav: Reply | undefined;
+  let committed = false;
+  let grace: NodeJS.Timeout | undefined;
+  let fail!: (error: Error) => void;
+  const failure = new Promise<never>((_, reject) => { fail = reject; });
+  function onEvent(event: PageEvent) {
+    if (!nav) {
+      early.push(event);
+      return;
+    }
+    if (event.method === 'Network.responseReceived') {
+      const { type, frameId, loaderId, response } = event.params;
+      if (type === 'Document' && frameId === nav.frameId && loaderId === nav.loaderId && response.status >= 400) {
+        fail(new Error(`预览页打不开（HTTP ${response.status}）`));
+      }
+    } else if (event.method === 'Page.frameNavigated') {
+      const { frame } = event.params;
+      if (frame.id === nav.frameId) committed = frame.loaderId === nav.loaderId;
+    } else if (committed && !grace) {
+      const { exception, text } = event.params.exceptionDetails;
+      grace = setTimeout(() => fail(new Error('预览页报错 ' + (exception?.description ?? text))), 3000);
+    }
+  }
+  const unsubscribe = browser.subscribe(onEvent);
+  try {
+    nav = await wait(browser.send('Page.navigate', { url }));
+    for (const event of early) onEvent(event);
+    if (nav.errorText) {
+      fail(new Error('无法打开预览页 ' + nav.errorText));
+      return failure;
+    }
+    await waitForReady(browser, deadline, failure);
+  } finally {
+    unsubscribe();
+    clearTimeout(grace);
+  }
+}
+
+async function waitForReady(browser: Browser, deadline: number, failure: Promise<never>) {
+  do {
+    const check = evaluate(browser,
       '!window.__studioLeaving && ({ ready: window.__ready === true, error: window.__error })'
-    )).catch(error => {
+    ).catch(error => {
       if (/context was destroyed|Cannot find context/i.test(error.message)) return;
       throw error;
     });
+    const state = await timeout(Promise.race([failure, check]), deadline - performance.now(), '加载预览页');
     if (isObject(state)) {
       if (state.error) throw new Error('预览页报错 ' + String(state.error));
       if (state.ready) return;
     }
-    await delay(Math.min(100, deadline - performance.now()));
-  }
+    await Promise.race([failure, delay(Math.min(100, deadline - performance.now()))]);
+  } while (performance.now() < deadline);
   throw new Error('加载预览页超时');
 }
 
@@ -168,7 +208,9 @@ export function createStillRenderer(
     queue = tail;
     void tail.then(() => {
       if (!browser || stopped || queue !== tail) return;
-      idle = setTimeout(() => { queue = discard(); }, idleMs);
+      idle = setTimeout(() => {
+        queue = discard().catch(error => console.warn('空闲关闭浏览器失败', error));
+      }, idleMs);
       idle.unref();
     });
     return task;

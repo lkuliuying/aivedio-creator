@@ -2,7 +2,7 @@ import {
   ACTOR_HEADER, ANNOTATION_ID_PATTERN, MCP_DEFAULT_STATUSES, MCP_INLINE_IMAGE_MAX_BYTES, MCP_TEXT,
 } from '../shared/index.ts';
 import type {
-  Annotation, ApiError, McpAnnotationInfo, McpAnnotationItem, McpContent, McpMarkFixedResult, McpProjectItem,
+  Annotation, McpAnnotationInfo, McpAnnotationItem, McpContent, McpMarkFixedResult, McpProjectItem,
   McpStillInfo, McpTool, ProjectDetail, ProjectSummary, StillResult, TimelineData,
 } from '../shared/index.ts';
 import { buildTaskCard } from '../shared/taskCard.ts';
@@ -33,7 +33,11 @@ function client(ctx: ToolContext) {
       body: JSON.stringify(body), signal: ctx.signal,
     }).catch(() => { throw new Error(MCP_TEXT.serverDown(ctx.baseUrl)); });
     if (!response.ok) {
-      const { error } = await response.json() as ApiError;
+      const data: unknown = await response.json().catch(() => null);
+      const error = isObject(data) && data.error;
+      if (!isObject(error) || typeof error.code !== 'string' || typeof error.message !== 'string') {
+        throw new Error(`工作台地址 ${ctx.baseUrl} 返回了异常响应（HTTP ${response.status}）。这个端口可能被别的程序占用，或者工作台没有在运行。`);
+      }
       if (error.code === 'CONFLICT') {
         throw new Error(MCP_TEXT.conflict(isObject(error.details) ? error.details.currentRev : undefined));
       }

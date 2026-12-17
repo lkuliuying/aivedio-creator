@@ -35,7 +35,7 @@ export async function setup(t: TestContext, stills: StillOptions = {}, watch?: W
   const calls: { method: string; params: Record<string, unknown> }[] = [];
   const mock = {
     launches: 0, closes: 0, png: Buffer.from('png'), jpeg: Buffer.from('jpg'),
-    ready: true, error: '', frame: async () => {},
+    ready: true, error: '', frame: async () => {}, close: async () => {},
   };
   async function launchBrowser(): Promise<Browser> {
     mock.launches++;
@@ -52,7 +52,8 @@ export async function setup(t: TestContext, stills: StillOptions = {}, watch?: W
         }
         return {};
       },
-      async close() { mock.closes++; },
+      subscribe() { return () => {}; },
+      async close() { mock.closes++; await mock.close(); },
     };
   }
   await cp(fixture, dir, { recursive: true });
