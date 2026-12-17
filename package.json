@@ -14,7 +14,9 @@
     "web:build": "vite build --config web/vite.config.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test:server": "node --test \"server/**/*.test.ts\"",
-    "test": "npm run typecheck && npm run test:server"
+    "test": "npm run typecheck && npm run test:server",
+    "typecheck:server": "tsc --noEmit -p tsconfig.server.json",
+    "test:backend": "npm run typecheck:server && npm run test:server"
   },
   "dependencies": {
     "react": "19.3.1",
