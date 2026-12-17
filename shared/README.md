@@ -1,6 +1,6 @@
 # 前后端契约（shared/）
 
-> 状态：**草稿 v0.1**，等待 AGY 评审和我拍板。拍板前前后端都不按它写代码。
+> 状态：**v0.2**，已按第二轮评审修订（`review/agy/r02-核对.md`），等我确认后定稿。
 > 起草：Claude，2026-12-17
 
 这是前端（Claude）和后端（Codex）之间唯一的约定。有冲突时，以这里的 `.ts` 文件为准。
@@ -11,15 +11,16 @@
 |---|---|
 | `studio-config.ts` | 作品说明文件 `studio/studio.json` 的格式；实时预览页约定 |
 | `timeline.ts` | 标准时间轴模型：段落、节拍、文字条、包络 |
-| `annotation.ts` | 批注、状态、谁能改什么状态 |
-| `api.ts` | 路由表、错误格式、作品文件的提供方式 |
-| `events.ts` | 后端推给网页的变化事件 |
+| `annotation.ts` | 批注、状态、谁能改什么、截图权限 |
+| `api.ts` | 路由表、身份请求头、错误格式、作品文件的提供方式 |
+| `events.ts` | 后端推给网页的变化事件，以及什么变化发什么事件 |
 | `index.ts` | 统一导出 |
 
 ## 写法规定
 
 - 只用“可擦除”的 TypeScript 语法：不用 `enum`、`namespace`、构造函数参数属性。这样后端可以用 Node 24 直接运行 `.ts`，不用编译，也不用装额外的包。
-- 导入时写完整扩展名：`import type { X } from './timeline.ts'`。
+- 导入时写完整扩展名：`import ... from './timeline.ts'`。
+- **只导入类型时必须写 `import type`**。Node 直接运行 `.ts` 时，`import { TimelineData }` 会在运行时报错（已实测）。
 - 所有时间都是秒，指**成片时间**（成片第 0 秒 = 0）。帧号 n 对应 t = n / fps。
 - 所有作品内路径都相对作品根目录，用正斜杠。
 
@@ -31,6 +32,13 @@
 
 ## 格式转换规则（后端实现，前端只看结果）
 
+### 来源分工
+
+- `timeline.timing` 只提供：节拍、小节线、重音、段落、包络、音频时长。
+- `timeline.cues` 只提供：文字条、演唱者。**没有配置 `cues` 就没有文字条**，即使 `timing` 文件里带着歌词。
+- 两者可以指向同一个文件（例如都指向 `build/audio_map.json`），各取各的部分。
+- `sectionsOverride` 存在时整体替换段落，`id` 按顺序生成 `s0`、`s1`…
+
 ### nerverforget-timeline-v1 → TimelineData
 
 | 原字段 | 标准字段 | 说明 |
@@ -38,9 +46,9 @@
 | `beats` | `beats` | 原样 |
 | `accents` | `accents` | 原样 |
 | `bpm` | `bpm` | 原样 |
-| `sections[].id/start/end/note` | `sections[]` | `label` 取 `note` 中第一个“：”之前的部分（例如“引子”），没有“：”就用 `id`；`note` 原样保留 |
-| `env.mix` | `envelope` | `rate` = 原 `fps`（60），`values` 原样 |
-| `duration` | `audioSpan.end` | 这是音频时长（230.515），**不是**成片时长；成片时长取 studio.json |
+| `sections[].id/start/end/note` | `sections[]` | `label`：`note` 中第一个全角“：”或半角“:”之前的部分（去首尾空白）；`note` 没有冒号就直接用整个 `note`（例如“间奏2”）；`note` 缺失或为空才用 `id`。`note` 原样保留 |
+| `env.mix` | `envelope.values` | `envelope.rate` = **该文件自己的 `fps`**（试点为 60） |
+| `duration` | 音频时长 | 用于计算 `audioSpan.end`。这是音频时长（230.515），**不是**成片时长 |
 
 ### nerverforget-lyrics-v1 → cues、speakers
 
@@ -51,43 +59,96 @@
 | `lines[].singer` | `speaker` |
 | `singers.<键>.name/color` | `speakers.<键>` |
 
-`chars`（逐字时间）、`conf`、`fit` 等第一版不用，忽略。
+`chars`（逐字时间）、`conf`、`fit`、`credits`、`status` 第一版不用，忽略。
 
-### mvmaker-audiomap-v1 → TimelineData（新作品和测试用假作品走这个格式）
+### mvmaker-audiomap-v1
+
+作为 timing：
 
 | 原字段 | 标准字段 |
 |---|---|
 | `beats.t` | `beats` |
-| `beats.t` 中 `inBar === 0` 的拍 | `downbeats` |
+| `beats.t[i]`，其中 `beats.inBar[i] === 0` | `downbeats`（按同一下标筛选） |
 | `tempo.bpm` | `bpm` |
-| `sections[].label/start/end` | `sections[]`，`id` = `"s" + 序号` |
-| `lyrics[].start/end/text/sub` | `cues[]`，`kind` = `lyric`，`id` = `"c" + index` |
-| `frames.rms` | `envelope`，`rate` = `fps` |
-| `duration` | `audioSpan.end`；`edit.padStart` 为正时，`audioSpan.start` 仍为 0（静音已计入音轨） |
+| `sections[].label/start/end` | `sections[]`，`id` = `"s" + 序号`，`label` 原样 |
+| `frames.rms` | `envelope.values`，`envelope.rate` = **该文件自己的 `fps`**（`analyze_audio.py` 默认 30，不一定等于成片帧率） |
+| `duration` | 音频时长 |
 
-### lrc → cues
+作为 cues：
 
-只有句首时间：每句的 `end` = 下一句的 `start`，最后一句的 `end` = 音频结束。空行跳过。时间戳不递增时，修正并写入 `warnings`。
+| 原字段 | 标准字段 |
+|---|---|
+| `lyrics[].index` | `cues[].id` = `"c" + index` |
+| `lyrics[].start/end/text` | 原样，`kind` = `lyric` |
+| `lyrics[].sub` | `sub`，**为空字符串时省略** |
 
-### 通用
+### 时间平移（`audio.offset`）
 
-- 转换后保证：所有数组按时间升序；`start <= end`；落在 `[0, duration]` 内。修正过的地方写进 `warnings`。
-- `sectionsOverride` 存在时整体替换段落。
+- `audioSpan.start = audio.offset ?? 0`；`audioSpan.end = min(duration, audioSpan.start + 音频时长)`；没有 timing 时 `audioSpan.end = duration`。
+- `nerverforget-*` 的时间是**音频时间**：加载时所有时间（拍点、段落、文字条）加上 `audio.offset`。
+- `mvmaker-audiomap-v1` 的时间已经是成片时间（歌前静音 `padStart` 已计入），`audio.offset` 通常为 0；如果不为 0，同样平移。
+- 包络不平移数值，由 `audioSpan.start` 定位（见 `timeline.ts` 的 `Envelope`）。
 
-## 状态流转
+### 归一化（所有格式通用，平移之后执行）
 
-```
-          ┌──────── AI 或我 ────────┐
- open ──→ fixed ──→ accepted（只有我）
-   ↑        │
-   │        └──→ returned（只有我）──→ fixed（AI 或我）
-   │
- dismissed（只有我，可从 open / fixed / returned 设置）
- accepted、dismissed 都可以由我重新打开为 open
-```
+- **点**（`beats`、`downbeats`、`accents`）：超出 `[0, duration]` 的**丢弃**，不要挤到边上。
+- **区间**（`sections`、`cues`）：完全在 `[0, duration]` 之外的丢弃；部分越界的裁剪到边界；裁剪后或原本 `start >= end` 的丢弃。
+- 结果按时间升序排列。
+- 每一处丢弃或修正都写一条中文 `warnings`，例如“文字条 c12 的结束早于开始，已丢弃”。
+
+### 推迟到 P5 的（P0、P1 不实现）
+
+- LRC、SRT 文字条格式（现在声明会得到 `UNSUPPORTED_FORMAT`）。
+- 没有包络数据时从音频计算波形（现在直接省略 `envelope`）。
+
+## 批注规则
+
+### 状态流转
+
+主线：`open`（待处理）→ `fixed`（AI 已改）→ `accepted`（已通过）
+
+| 从 | 到 | 谁能做 | 场景 |
+|---|---|---|---|
+| open | fixed | AI 或我 | 改完了 |
+| returned | fixed | AI 或我 | 打回后又改完了 |
+| fixed | accepted | 只有我 | 验收通过 |
+| fixed | returned | 只有我 | 验收不通过，打回 |
+| fixed | open | 只有我 | 撤回误标的“已改” |
+| open / returned / fixed | dismissed | 只有我 | 不采纳 |
+| accepted / dismissed | open | 只有我 | 重新打开 |
+
+完整规则以 `annotation.ts` 的 `STATUS_TRANSITIONS` 为准。
+
+### 谁能做什么
+
+| 操作 | 我（user） | AI |
+|---|---|---|
+| 新建批注 | ✅ | ✅ |
+| 编辑批注内容 | ✅ 任何批注 | 只能改自己创建的 |
+| 标为“已改” | ✅ | ✅ |
+| 其他状态变化 | ✅ | ❌ |
+| 上传“改前”截图 | ✅ 可覆盖 | 只在还没有时 |
+| 上传“改后”截图 | ✅ | ❌ |
+
+身份由请求头 `X-Studio-Actor` 声明（见 `api.ts`）。写操作缺少或写错这个头一律拒绝，不会默认当成我。
+
+### 并发与写盘（后端实现）
+
+- 新建批注 `rev = 1`。每次写入（编辑、改状态、上传截图）`rev` 加 1。编辑和改状态必须带当前 `rev`，不一致返回 `CONFLICT`，`details` 为 `{ currentRev }`。上传截图不需要带 `rev`。
+- 后端对同一条批注（`<作品 id>/<批注 id>`）的写操作排队串行执行，防止两个请求同时通过 `rev` 检查。
+- 写文件：先写同目录的临时文件，再改名替换。Windows 下改名遇到 `EPERM`、`EBUSY` 时稍等重试，最多 3 次。
+- 批注 id 只允许字母、数字、`-`、`_`（`ANNOTATION_ID_PATTERN`）。
+
+## 小约定
+
+- 新建批注返回 201，其余成功返回 200。
+- 批注列表按 `time.start` 升序，相同时按 `createdAt` 升序。
+- 作品不是 git 仓库时，`git` 字段省略，不报错。
+- 风格分支默认选第一个选项。
 
 ## 变更记录
 
 | 版本 | 日期 | 内容 |
 |---|---|---|
 | v0.1 | 2026-12-17 | 初稿 |
+| v0.2 | 2026-12-17 | 按 `review/agy/r02-核对.md` 修订：写操作必须带身份请求头；AI 只能改自己的批注、不能覆盖已有“改前”截图、不能传“改后”截图；编辑时记下旧值；截图上传不需要 rev、禁缓存；新增 `fixed → open`；冲突时返回当前 rev；串行写入和原子写盘；`ProjectDetail.rootDir`；`audio` 改为可选，视频模式用视频自带的声音；timing 和 cues 各管各的；包络采样率取数据文件自己的 fps；段落名和空翻译规则；时间平移和越界处理；事件过滤和“什么变化发什么事件”；`studio.json` 校验范围；地址拼接函数 `filesUrl`；LRC 和音频算波形推迟到 P5 |

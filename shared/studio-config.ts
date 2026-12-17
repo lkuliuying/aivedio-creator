@@ -14,13 +14,18 @@ export interface StudioConfig {
   title: string;
   /** 作品类型：歌曲 MV 或旁白短片（D2） */
   kind: 'mv' | 'narration';
-  /** 成片总时长（秒），包含片头片尾的静音。工作台主时钟以它为准，不以音频时长为准。 */
+  /** 成片总时长（秒，> 0），包含片头片尾的静音。工作台主时钟以它为准，不以音频时长为准。 */
   duration: number;
-  /** 成片帧率。帧号 n 对应的时间 t = n / fps。 */
+  /** 成片帧率（> 0）。帧号 n 对应的时间 t = n / fps。 */
   fps: number;
   /** 成片的标称分辨率，用来锁定预览区的宽高比，例如 { width: 1920, height: 1080 } */
   frame: { width: number; height: number };
-  audio: AudioSource;
+  /**
+   * 音频（可选）。只在实时模式下由工作台播放。
+   * 视频模式一律使用视频文件自带的声音，不播放这里的音频。
+   * 没有音频时，实时模式静音播放，主时钟照常走。
+   */
+  audio?: AudioSource;
   /** 时间轴数据从哪里来，由后端转换成标准模型 TimelineData */
   timeline: TimelineSources;
   /** 可用的预览来源，至少一个。第一个是默认。 */
@@ -30,16 +35,23 @@ export interface StudioConfig {
 export interface AudioSource {
   /** 音频文件路径，例如 "花玲&张安琪&沐霏 - 我不曾忘记.mp3" */
   path: string;
-  /** 音频第 0 秒对应成片的第几秒。默认 0。音频之外的时间（例如片尾静音）照常走时。 */
+  /**
+   * 音频第 0 秒对应成片的第几秒，默认 0。
+   * 音频之外的时间（例如片尾静音）照常走时。
+   * 时间数据怎么随它平移，见 README“时间平移”。
+   */
   offset?: number;
 }
 
 export interface TimelineSources {
-  /** 节拍、段落、包络的来源 */
+  /** 节拍、段落、包络的来源。只从中提取这三类，不提取文字条。 */
   timing?: DataFileRef<TimingFormat>;
-  /** 文字条（歌词或旁白）的来源 */
+  /**
+   * 文字条（歌词或旁白）的来源。只有配置了它才会有文字条。
+   * 想用 audio_map.json 里的歌词，就让 cues 也指向同一个文件。
+   */
   cues?: DataFileRef<CueFormat>;
-  /** 人工补充的段落，会覆盖 timing 里自动得到的段落（可选） */
+  /** 人工补充的段落，存在时整体替换从 timing 得到的段落（可选） */
   sectionsOverride?: SectionInput[];
 }
 
@@ -52,6 +64,7 @@ export interface DataFileRef<F extends string> {
  * 已知的时间数据格式。新增格式 = 后端加一个转换器 + 在这里登记。
  * - nerverforget-timeline-v1：《我不曾忘记》data/timeline.json（fps/duration/bpm/beats/accents/sections/env）
  * - mvmaker-audiomap-v1：mv-maker 的 build/audio_map.json（beats.t/bars/sections/frames/lyrics）
+ * 声明了不认识的格式 → UNSUPPORTED_FORMAT。
  */
 export type TimingFormat = 'nerverforget-timeline-v1' | 'mvmaker-audiomap-v1';
 
@@ -59,9 +72,9 @@ export type TimingFormat = 'nerverforget-timeline-v1' | 'mvmaker-audiomap-v1';
  * 已知的文字条格式。
  * - nerverforget-lyrics-v1：《我不曾忘记》data/lyrics.json（lines[].start/end/text/singer，singers 表）
  * - mvmaker-audiomap-v1：audio_map.json 里的 lyrics[]
- * - lrc：标准 LRC 文件（只有句首时间，句尾取下一句开头）
+ * 计划中（P5，现在声明会得到 UNSUPPORTED_FORMAT）：lrc、srt。
  */
-export type CueFormat = 'nerverforget-lyrics-v1' | 'mvmaker-audiomap-v1' | 'lrc';
+export type CueFormat = 'nerverforget-lyrics-v1' | 'mvmaker-audiomap-v1';
 
 export interface SectionInput {
   start: number;
@@ -75,9 +88,9 @@ export type PreviewSource = LivePreviewSource | VideoPreviewSource;
 /** 实时模式：嵌入作品的网页，调用其中的 window.renderFrame(t)。页面约定见 LivePageProtocol。 */
 export interface LivePreviewSource {
   type: 'live';
-  /** 唯一标识，例如 "live" */
+  /** 唯一标识，例如 "live"；只允许字母、数字、- 和 _ */
   id: string;
-  /** 界面显示名，例如“实时（水彩绘本）” */
+  /** 界面显示名，例如“实时” */
   label: string;
   /** 页面路径，例如 "src/index.html" */
   page: string;
@@ -85,13 +98,16 @@ export interface LivePreviewSource {
   sizeParams: { width: string; height: string };
   /** 每次都附加的固定网址参数（可选） */
   query?: Record<string, string>;
-  /** 风格分支（可选），例如 { param: "look", options: [{ value: "storybook", label: "水彩绘本" }, { value: "night", label: "夜色" }] } */
+  /**
+   * 风格分支（可选），默认选中 options[0]。
+   * 例如 { param: "look", options: [{ value: "storybook", label: "水彩绘本" }, { value: "night", label: "夜色" }] }
+   */
   variants?: { param: string; options: { value: string; label: string }[] };
   /** 用来截图的画布选择器，例如 "#c" */
   canvasSelector: string;
 }
 
-/** 视频模式：在任意 mp4 上批注 */
+/** 视频模式：在任意 mp4 上批注。声音用视频自带的。 */
 export interface VideoPreviewSource {
   type: 'video';
   id: string;

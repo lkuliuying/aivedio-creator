@@ -1,6 +1,6 @@
 // 契约：批注。
 // 存储：<作品>/studio/annotations/<id>.json，一条一个文件；截图在 <作品>/studio/shots/。
-// 只有本地服务能写这些文件（网页和 AI 都通过 API 读写）。
+// 只有本地服务能写这些文件（网页和 AI 都通过 API 读写）。写入规则见 README“并发与写盘”。
 
 /**
  * 批注状态：
@@ -12,9 +12,17 @@
  */
 export type AnnotationStatus = 'open' | 'fixed' | 'returned' | 'accepted' | 'dismissed';
 
+export const ANNOTATION_STATUSES: ReadonlyArray<AnnotationStatus> = [
+  'open',
+  'fixed',
+  'returned',
+  'accepted',
+  'dismissed',
+];
+
 /**
  * 允许的状态变化，以及谁能做。后端必须强制执行，违反时返回 FORBIDDEN_TRANSITION。
- * “AI 不能把批注标为已通过”（方案 4.4）就体现在这里：accepted / dismissed 只有 user 能设。
+ * “AI 不能把批注标为已通过”（方案 4.4）就体现在这里：除了“标为已改”，其他变化都只有 user 能做。
  */
 export const STATUS_TRANSITIONS: ReadonlyArray<{
   from: AnnotationStatus;
@@ -25,6 +33,7 @@ export const STATUS_TRANSITIONS: ReadonlyArray<{
   { from: 'returned', to: 'fixed', by: ['user', 'ai'] },
   { from: 'fixed', to: 'accepted', by: ['user'] },
   { from: 'fixed', to: 'returned', by: ['user'] },
+  { from: 'fixed', to: 'open', by: ['user'] }, // 撤回误标的“已改”
   { from: 'open', to: 'dismissed', by: ['user'] },
   { from: 'returned', to: 'dismissed', by: ['user'] },
   { from: 'fixed', to: 'dismissed', by: ['user'] },
@@ -52,7 +61,7 @@ export type AnnotationSource =
       previewId: string;
       /** 风格分支，例如 { look: "storybook" } */
       variant?: Record<string, string>;
-      /** 当时的画质档位，例如 540 */
+      /** 当时的画质档位（画面高度），例如 540 */
       quality: number;
     }
   | {
@@ -62,8 +71,10 @@ export type AnnotationSource =
       path: string;
     };
 
+export type ShotSlot = 'before' | 'after';
+
 export interface ShotRef {
-  /** 相对 studio/ 的路径，例如 "shots/a_k3f9x2-before.webp" */
+  /** 相对 studio/ 的路径，固定为 "shots/<批注id>-<slot>.<webp|jpg>"，例如 "shots/a_k3f9x2-before.webp" */
   file: string;
   width: number;
   height: number;
@@ -72,6 +83,7 @@ export interface ShotRef {
   mime: 'image/webp' | 'image/jpeg';
 }
 
+/** 状态变化以外的操作（编辑文字、上传截图）不写 history，只更新 rev 和 updatedAt */
 export type HistoryAction = 'created' | 'edited' | 'status';
 
 export interface HistoryEntry {
@@ -87,30 +99,36 @@ export interface HistoryEntry {
   commits?: string[];
   /** 改动的文件（相对作品根目录） */
   files?: string[];
+  /** action 为 edited 时：修改前的值（只记被改的字段），改坏了可以找回 */
+  previous?: { time?: { start: number; end?: number }; region?: Region | null; text?: string };
 }
 
+/** 批注 id 只允许这些字符，后端对网址里的 :aid 也按它校验 */
+export const ANNOTATION_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
+
 export interface Annotation {
-  /** 例如 "a_k3f9x2"；由后端生成 */
+  /** 例如 "a_k3f9x2"；由后端生成，符合 ANNOTATION_ID_PATTERN */
   id: string;
-  /** 修订号，每次写入加 1。修改时必须带上当前值，不一致返回 CONFLICT（防止网页和 AI 互相覆盖） */
+  /** 修订号：新建时为 1，每次写入（编辑、改状态、上传截图）加 1 */
   rev: number;
   createdAt: string;
   updatedAt: string;
   author: Actor;
-  /** 时间点；有 end 表示一段区间（动作、节奏类问题） */
+  /** 时间点；有 end 表示一段区间（动作、节奏类问题），此时 end > start */
   time: { start: number; end?: number };
   /** 画面位置；不填表示针对整个画面 */
   region?: Region;
+  /** 不能为空（去掉首尾空白后） */
   text: string;
   status: AnnotationStatus;
   source: AnnotationSource;
-  /** 批注创建时作品仓库的 git 版本（短哈希）和是否有未提交改动 */
+  /** 批注创建时作品仓库的 git 版本（短哈希）和是否有未提交改动；作品不是 git 仓库时省略 */
   git?: { head: string; dirty: boolean };
   shots: { before?: ShotRef; after?: ShotRef };
   history: HistoryEntry[];
 }
 
-/** 新建批注时由网页或 AI 提交的内容；其余字段由后端生成 */
+/** 新建批注时由网页或 AI 提交的内容；其余字段由后端生成。新建后状态为 open。 */
 export interface AnnotationCreateInput {
   time: { start: number; end?: number };
   region?: Region;
@@ -118,7 +136,14 @@ export interface AnnotationCreateInput {
   source: AnnotationSource;
 }
 
-/** 修改批注内容（不含状态） */
+/**
+ * 修改批注内容（不含状态）。
+ * - 权限：user 可以改任何批注；ai 只能改 author.kind === 'ai' 的批注，否则 FORBIDDEN_TRANSITION。
+ * - time：传了就整体替换（传 { start } 即清除原来的 end）。
+ * - region：传 null 表示清除。
+ * - 至少要改一个字段；text 去空白后为空、end <= start、坐标超出 0..1 → BAD_REQUEST。
+ * - 写一条 action 为 edited 的 history，并在 previous 里记下旧值。
+ */
 export interface AnnotationEditInput {
   rev: number;
   time?: { start: number; end?: number };
@@ -126,7 +151,7 @@ export interface AnnotationEditInput {
   text?: string;
 }
 
-/** 修改状态 */
+/** 修改状态。权限按 STATUS_TRANSITIONS。 */
 export interface AnnotationStatusInput {
   rev: number;
   to: AnnotationStatus;
@@ -134,3 +159,13 @@ export interface AnnotationStatusInput {
   commits?: string[];
   files?: string[];
 }
+
+/**
+ * 截图上传权限（后端强制执行，违反返回 FORBIDDEN_TRANSITION）：
+ * - before：还没有时，user 和 ai 都能上传；已经有了，只有 user 能覆盖（保护“改前证据”）。
+ * - after：只有 user 能上传（它是验收时留档的）。
+ */
+export const SHOT_RULES = {
+  before: { create: ['user', 'ai'], overwrite: ['user'] },
+  after: { create: ['user'], overwrite: ['user'] },
+} as const;
