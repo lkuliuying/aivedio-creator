@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>测试假作品</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #c { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script type="module">
+// 测试用假作品：遵守 mv-maker 页面约定（window.renderFrame / __ready / __error）。
+// renderFrame(t) 是纯函数：画面只取决于 t。
+const qs = new URLSearchParams(location.search);
+const W = +(qs.get('w') || 1920), H = +(qs.get('h') || 1080);
+const look = qs.get('look') || 'day';
+const canvas = document.getElementById('c');
+canvas.width = W; canvas.height = H;
+const g = canvas.getContext('2d');
+
+try {
+  // 与试点一样，用相对地址读取数据，验证工作台的文件服务路径正确
+  const amap = await fetch('../build/audio_map.json', { cache: 'no-store' }).then((r) => r.json());
+  const beats = amap.beats.t;
+
+  function renderFrame(t) {
+    const S = H / 1080;
+    const night = look === 'night';
+    // 背景：随时间缓慢变色；10 秒之后（片尾静音）变成深灰
+    const hue = (t * 20) % 360;
+    g.fillStyle = t >= amap.duration ? '#222' : `hsl(${hue} ${night ? 30 : 55}% ${night ? 18 : 45}%)`;
+    g.fillRect(0, 0, W, H);
+    // 拍点脉冲：最近一拍之后的时间越短，圆越大
+    let last = 0;
+    for (const b of beats) { if (b <= t) last = b; else break; }
+    const k = Math.exp(-6 * (t - last));
+    const x = W * (0.1 + 0.8 * ((t % 10) / 10));
+    g.fillStyle = '#fff';
+    g.beginPath(); g.arc(x, H * 0.45, (40 + 60 * k) * S, 0, Math.PI * 2); g.fill();
+    // 大号时间码，方便核对“画的是哪一帧”
+    const frame = Math.round(t * amap.fps);
+    g.font = `${Math.round(72 * S)}px sans-serif`;
+    g.textAlign = 'center';
+    g.fillText(`${t.toFixed(3)}s  #${frame}`, W / 2, H * 0.8);
+    return true;
+  }
+
+  window.renderFrame = renderFrame;
+  window.__ready = true;
+  renderFrame(+(qs.get('t') || 0));
+} catch (e) {
+  window.__error = String(e && e.stack || e);
+}
+</script>
+</body>
+</html>

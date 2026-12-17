@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "title": "测试假作品",
+  "kind": "mv",
+  "duration": 12,
+  "fps": 30,
+  "frame": { "width": 1920, "height": 1080 },
+  "audio": { "path": "song.mp3", "offset": 0 },
+  "timeline": {
+    "timing": { "path": "build/audio_map.json", "format": "mvmaker-audiomap-v1" },
+    "cues": { "path": "build/audio_map.json", "format": "mvmaker-audiomap-v1" }
+  },
+  "previews": [
+    {
+      "type": "live",
+      "id": "live",
+      "label": "实时",
+      "page": "src/index.html",
+      "sizeParams": { "width": "w", "height": "h" },
+      "variants": {
+        "param": "look",
+        "options": [
+          { "value": "day", "label": "白天" },
+          { "value": "night", "label": "夜晚" }
+        ]
+      },
+      "canvasSelector": "#c"
+    }
+  ]
+}
