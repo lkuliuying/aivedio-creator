@@ -1,0 +1,7 @@
+{
+  "singers": { "a": { "name": "甲", "color": "#123456", "voice": "测试" } },
+  "lines": [
+    { "id": 8, "start": 2, "end": 4, "text": "第二行", "singer": "a" },
+    { "id": 7, "start": 0, "end": 2, "text": "第一行", "singer": "a", "chars": [], "fit": 1 }
+  ]
+}

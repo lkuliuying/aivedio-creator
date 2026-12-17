@@ -1,0 +1,13 @@
+{
+  "fps": 60,
+  "duration": 7,
+  "edit": { "padStart": 1 },
+  "tempo": { "bpm": 120 },
+  "beats": { "t": [4, 1, 2, 3], "inBar": [0, 0, 1, 2] },
+  "sections": [{ "label": "前奏", "start": 1, "end": 3 }],
+  "frames": { "rms": [0.2, 0.8] },
+  "lyrics": [
+    { "index": 1, "start": 1, "end": 2, "text": "第一行", "sub": "" },
+    { "index": 2, "start": 3, "end": 4, "text": "第二行", "sub": "Second" }
+  ]
+}
