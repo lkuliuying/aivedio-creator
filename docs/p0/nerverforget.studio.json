@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "title": "我不曾忘记",
+  "kind": "mv",
+  "duration": 235.5,
+  "fps": 60,
+  "frame": { "width": 1920, "height": 1080 },
+  "audio": { "path": "花玲&张安琪&沐霏 - 我不曾忘记.mp3", "offset": 0 },
+  "timeline": {
+    "timing": { "path": "data/timeline.json", "format": "nerverforget-timeline-v1" },
+    "cues": { "path": "data/lyrics.json", "format": "nerverforget-lyrics-v1" }
+  },
+  "previews": [
+    {
+      "type": "live",
+      "id": "live",
+      "label": "实时",
+      "page": "src/index.html",
+      "sizeParams": { "width": "w", "height": "h" },
+      "variants": {
+        "param": "look",
+        "options": [
+          { "value": "storybook", "label": "水彩绘本（默认）" },
+          { "value": "night", "label": "夜色（旧版）" }
+        ]
+      },
+      "canvasSelector": "#c"
+    },
+    {
+      "type": "video",
+      "id": "final-v0.14.1",
+      "label": "成片 v0.14.1",
+      "path": "out/full_v0.14.1_storybook_1080p60.mp4"
+    }
+  ]
+}
