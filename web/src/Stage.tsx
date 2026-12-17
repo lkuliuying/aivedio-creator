@@ -243,7 +243,8 @@ export function Stage(p: Props) {
               region={a.region!}
               color={STATUS_COLORS[a.status]}
               selected={a.id === p.selectedId}
-              onPick={() => p.onSelect(a.id)}
+              // 对比时标记只显示，不抢卷帘拖动
+              onPick={p.compare ? undefined : () => p.onSelect(a.id)}
             />
           ))}
           {p.draftRegion && <RegionMark region={p.draftRegion} color="#ffffff" dashed />}

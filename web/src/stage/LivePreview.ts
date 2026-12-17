@@ -21,7 +21,8 @@ const HARD_TIMEOUT_MS = 30000;
 interface PageHandlers {
   ready: () => void;
   fail: (message: string) => void;
-  soft: () => void;
+  /** 5 秒还没就绪；loaded 表示页面的 load 事件是否已经触发 */
+  soft: (loaded: boolean) => void;
 }
 
 interface Page {
@@ -43,7 +44,10 @@ export class LivePreview {
   private target: number | null = null;
   private rendered: number | null = null;
   private busy = false;
-  private capturing = false;
+  /** 排队中和进行中的截图个数；大于 0 时暂停跟随播放的绘制 */
+  private capturing = 0;
+  /** 截图串行队列：同一时刻只有一次截图 */
+  private captureQueue: Promise<unknown> = Promise.resolve();
   private inFlight: Promise<void> | null = null;
   private lastRenderMs = 0;
 
@@ -79,8 +83,13 @@ export class LivePreview {
         this.ready = false;
         this.onStatus({ state: 'error', message });
       },
-      soft: () => {
-        if (page === this.page && !this.ready) this.onStatus({ state: 'loading', note: '页面已加载但还没就绪，可能脚本出错，继续等待…' });
+      soft: (loaded) => {
+        if (page === this.page && !this.ready) {
+          this.onStatus({
+            state: 'loading',
+            note: loaded ? '页面已加载但还没就绪，可能脚本出错，继续等待…' : '页面 5 秒还没加载完，可能有脚本或文件读不到，继续等待…',
+          });
+        }
       },
     });
     this.page = page;
@@ -142,37 +151,45 @@ export class LivePreview {
 
   /**
    * 截图：等进行中的绘制画完，独占地画一次时间 t，紧接着把画布交给 use（同步取像素，避免画布被清空）。
-   * 页面被替换或出错时返回 null。
+   * 多次截图排队依次进行。截图期间后台新页面换上了，就在新页面上重画一次再截。
+   * 页面被卸载、正在加载或出错时返回 null。
    */
-  async capture<T>(t: number, use: (canvas: HTMLCanvasElement) => T): Promise<T | null> {
-    const gen = this.generation;
-    this.capturing = true;
-    try {
-      while (this.inFlight) await this.inFlight;
-      if (gen !== this.generation || !this.ready || !this.page) return null;
-      const win = this.page.iframe.contentWindow as PageWindow | null;
-      if (!win?.renderFrame) return null;
-      await this.callRender(gen, t);
-      if (gen !== this.generation || !this.ready) return null;
-      this.rendered = t;
-      const canvas = win.document.querySelector(this.canvasSelector) as HTMLCanvasElement | null;
-      return canvas ? use(canvas) : null;
-    } finally {
-      if (gen === this.generation) {
-        this.capturing = false;
-        if (this.target !== this.rendered) void this.drain();
-      }
-    }
+  capture<T>(t: number, use: (canvas: HTMLCanvasElement) => T): Promise<T | null> {
+    this.capturing++;
+    const run = this.captureQueue.then(() => this.captureOnce(t, use));
+    this.captureQueue = run.catch(() => {});
+    return run.finally(() => {
+      this.capturing--;
+      if (!this.capturing && this.target !== this.rendered) void this.drain();
+    });
   }
 
   // ---------- 内部 ----------
+
+  private async captureOnce<T>(t: number, use: (canvas: HTMLCanvasElement) => T): Promise<T | null> {
+    // 最多试两次：第一次期间换了页面（双缓冲换上新代码），在新页面上再试一次
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const gen = this.generation;
+      while (this.inFlight) await this.inFlight;
+      if (gen !== this.generation) continue;
+      if (!this.ready || !this.page) return null;
+      const win = this.page.iframe.contentWindow as PageWindow | null;
+      if (!win?.renderFrame) return null;
+      await this.callRender(gen, t);
+      if (gen !== this.generation) continue;
+      if (!this.ready) return null;
+      this.rendered = t;
+      const canvas = win.document.querySelector(this.canvasSelector) as HTMLCanvasElement | null;
+      return canvas ? use(canvas) : null;
+    }
+    return null;
+  }
 
   private resetDrawState(): void {
     this.ready = false;
     this.rendered = null;
     this.busy = false; // 旧页面的绘制循环会因代号变化自行退出
-    this.capturing = false;
-    this.inFlight = null;
+    this.inFlight = null; // 截图会按代号变化自行重试或放弃
   }
 
   private dropPending(): void {
@@ -256,13 +273,43 @@ export class LivePreview {
 
     const timers: number[] = [];
     let disposed = false;
+    let done = false;
     let detachWinListeners: (() => void) | null = null;
-    const fail = (m: string) => { if (!disposed) h.fail(m); };
+    // 就绪后的运行时错误照样上报，所以 fail 不看 done
+    const fail = (m: string) => { if (!disposed) { done = true; h.fail(m); } };
+    const ready = () => { if (!disposed && !done) { done = true; h.ready(); } };
+
+    // 从创建页面就开始计时（不等 load 事件）：脚本或文件一直读不完时，也能 5 秒提醒、30 秒报错
+    const started = performance.now();
+    let softShown = false;
+    /** load 事件触发后才有值 */
+    let loadedWin: PageWindow | null = null;
+    const poll = () => {
+      if (disposed || done) return;
+      const win = loadedWin;
+      if (win) {
+        if (win.__error) return fail(`预览页面初始化失败：${win.__error}`);
+        if (win.__ready && typeof win.renderFrame === 'function') return ready();
+      }
+      const waited = performance.now() - started;
+      if (waited > HARD_TIMEOUT_MS) {
+        return fail(win
+          ? '预览页面 30 秒内没有就绪。可能是脚本出错，可以按 F12 看控制台。'
+          : '预览页面 30 秒内没有加载完。可能有脚本或文件一直读不到，可以按 F12 看网络和控制台。');
+      }
+      if (!softShown && waited > SOFT_WAIT_MS) {
+        softShown = true;
+        h.soft(win !== null);
+      }
+      timers.push(window.setTimeout(poll, POLL_MS));
+    };
+    timers.push(window.setTimeout(poll, POLL_MS));
 
     const onLoad = () => {
       if (disposed) return;
       const win = iframe.contentWindow as PageWindow | null;
       if (!win) return fail('无法访问预览页面。');
+      detachWinListeners?.(); // 页面自己重新导航时，换到新窗口上监听
       // 之后的运行时错误
       const onErr = (e: ErrorEvent) => fail(`预览页面出错：${e.message}`);
       const onRej = (e: PromiseRejectionEvent) => fail(`预览页面出错：${String(e.reason)}`);
@@ -286,20 +333,11 @@ export class LivePreview {
         if (badScripts.length && !win.__ready) return fail(`预览页面的脚本读取失败：${badScripts.join('、')}`);
       } catch { /* 浏览器不支持就跳过 */ }
 
-      const started = performance.now();
-      let softShown = false;
-      const poll = () => {
-        if (disposed) return;
-        if (win.__error) return fail(`预览页面初始化失败：${win.__error}`);
-        if (win.__ready && typeof win.renderFrame === 'function') return h.ready();
-        const waited = performance.now() - started;
-        if (waited > HARD_TIMEOUT_MS) return fail('预览页面 30 秒内没有就绪。可能是脚本出错，可以按 F12 看控制台。');
-        if (!softShown && waited > SOFT_WAIT_MS) {
-          softShown = true;
-          h.soft();
-        }
-        timers.push(window.setTimeout(poll, POLL_MS));
-      };
+      loadedWin = win;
+      if (done) return;
+      // 换成立即检查：先停掉已排好的那次，保证只有一条轮询
+      for (const id of timers) clearTimeout(id);
+      timers.length = 0;
       poll();
     };
     iframe.addEventListener('load', onLoad);

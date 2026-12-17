@@ -40,6 +40,8 @@ interface Props {
   /** 右上角提示（由 App 统一显示） */
   toast: ToastFn;
   focus: FocusRequest | null;
+  /** 已打开 focus 指定的批注（App 收到后清掉这次请求） */
+  onFocusHandled: (seq: number) => void;
 }
 
 export function Workbench(props: Props) {
@@ -71,7 +73,7 @@ interface PendingDraft extends Draft {
   shot: Promise<CapturedShot | null>;
 }
 
-function WorkbenchInner({ project, timeline, picker, engine, toast, focus }: Props & { engine: PlaybackEngine }) {
+function WorkbenchInner({ project, timeline, picker, engine, toast, focus, onFocusHandled }: Props & { engine: PlaybackEngine }) {
   const cfg = project.config;
   useEngineTick(engine);
 
@@ -160,7 +162,12 @@ function WorkbenchInner({ project, timeline, picker, engine, toast, focus }: Pro
   sourceRef.current = source;
   const onFilesChanged = useCallback((paths: string[]) => {
     const src = sourceRef.current;
-    if (src.type === 'video' && paths.length > 0 && !paths.includes(src.path)) return;
+    if (src.type === 'video' && paths.length > 0) {
+      // Windows 上路径不区分大小写，斜杠方向也可能不同
+      const norm = (p: string) => p.replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
+      const target = norm(src.path);
+      if (!paths.some((p) => norm(p) === target)) return;
+    }
     setReloadKey((k) => k + 1);
     setAutoReloadedAt(hhmmss(new Date()));
   }, []);
@@ -204,7 +211,8 @@ function WorkbenchInner({ project, timeline, picker, engine, toast, focus }: Pro
     handledFocus.current = focus.seq;
     if (!applyFilter([a], filter).length) setFilter('all');
     select(a.id);
-  }, [focus, annotations, filter, select]);
+    onFocusHandled(focus.seq);
+  }, [focus, annotations, filter, select, onFocusHandled]);
 
   const annotationSource = (): AnnotationSource =>
     source.type === 'live'
@@ -545,7 +553,7 @@ function WorkbenchInner({ project, timeline, picker, engine, toast, focus }: Pro
         {picker}
         <label>
           预览
-          <select value={previewId} onChange={blurAfter(switchPreview)}>
+          <select value={source.id} onChange={blurAfter(switchPreview)}>
             {cfg.previews.map((p) => (
               <option key={p.id} value={p.id}>{p.label}（{p.type === 'live' ? '实时' : '视频'}）</option>
             ))}

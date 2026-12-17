@@ -207,6 +207,7 @@ function AnnotationEditor(props: Props & { a: Annotation }) {
   const loop = engine.loopRange;
   const shown = newTime ?? a.time;
   const actions = userActions(a.status);
+  const fix = fixedEntry(a);
 
   const srcText = a.source.type === 'live'
     ? `实时${a.source.variant ? ' · ' + Object.values(a.source.variant).join(' · ') : ''} · ${a.source.quality}p`
@@ -272,6 +273,22 @@ function AnnotationEditor(props: Props & { a: Annotation }) {
         )}
       </div>
 
+      {fix && (
+        <div className="fix-note">
+          <div className="small muted">{actorName(fix.actor)} 的改动说明 · {whenText(fix.at)}</div>
+          <div className="fix-text">{fix.note?.trim() || '（没有写说明）'}</div>
+          {!!fix.files?.length && (
+            <div className="small"><span className="muted">改动文件：</span>{fix.files.join('、')}</div>
+          )}
+          {!!fix.commits?.length && (
+            <div className="small">
+              <span className="muted">提交：</span>
+              {fix.commits.map((c, i) => <code key={i} title={c}>{c.slice(0, 7)}</code>)}
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="row">
         {actions.map((act) =>
           act.askNote ? (
@@ -328,13 +345,29 @@ function AnnotationEditor(props: Props & { a: Annotation }) {
   );
 }
 
+/** 批注是“已改”时，把它标为已改的那条历史（最近一条），用来在通过/打回按钮上方显示说明 */
+function fixedEntry(a: Annotation): HistoryEntry | null {
+  if (a.status !== 'fixed') return null;
+  for (let i = a.history.length - 1; i >= 0; i--) {
+    const h = a.history[i];
+    if (h.action === 'status' && h.to === 'fixed') return h;
+  }
+  return null;
+}
+
+function whenText(at: string): string {
+  return new Date(at).toLocaleString('zh-CN', { hour12: false });
+}
+
 function historyText(h: HistoryEntry): string {
-  const when = new Date(h.at).toLocaleString('zh-CN', { hour12: false });
+  const when = whenText(h.at);
   const who = actorName(h.actor);
   let what: string;
   if (h.action === 'created') what = '新建';
   else if (h.action === 'edited') what = '修改了内容';
   else what = `${h.from ? STATUS_LABELS[h.from] : '?'} → ${h.to ? STATUS_LABELS[h.to] : '?'}`;
   const note = h.note ? `：${h.note}` : '';
-  return `${when} ${who} ${what}${note}`;
+  const files = h.files?.length ? `（文件：${h.files.join('、')}）` : '';
+  const commits = h.commits?.length ? `（提交：${h.commits.map((c) => c.slice(0, 7)).join('、')}）` : '';
+  return `${when} ${who} ${what}${note}${files}${commits}`;
 }

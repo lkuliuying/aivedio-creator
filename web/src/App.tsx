@@ -40,15 +40,17 @@ export function App() {
     );
   }, []);
 
+  /** 作品详情的请求序号：切换作品和静默重读共用，晚到的旧结果直接丢掉 */
+  const loadSeq = useRef(0);
+
   useEffect(() => {
     if (!selected) return;
-    let alive = true;
+    const seq = ++loadSeq.current;
     setLoaded({ state: 'loading' });
     Promise.all([api.project(selected), api.timeline(selected)]).then(
-      ([project, timeline]) => alive && setLoaded({ state: 'ok', project, timeline }),
-      (e: unknown) => alive && setLoaded({ state: 'error', message: errText(e) }),
+      ([project, timeline]) => seq === loadSeq.current && setLoaded({ state: 'ok', project, timeline }),
+      (e: unknown) => seq === loadSeq.current && setLoaded({ state: 'error', message: errText(e) }),
     );
-    return () => { alive = false; };
   }, [selected]);
 
   // ---------- 所有作品的事件 ----------
@@ -56,6 +58,7 @@ export function App() {
   selectedRef.current = selected;
   const listTimer = useRef<number | null>(null);
   const notified = useRef(new Set<string>());
+  useEffect(() => () => { if (listTimer.current !== null) clearTimeout(listTimer.current); }, []);
 
   /** 下拉框计数：批注一有变化就重读作品列表（合并 300 毫秒内的多次变化） */
   const refreshList = useCallback(() => {
@@ -66,16 +69,27 @@ export function App() {
     }, 300);
   }, []);
 
-  /** 配置变了：静默重读当前作品，不进入“加载中”，不卸载工作台 */
-  const refreshProject = useCallback((id: string) => {
+  /**
+   * 静默重读当前作品，不进入“加载中”，不卸载工作台。
+   * reason：config = 配置变了（提示一句）；reconnect = 断线重连后补读（没变化就不打扰）。
+   */
+  const refreshProject = useCallback((id: string, reason: 'config' | 'reconnect') => {
+    const seq = ++loadSeq.current;
     Promise.all([api.project(id), api.timeline(id)]).then(
       ([project, timeline]) => {
-        if (selectedRef.current !== id) return;
-        setLoaded({ state: 'ok', project, timeline });
-        toast('作品配置有变化，已重新读取');
+        if (seq !== loadSeq.current || selectedRef.current !== id) return;
+        setLoaded((cur) => {
+          // 首次加载失败时显示的是错误页，重读成功就直接换上
+          if (cur.state === 'ok' && cur.project.id === id && reason === 'reconnect' &&
+              JSON.stringify(cur.project) === JSON.stringify(project) &&
+              JSON.stringify(cur.timeline) === JSON.stringify(timeline)) return cur;
+          return { state: 'ok', project, timeline };
+        });
+        if (reason === 'config') toast('作品配置有变化，已重新读取');
       },
       (e: unknown) => {
-        if (selectedRef.current === id) toast(`作品配置读取失败，继续使用之前的配置：${errText(e)}`, 'error');
+        if (seq !== loadSeq.current || selectedRef.current !== id) return;
+        if (reason === 'config') toast(`作品配置读取失败，继续使用之前的配置：${errText(e)}`, 'error');
       },
     );
     refreshList();
@@ -85,7 +99,12 @@ export function App() {
     let opened = false;
     return subscribeEvents(null, {
       onOpen: () => {
-        if (opened) refreshList(); // 断线期间可能错过了变化
+        if (opened) {
+          // 断线期间可能错过了变化：作品列表、当前作品的配置和 git 版本都重读
+          const id = selectedRef.current;
+          if (id) refreshProject(id, 'reconnect');
+          else refreshList();
+        }
         opened = true;
       },
       onEvent: (ev) => {
@@ -104,7 +123,7 @@ export function App() {
             });
           }
         } else if (ev.type === 'project.config_changed') {
-          if (ev.projectId === selectedRef.current) refreshProject(ev.projectId);
+          if (ev.projectId === selectedRef.current) refreshProject(ev.projectId, 'config');
           else refreshList();
         } else if (ev.type === 'project.git_changed') {
           if (ev.projectId !== selectedRef.current) return;
@@ -119,6 +138,11 @@ export function App() {
       },
     });
   }, [refreshList, refreshProject, selectProject, toast]);
+
+  // 打开过就清掉，否则切走再切回这个作品时又会自动跳到那条批注
+  const onFocusHandled = useCallback((seq: number) => {
+    setFocus((cur) => (cur?.seq === seq ? null : cur));
+  }, []);
 
   const picker = (
     <select
@@ -170,6 +194,7 @@ export function App() {
           picker={picker}
           toast={toast}
           focus={focus?.projectId === selected ? focus : null}
+          onFocusHandled={onFocusHandled}
         />
         {toastList}
       </>
