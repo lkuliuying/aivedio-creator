@@ -29,7 +29,7 @@ export const ACTOR_HEADER_PATTERN = /^(user|ai:[a-zA-Z0-9_-]{1,32})$/;
 // 所有非 2xx 响应的正文都是 ApiError。message 用中文，能直接显示给我看。
 
 export type ErrorCode =
-  | 'BAD_REQUEST' //          400 参数不合法、缺少身份请求头
+  | 'BAD_REQUEST' //          400 参数不合法、缺少身份请求头；也用于 416（Range 超出文件范围，附 Content-Range: bytes */<大小>）
   | 'NOT_FOUND' //            404 作品、批注、文件不存在；也用于禁止访问的路径（不区分“没有”和“不许看”）
   | 'CONFLICT' //             409 rev 不一致，details 为 { currentRev: number }，需要先重新读取
   | 'FORBIDDEN_TRANSITION' // 403 无权执行：不允许的状态变化、AI 改别人的批注、AI 覆盖已有截图
@@ -47,6 +47,9 @@ export interface ApiError {
 //   frame.width、frame.height 为正整数；previews 至少一个且 id 不重复；各字段类型正确。
 // - 不检查被引用的文件是否存在。某个预览视频或数据文件缺失，只影响用到它的地方
 //   （例如时间轴接口返回 NOT_FOUND），不妨碍打开作品。
+// - audio.offset 必须满足 0 <= offset < duration。
+// 时间轴接口读取数据文件时：文件不存在 → NOT_FOUND；文件存在但不是合法 JSON 或结构不符合声明的格式
+//   → CONFIG_INVALID（message 写明是哪个文件、哪里不对）。
 
 // ---------- 作品 ----------
 

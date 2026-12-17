@@ -1,6 +1,6 @@
 # 前后端契约（shared/）
 
-> 状态：**v0.2**，已按第二轮评审修订（`review/agy/r02-核对.md`），等我确认后定稿。
+> 状态：**v0.3**（2026-12-17）。v0.2 按第二轮评审修订（`review/agy/r02-核对.md`），v0.3 补充 Codex 在 P0 提出的 4 处说明。
 > 起草：Claude，2026-12-17
 
 这是前端（Claude）和后端（Codex）之间唯一的约定。有冲突时，以这里的 `.ts` 文件为准。
@@ -37,7 +37,7 @@
 - `timeline.timing` 只提供：节拍、小节线、重音、段落、包络、音频时长。
 - `timeline.cues` 只提供：文字条、演唱者。**没有配置 `cues` 就没有文字条**，即使 `timing` 文件里带着歌词。
 - 两者可以指向同一个文件（例如都指向 `build/audio_map.json`），各取各的部分。
-- `sectionsOverride` 存在时整体替换段落，`id` 按顺序生成 `s0`、`s1`…
+- `sectionsOverride` 存在时整体替换段落，`id` 按顺序生成 `s0`、`s1`…；它按成片时间书写，**不**随 `audio.offset` 平移。
 
 ### nerverforget-timeline-v1 → TimelineData
 
@@ -84,6 +84,7 @@
 
 ### 时间平移（`audio.offset`）
 
+- `audio.offset` 合法范围是 `0 <= offset < duration`，不允许负数，超出范围 `studio.json` 校验不通过。
 - `audioSpan.start = audio.offset ?? 0`；`audioSpan.end = min(duration, audioSpan.start + 音频时长)`；没有 timing 时 `audioSpan.end = duration`。
 - `nerverforget-*` 的时间是**音频时间**：加载时所有时间（拍点、段落、文字条）加上 `audio.offset`。
 - `mvmaker-audiomap-v1` 的时间已经是成片时间（歌前静音 `padStart` 已计入），`audio.offset` 通常为 0；如果不为 0，同样平移。
@@ -145,6 +146,8 @@
 - 批注列表按 `time.start` 升序，相同时按 `createdAt` 升序。
 - 作品不是 git 仓库时，`git` 字段省略，不报错。
 - 风格分支默认选第一个选项。
+- 请求的文件片段（Range）超出范围：返回 416，错误码 `BAD_REQUEST`，并带 `Content-Range: bytes */<文件大小>`。
+- 时间数据文件不存在 → `NOT_FOUND`；存在但内容坏了或结构不对 → `CONFIG_INVALID`。
 
 ## 变更记录
 
@@ -152,3 +155,4 @@
 |---|---|---|
 | v0.1 | 2026-12-17 | 初稿 |
 | v0.2 | 2026-12-17 | 按 `review/agy/r02-核对.md` 修订：写操作必须带身份请求头；AI 只能改自己的批注、不能覆盖已有“改前”截图、不能传“改后”截图；编辑时记下旧值；截图上传不需要 rev、禁缓存；新增 `fixed → open`；冲突时返回当前 rev；串行写入和原子写盘；`ProjectDetail.rootDir`；`audio` 改为可选，视频模式用视频自带的声音；timing 和 cues 各管各的；包络采样率取数据文件自己的 fps；段落名和空翻译规则；时间平移和越界处理；事件过滤和“什么变化发什么事件”；`studio.json` 校验范围；地址拼接函数 `filesUrl`；LRC 和音频算波形推迟到 P5 |
+| v0.3 | 2026-12-17 | 补充 Codex 在 P0 提出的 4 处说明：Range 超出范围返回 416 + `BAD_REQUEST`；数据文件不存在为 `NOT_FOUND`、内容损坏为 `CONFIG_INVALID`；`sectionsOverride` 按成片时间、不平移；`audio.offset` 范围 `0 <= offset < duration`。**后端待改**：`audio.offset` 的范围校验（目前接受任意有限数值），并入 P1 后端任务 |

@@ -37,6 +37,7 @@ export interface AudioSource {
   path: string;
   /**
    * 音频第 0 秒对应成片的第几秒，默认 0。
+   * 合法范围：0 <= offset < duration，不允许负数；超出范围 → CONFIG_INVALID。
    * 音频之外的时间（例如片尾静音）照常走时。
    * 时间数据怎么随它平移，见 README“时间平移”。
    */
@@ -51,7 +52,7 @@ export interface TimelineSources {
    * 想用 audio_map.json 里的歌词，就让 cues 也指向同一个文件。
    */
   cues?: DataFileRef<CueFormat>;
-  /** 人工补充的段落，存在时整体替换从 timing 得到的段落（可选） */
+  /** 人工补充的段落，存在时整体替换从 timing 得到的段落（可选）。按成片时间书写，不随 audio.offset 平移。 */
   sectionsOverride?: SectionInput[];
 }
 

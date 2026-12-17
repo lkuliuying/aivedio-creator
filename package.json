@@ -4,7 +4,9 @@
   "version": "0.0.1",
   "type": "module",
   "description": "代码绘制视频工作台（本地自用）",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "server": "node server/main.ts",
     "server:demo": "node --env-file-if-exists=.env server/main.ts --projects-root fixtures",
@@ -19,6 +21,7 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@types/node": "24.19.5",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
