@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "title": "雾海来信",
+  "kind": "narration",
+  "duration": 9,
+  "fps": 24,
+  "frame": {
+    "width": 1280,
+    "height": 720
+  },
+  "audio": {
+    "path": "wind.wav"
+  },
+  "timeline": {},
+  "previews": [
+    {
+      "type": "live",
+      "id": "coast",
+      "page": "index.html",
+      "label": "海岸",
+      "sizeParams": {
+        "width": "w",
+        "height": "h"
+      },
+      "canvasSelector": "canvas"
+    }
+  ]
+}

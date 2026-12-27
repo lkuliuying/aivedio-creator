@@ -1,0 +1,24 @@
+import { contextBridge, ipcRenderer } from 'electron';
+import type { StudioApi } from '../shared/desktop.ts';
+
+function call<T>(name:string,...args:unknown[]):Promise<T> {
+  return ipcRenderer.invoke('studio:'+name,...args);
+}
+const api:StudioApi = {
+  list:()=>call('list'), agents:()=>call('agents'), sample:()=>call('sample'),
+  pick:kind=>call('pick',kind),create:input=>call('create',input),
+  relink:id=>call('relink',id),patch:(id,values)=>call('patch',id,values),
+  addAsset:id=>call('addAsset',id),start:(id,task)=>call('start',id,task),
+  sound:(id,cue)=>call('sound',id,cue),
+  receive:id=>call('receive',id),
+  cancel:(id,jobId)=>call('cancel',id,jobId), exportFilm:(id,opts)=>call('exportFilm',id,opts),
+  preview:id=>call('preview',id), sync:(id,version,apply)=>call('sync',id,version,apply),
+  restore:id=>call('restore',id),legacy:id=>call('legacy',id),reveal:(id,job)=>call('reveal',id,job),
+  media:(id,ref)=>'videocut://studio/media/'+encodeURIComponent(id)+'/'+encodeURIComponent(ref),
+  onChange(callback) {
+    const receive=(_event:unknown,id?:string,focus?:boolean,jobId?:string)=>callback(id,focus,jobId);
+    ipcRenderer.on('studio:change',receive);
+    return ()=>{ipcRenderer.off('studio:change',receive)};
+  },
+};
+if(process.isMainFrame) contextBridge.exposeInMainWorld('studio',api);

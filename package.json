@@ -1,7 +1,9 @@
 {
   "name": "videocut-studio",
   "private": true,
-  "version": "0.0.1",
+  "version": "0.1.0",
+  "main": "desktop/dist/main.mjs",
+  "author": "VideoCut",
   "license": "MIT",
   "type": "module",
   "description": "代码绘制视频工作台（本地自用）",
@@ -14,15 +16,21 @@
     "server:demo": "node --env-file-if-exists=.env server/main.ts --projects-root fixtures",
     "web": "vite --config web/vite.config.ts",
     "web:build": "vite build --config web/vite.config.ts",
-    "typecheck": "npm run typecheck:server && npm run typecheck:web",
+    "desktop:build": "npm run web:build && node tools/build-desktop.mjs",
+    "desktop": "npm run desktop:build && electron .",
+    "desktop:package": "npm run desktop:build && node tools/package-desktop.mjs",
+    "typecheck:desktop": "tsc --noEmit -p tsconfig.desktop.json",
+    "test:desktop": "node --test \"desktop/**/*.test.ts\"",
+    "typecheck": "npm run typecheck:server && npm run typecheck:web && npm run typecheck:desktop",
     "test:server": "node --test \"server/**/*.test.ts\"",
-    "test": "npm run typecheck && npm run test:server && npm run test:web",
+    "test": "npm run typecheck && npm run test:server && npm run test:web && npm run test:desktop",
     "typecheck:server": "tsc --noEmit -p tsconfig.server.json",
     "test:backend": "npm run typecheck:server && npm run test:server",
     "typecheck:web": "tsc --noEmit -p tsconfig.json",
     "test:web": "node --test \"web/src/**/*.test.ts\""
   },
   "dependencies": {
+    "@phosphor-icons/react": "^2.1.10",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
@@ -31,6 +39,10 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.1",
     "typescript": "7.0.2",
     "vite": "8.4.4"
   }

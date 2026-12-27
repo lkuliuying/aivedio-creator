@@ -1,0 +1,233 @@
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, protocol, session, shell, Tray } from 'electron';
+import { dirname, extname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { access, mkdir, readFile, stat } from 'node:fs/promises';
+import { streamMedia } from './stream.ts';
+import { createStudioServer } from '../server/server.ts';
+import { Library } from './library.ts';
+import { Jobs } from './jobs.ts';
+import { detectAgents } from './agents.ts';
+import { draw, projectScene, inside } from './render.ts';
+import { poster } from './media.ts';
+import type { Project, StudioApi } from '../shared/desktop.ts';
+
+const brand='VideoCut 试片室';
+const web=join(app.getAppPath(),'web','dist');
+const assets=app.isPackaged ? process.resourcesPath : join(app.getAppPath(),'desktop');
+const icon=join(assets,'icon.png');
+if(app.isPackaged) {
+  process.env.VIDEOCUT_BIN=join(process.resourcesPath,'bin');
+  process.env.PATH=process.env.VIDEOCUT_BIN+';'+process.env.PATH;
+}
+if(!app.isPackaged&&process.env.VIDEOCUT_TEST_HOME) app.setPath('userData',process.env.VIDEOCUT_TEST_HOME);
+app.setName(brand);
+app.setAppUserModelId('com.videocut.studio');
+protocol.registerSchemesAsPrivileged(['videocut','film'].map(scheme=>({scheme,
+  privileges:{standard:true,secure:true,supportFetchAPI:true,stream:true,corsEnabled:true}})));
+
+const library=new Library(join(app.getPath('userData'),'works'));
+let window:BrowserWindow;
+let tray:Tray|undefined;
+let quitting=false;
+const reviews=new Map<string,BrowserWindow>();
+const files=new Set<string>();
+const notifyChange=(id?:string,focus=false,jobId?:string)=>{
+  if(window&&!window.isDestroyed())window.webContents.send('studio:change',id,focus,jobId);
+};
+function open(id?:string,jobId?:string){
+  if(!window||window.isDestroyed())return;
+  if(window.isMinimized())window.restore();
+  window.show();window.focus();
+  if(id)notifyChange(id,true,jobId);
+  tray?.destroy();tray=undefined;
+}
+function hide(){
+  if(!tray) {
+    tray=new Tray(nativeImage.createFromPath(icon).resize({width:32,height:32}));
+    tray.on('click',()=>open());
+    tray.setContextMenu(Menu.buildFromTemplate([{label:'返回试片室',click:()=>open()},
+      {label:'退出',click:()=>app.quit()}]));
+  }
+  tray.setToolTip(brand+' · '+jobs.count+' 项任务进行中');
+  window.hide();
+}
+const jobs=new Jobs(library,{draw,projectScene},{
+  changed(id){
+    notifyChange(id);
+    tray?.setToolTip(brand+(jobs.count?' · '+jobs.count+' 项任务进行中':' · 任务已结束'));
+  },
+  notify(id,title,body,jobId) {
+    if(quitting||window.isDestroyed()||window.isFocused())return;
+    if(Notification.isSupported()){
+      const n=new Notification({title,body,icon});
+      n.on('click',()=>open(id,jobId));n.show();
+    }else tray?.displayBalloon({title,content:body,icon});
+  }
+});
+const video=['mp4','m4v','mov','webm','mkv','avi'];
+const audio=['mp3','wav','flac','m4a','aac','ogg','opus','wma'];
+const media=[...video,...audio,'jpg','jpeg','png','webp','gif','avif','bmp'];
+const pick:StudioApi['pick']=async kind=>{
+  const {filePaths}=await dialog.showOpenDialog(window,kind==='folder'?{properties:['openDirectory']}:
+    {properties:['openFile'],filters:[{name:'媒体文件',extensions:kind==='audio'?audio:kind==='video'?video:media}]});
+  const file=filePaths[0];if(file)files.add(file);return file??null;
+};
+async function cover(p:Project){
+  const v=p.versions.find(v=>v.id===p.selected);
+  if(!v||v.poster)return p;
+  try{
+    const rel='media/'+v.id+'.jpg';
+    await mkdir(join(library.dir(p.id),'media'),{recursive:true});
+    await poster(await library.resolve(p.id,v.path), join(library.dir(p.id),rel),v.duration||1);
+    return await library.update(p.id,state=>{state.versions.find(item=>item.id===v.id)!.poster=rel});
+  } catch{return p}
+}
+async function sample(){
+  const p=await library.create({kind:'linked',title:'雾海来信',brief:'云层散开，守塔人看见了归航的帆。',file:join(assets,'demo'),copy:true});
+  await library.patch(p.id,{shots:[{id:'1',title:'薄雾',start:0,end:3},{id:'2',title:'远航',start:3,end:6},{id:'3',title:'灯塔',start:6,end:9}]});
+  if(p.selected)return cover(await library.get(p.id));
+  return jobs.start(p.id,{preview:true});
+}
+
+async function legacy(id:string){
+  const prior=reviews.get(id);if(prior){prior.focus();return}
+  const root=await library.legacyDir(id);
+  const server=await createStudioServer(dirname(root),web);
+  await new Promise<void>((ok,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',()=>ok())});
+  const addr=server.address();
+  if(!addr||typeof addr==='string')throw new Error('无法打开兼容审片');
+  const origin='http://127.0.0.1:'+addr.port;
+  const ses=session.fromPartition('review-'+id);
+  ses.setPermissionRequestHandler((_wc,_p,cb)=>cb(false));
+  ses.webRequest.onBeforeRequest((d,cb)=>cb({cancel:!d.url.startsWith(origin+'/')&&!/^(blob:|data:)/.test(d.url)}));
+  const win=new BrowserWindow({width:1320,height:860,icon,backgroundColor:'#181918',
+    webPreferences:{session:ses,contextIsolation:true,nodeIntegration:false,sandbox:true}});
+  reviews.set(id,win);
+  win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+  win.webContents.on('will-navigate',e=>e.preventDefault());
+  win.on('closed',()=>{reviews.delete(id);void server.shutdown()});
+  await win.loadURL(origin+'/?trial='+encodeURIComponent(id));
+}
+
+function bind(){
+  const actions:Omit<StudioApi,'media'|'onChange'>={
+    list:()=>library.list(),agents:detectAgents,pick,sample,legacy,sound:(id,cue)=>jobs.sound(id,cue),
+    async create(input){
+      if(input.file&&!files.has(input.file)) throw new Error('请通过文件选择器重新选择');
+      return cover(await library.create(input));
+    },
+    async relink(id){const folder=await pick('folder');return folder?library.relink(id,folder):library.get(id)},
+    patch:(id,patch)=>library.patch(id,patch),
+    async addAsset(id){
+      const file=await pick('media');
+      if(file)await library.addAsset(id,file);
+      return library.get(id);
+    },
+    async receive(id){
+      const {filePaths}=await dialog.showOpenDialog(window,{title:'选择可信的制作稿，画面代码将在本机隔离窗口绘制',properties:['openFile'],
+        filters:[{name:'试片室制作稿',extensions:['json']}]});
+      const file=filePaths[0];
+      if(!file)return false;
+      if(extname(file).toLowerCase()!=='.json'||(await stat(file)).size>8*1024*1024) throw Error('请选择不超过 8 MB 的 JSON 制作稿');
+      const delivery=await readFile(file,'utf8');
+      await jobs.start(id,{delivery});
+      return true;
+    },
+    start:(id,task)=>jobs.start(id,{task}),async cancel(id,job){jobs.cancel(id,job)},
+    async preview(id){await jobs.start(id,{preview:true})},
+    async exportFilm(id,options={}){
+      const p=await library.get(id);
+      const name=p.title.replace(/[\\/:*?"<>|]/g,'_');
+      const target=await dialog.showSaveDialog(window,{title:'导出成片',defaultPath:join(app.getPath('videos'),name+'-'+Date.now()+'.mp4'),
+        filters:[{name:'视频',extensions:['mp4']}]});
+      if(!target.filePath)return false;
+      if(extname(target.filePath).toLowerCase()!=='.mp4')throw new Error('请选择 MP4 文件名');
+      if(await access(target.filePath).then(()=>true,()=>false))throw new Error('请另存为新文件，保留已有版本');
+      await jobs.start(id,{output:target.filePath,options});
+      return true;
+    },
+    async sync(id,v,apply){
+      const plan=await library.sync(id,v,false);
+      if(!apply||plan.conflicts.length||!plan.files.length)return plan;
+      const ok=await dialog.showMessageBox(window,{type:'warning',message:'写回原工程的 '+plan.files.length+' 个文件？',
+        detail:plan.files.slice(0,12).join('\n'),buttons:['取消','备份并写回'],defaultId:0,cancelId:0});
+      return ok.response===1?library.sync(id,v,true):Promise.reject(new Error('已取消写回'));
+    },
+    async restore(id){
+      const ok=await dialog.showMessageBox(window,{type:'warning',message:'将上次写回的文件恢复为备份？',buttons:['取消','恢复'],defaultId:0,cancelId:0});
+      if(ok.response===1)await library.restore(id);else throw new Error('已取消恢复');
+    },
+    async reveal(id,jobId){
+      const p=await library.get(id);
+      const path=jobId?p.jobs.find(j=>j.id===jobId)?.output:undefined;
+      if(path)shell.showItemInFolder(path);
+      else {const err=await shell.openPath(library.dir(id));if(err)throw new Error(err)}
+    },
+  };
+  for(const [name,action] of Object.entries(actions)){
+    ipcMain.handle('studio:'+name,(e,...args)=>{
+      if(e.sender!==window.webContents||e.senderFrame!==window.webContents.mainFrame||
+        !e.senderFrame.url.startsWith('videocut://studio/'))throw new Error('无效的工作区');
+      return Reflect.apply(action,undefined,args);
+    });
+  }
+}
+async function asset(req:Request){
+  try{
+    const url=new URL(req.url);
+    if(url.host!=='studio')throw Error();
+    let file:string;
+    if(url.pathname.startsWith('/media/')){
+      const [, ,id,encoded]=url.pathname.split('/');
+      const ref=decodeURIComponent(encoded);
+      if(ref.startsWith('exports/')){
+        const p=await library.get(id);
+        const out=p.jobs.find(j=>j.id===ref.slice(8)&&j.status==='done')?.output;
+        if(!out)throw Error();
+        file=out;
+      }else file=await library.resolve(id,ref);
+      if(!media.includes(extname(file).slice(1).toLowerCase()))throw Error();
+      return await streamMedia(req,file);
+    }else{
+      const name=decodeURIComponent(url.pathname.slice(1))||'index.html';
+      if(name!=='index.html'&&!name.startsWith('assets/'))throw Error();
+      file=await inside(web,name);
+    }
+    const res=await net.fetch(pathToFileURL(file).href,{headers:req.headers});
+    const headers=new Headers(res.headers);
+    headers.set('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; object-src 'none'; frame-src 'none'; base-uri 'none'");
+    return new Response(res.body,{headers,status:res.status});
+  }catch{return new Response('找不到文件',{status:404})}
+}
+async function start(){
+  protocol.handle('videocut',asset);
+  session.defaultSession.setPermissionRequestHandler((_c,_p,cb)=>cb(false));
+  Menu.setApplicationMenu(null);
+  await jobs.recover();
+  bind();
+  window=new BrowserWindow({width:1480,height:930,minWidth:940,minHeight:590,title:brand,icon,
+    backgroundColor:'#151515',show:false,webPreferences:{preload:join(import.meta.dirname,'preload.cjs'),
+      sandbox:true,contextIsolation:true,nodeIntegration:false}});
+  window.on('close',e=>{
+    if(quitting)return;
+    e.preventDefault();
+    if(jobs.count)hide();else app.quit();
+  });
+  window.webContents.on('will-navigate',e=>e.preventDefault());
+  window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+  window.once('ready-to-show',()=>window.show());
+  await window.loadURL('videocut://studio/');
+}
+if(!app.requestSingleInstanceLock())app.quit();
+else{
+  app.on('second-instance',()=>open());
+  app.on('before-quit',e=>{
+    if(!quitting&&jobs.count&&dialog.showMessageBoxSync({type:'warning',message:'仍有任务在运行，停止并退出？',
+      detail:'尚未完成的任务可能需要重试。',buttons:['继续运行','停止并退出'],defaultId:0,cancelId:0})!==1){
+      e.preventDefault();return;
+    }
+    quitting=true;jobs.stop();tray?.destroy();
+  });
+  app.on('window-all-closed',()=>app.quit());
+  app.whenReady().then(start).catch(error=>{dialog.showErrorBox('试片室未能启动',String(error));app.quit()});
+}
