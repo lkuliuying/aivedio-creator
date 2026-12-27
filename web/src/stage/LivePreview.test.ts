@@ -163,7 +163,35 @@ test('同时两次截图排队进行，不会同时画两帧', async () => {
   assert.equal(r.maxActive(), 1);
 });
 
-test('截图期间后台新页面换上：在新页面上重画并截图', async () => {
+test('草稿只绑当前可见画面：首帧、定位中、切换中、切换失败保留旧页时不能冒用新目标', async () => {
+  const lp = new LivePreview(host, (s) => statuses.push(s));
+  lp.load('/a', '#c', 6);
+  assert.equal(lp.visibleTime('/a'), null);
+  const render = slowRender(frames[0].contentWindow);
+  makeReady(frames[0]);
+  assert.equal(lp.visibleTime('/a'), null);
+  render.calls.shift()!.done();
+  await flush();
+  assert.equal(lp.visibleTime('/a'), 6);
+  lp.requestRender(6.25);
+  assert.equal(lp.visibleTime('/a'), null);
+  render.calls.shift()!.done();
+  await flush();
+  assert.equal(lp.visibleTime('/a'), 6.25);
+  lp.reload('/b');
+  assert.equal(lp.visibleTime('/a'), null);
+  assert.equal(lp.visibleTime('/b'), null);
+  frames[1].contentWindow.__error = '加载失败';
+  frames[1].load();
+  assert.equal(lp.visibleTime('/b'), null);
+  lp.reload('/b');
+  makeReady(frames[2]);
+  await flush();
+  assert.equal(lp.visibleTime('/b'), 6.25);
+  assert.equal(lp.visibleTime('/a'), null);
+});
+
+test('截图期间后台新页面换上：不允许把新风格截图交给旧草稿', async () => {
   const lp = new LivePreview(host, (s) => statuses.push(s));
   lp.load('/files/p/index.html', '#c', 0);
   const old = slowRender(frames[0].contentWindow);
@@ -183,8 +211,8 @@ test('截图期间后台新页面换上：在新页面上重画并截图', async
   makeReady(fresh);
   await flush(); // 新页面画好当前时间后换上
   old.calls.shift()!.done(); // 旧页面这时才画完
-  assert.deepEqual(await shot, { canvasOf: 'page1' });
-  assert.ok(rendered.includes(3), '截图时间在新页面上重画过');
+  assert.equal(await shot, null);
+  assert.ok(!rendered.includes(3));
 });
 
 test('截图期间整体换页（切换预览）：返回 null', async () => {

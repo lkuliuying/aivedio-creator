@@ -12,7 +12,10 @@ import { LivePreview } from './stage/LivePreview.ts';
 import type { LiveStatus } from './stage/LivePreview.ts';
 import { STATUS_COLORS } from './timeline/TimelineView.ts';
 
-export type CaptureFn = (t: number) => Promise<CapturedShot | null>;
+export interface StageCapture {
+  visibleTime: (previewId: string, url: string) => number | null;
+  capture: (t: number) => Promise<CapturedShot | null>;
+}
 
 /** 改前改后对比（P2 设计稿 4.1） */
 export interface CompareView {
@@ -43,13 +46,13 @@ interface Props {
   selectedId: string | null;
   /** 新批注的临时标记；没有新批注或整帧批注时为 null */
   draftRegion: Region | null;
-  captureRef: { current: CaptureFn | null };
-  onPickRegion: (r: Region) => void;
+  captureRef: { current: StageCapture | null };
+  beginDraft: () => ((r: Region) => void) | null;
   onSelect: (id: string) => void;
   compare: CompareView | null;
 }
 
-interface Drag { x0: number; y0: number; x1: number; y1: number; w: number; h: number }
+interface Drag { x0: number; y0: number; x1: number; y1: number; w: number; h: number; finish: (r: Region) => void }
 
 export function Stage(p: Props) {
   const { engine, source } = p;
@@ -91,10 +94,13 @@ export function Stage(p: Props) {
     lp.load(url, source.canvasSelector, engine.time);
     lpRef.current = { lp, url };
     const off = engine.onFrame((t) => lp.requestRender(t));
-    p.captureRef.current = async (t) => {
-      // 取像素必须紧跟在绘制之后（同一步），导出可以之后慢慢做
-      const scaled = await lp.capture(t, (c) => drawScaled(c, c.width, c.height));
-      return scaled ? encodeShot(scaled, t) : null;
+    p.captureRef.current = {
+      visibleTime: (id, url) => id === source.id ? lp.visibleTime(url) : null,
+      capture: async (t) => {
+        // 取像素必须紧跟在绘制之后（同一步），导出可以之后慢慢做
+        const scaled = await lp.capture(t, (c) => drawScaled(c, c.width, c.height));
+        return scaled ? encodeShot(scaled, t) : null;
+      },
     };
     return () => {
       off();
@@ -127,10 +133,16 @@ export function Stage(p: Props) {
     const onErr = () => setVideoErr(`视频读取失败：${source.path}`);
     videoEl.addEventListener('loadedmetadata', onMeta);
     videoEl.addEventListener('error', onErr);
-    p.captureRef.current = async (t) => {
-      if (engine.outsideMedia) return null;
-      await waitVideoFrame(videoEl);
-      return captureSource(videoEl, videoEl.videoWidth, videoEl.videoHeight, t);
+    p.captureRef.current = {
+      visibleTime: (id, url) => id === source.id && videoEl.isConnected &&
+        videoEl.getAttribute('src') === url && !videoEl.error && !videoEl.seeking &&
+        videoEl.readyState >= 2 && !engine.outsideMedia ? videoEl.currentTime + offset : null,
+      capture: async (t) => {
+        if (engine.outsideMedia) return null;
+        await waitVideoFrame(videoEl);
+        if (!videoEl.isConnected || Math.abs(videoEl.currentTime + offset - t) > 0.001) return null;
+        return captureSource(videoEl, videoEl.videoWidth, videoEl.videoHeight, t);
+      },
     };
     return () => {
       videoEl.removeEventListener('loadedmetadata', onMeta);
@@ -162,10 +174,11 @@ export function Stage(p: Props) {
       moveWipe(e);
       return;
     }
-    engine.pause(); // 先定住画面，截图截的就是这一帧
+    const finish = p.beginDraft();
+    if (!finish) return;
     const { x, y, w, h } = local(e);
     e.currentTarget.setPointerCapture(e.pointerId);
-    setDrag({ x0: x, y0: y, x1: x, y1: y, w, h });
+    setDrag({ x0: x, y0: y, x1: x, y1: y, w, h, finish });
   };
 
   const onMove = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -185,12 +198,12 @@ export function Stage(p: Props) {
     // 坐标按万分之一取整：先把两端各自取整再相减，保证 x + w 不会因进位超过 1
     const q = (v: number, size: number) => Math.round(Math.min(1, Math.max(0, v / size)) * 10000);
     if (Math.hypot(d.x1 - d.x0, d.y1 - d.y0) < CLICK_PX) {
-      p.onPickRegion({ kind: 'point', x: q(d.x0, d.w) / 10000, y: q(d.y0, d.h) / 10000 });
+      d.finish({ kind: 'point', x: q(d.x0, d.w) / 10000, y: q(d.y0, d.h) / 10000 });
     } else {
       const ix0 = q(Math.min(d.x0, d.x1), d.w), ix1 = q(Math.max(d.x0, d.x1), d.w);
       const iy0 = q(Math.min(d.y0, d.y1), d.h), iy1 = q(Math.max(d.y0, d.y1), d.h);
       if (ix1 <= ix0 || iy1 <= iy0) return;
-      p.onPickRegion({ kind: 'box', x: ix0 / 10000, y: iy0 / 10000, w: (ix1 - ix0) / 10000, h: (iy1 - iy0) / 10000 });
+      d.finish({ kind: 'box', x: ix0 / 10000, y: iy0 / 10000, w: (ix1 - ix0) / 10000, h: (iy1 - iy0) / 10000 });
     }
   };
 

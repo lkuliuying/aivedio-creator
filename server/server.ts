@@ -13,6 +13,7 @@ import { serveImage, serveProjectFile, serveWeb } from './files.ts';
 import { decodeSegment } from './paths.ts';
 import { createTimelineReader, findProject, listProjects, projectDetail } from './projects.ts';
 import { readBody, readUpload } from './requests.ts';
+import { rehearsal, revise } from './rehearsal.ts';
 import { readAnnotation } from './storage.ts';
 import { actorFromHeader, validateEdit, validateStatus } from './validation.ts';
 import { createStillRenderer } from './stills.ts';
@@ -85,6 +86,18 @@ export async function createStudioServer(
     }
     if (parts[1] !== 'projects' || parts.length < 3) notFound();
     const project = await findProject(root, decodeSegment(parts[2]));
+    if (parts[3] === 'rehearsal') {
+      if (method === 'GET' && (parts.length === 4 || (parts.length === 5 && parts[4] === 'context'))) {
+        return json(res, await rehearsal(project, parts[4] === 'context'));
+      }
+      if (method === 'POST' && parts.length === 5) {
+        const actor = actorFromHeader(req.headers[ACTOR_HEADER.toLowerCase()]);
+        const result = await revise(project, actor, parts[4], await readBody(req));
+        if (result.take) events.publish({type:'rehearsal.delivered', projectId:project.id, rev:result.rev});
+        return json(res, result);
+      }
+      notFound();
+    }
     if (method === 'GET') {
       if (parts.length === 3) return json(res, await projectDetail(project));
       if (parts.length === 4 && parts[3] === 'timeline') return json(res, await readTimeline(project));

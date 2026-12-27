@@ -82,7 +82,7 @@ export function subscribeEvents(
 ): () => void {
   const es = new EventSource(projectId ? `/api/events?project=${enc(projectId)}` : '/api/events');
   const types: StudioEvent['type'][] = [
-    'hello', 'annotation.changed', 'project.files_changed', 'project.config_changed', 'project.git_changed',
+    'hello', 'annotation.changed', 'project.files_changed', 'project.config_changed', 'project.git_changed', 'rehearsal.delivered',
   ];
   for (const type of types) {
     es.addEventListener(type, (ev) => {

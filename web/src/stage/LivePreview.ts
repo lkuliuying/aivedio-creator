@@ -26,6 +26,7 @@ interface PageHandlers {
 }
 
 interface Page {
+  url: string;
   iframe: HTMLIFrameElement;
   dispose: () => void;
 }
@@ -57,6 +58,11 @@ export class LivePreview {
   }
 
   get isReady(): boolean { return this.ready; }
+  /** 双缓冲期间、刷新失败留着旧页、目标时间还没画出来时，都不能按新目标落批注。 */
+  visibleTime(url: string): number | null {
+    return this.ready && !this.pending && !this.capturing && this.page?.url === url &&
+      this.target === this.rendered ? this.rendered : null;
+  }
   /** 最近一次 renderFrame 的耗时（毫秒），供界面显示 */
   get renderMs(): number { return this.lastRenderMs; }
 
@@ -151,12 +157,13 @@ export class LivePreview {
 
   /**
    * 截图：等进行中的绘制画完，独占地画一次时间 t，紧接着把画布交给 use（同步取像素，避免画布被清空）。
-   * 多次截图排队依次进行。截图期间后台新页面换上了，就在新页面上重画一次再截。
+   * 多次截图排队依次进行。每次只截发起时的页面，期间换页就放弃。
    * 页面被卸载、正在加载或出错时返回 null。
    */
   capture<T>(t: number, use: (canvas: HTMLCanvasElement) => T): Promise<T | null> {
+    const gen = this.generation;
     this.capturing++;
-    const run = this.captureQueue.then(() => this.captureOnce(t, use));
+    const run = this.captureQueue.then(() => this.captureOnce(gen, t, use));
     this.captureQueue = run.catch(() => {});
     return run.finally(() => {
       this.capturing--;
@@ -166,30 +173,23 @@ export class LivePreview {
 
   // ---------- 内部 ----------
 
-  private async captureOnce<T>(t: number, use: (canvas: HTMLCanvasElement) => T): Promise<T | null> {
-    // 最多试两次：第一次期间换了页面（双缓冲换上新代码），在新页面上再试一次
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const gen = this.generation;
-      while (this.inFlight) await this.inFlight;
-      if (gen !== this.generation) continue;
-      if (!this.ready || !this.page) return null;
-      const win = this.page.iframe.contentWindow as PageWindow | null;
-      if (!win?.renderFrame) return null;
-      await this.callRender(gen, t);
-      if (gen !== this.generation) continue;
-      if (!this.ready) return null;
-      this.rendered = t;
-      const canvas = win.document.querySelector(this.canvasSelector) as HTMLCanvasElement | null;
-      return canvas ? use(canvas) : null;
-    }
-    return null;
+  private async captureOnce<T>(gen: number, t: number, use: (canvas: HTMLCanvasElement) => T): Promise<T | null> {
+    while (this.inFlight && gen === this.generation) await this.inFlight;
+    if (gen !== this.generation || !this.ready || !this.page) return null;
+    const win = this.page.iframe.contentWindow as PageWindow | null;
+    if (!win?.renderFrame) return null;
+    await this.callRender(gen, t);
+    if (gen !== this.generation || !this.ready) return null;
+    this.rendered = t;
+    const canvas = win.document.querySelector(this.canvasSelector) as HTMLCanvasElement | null;
+    return canvas ? use(canvas) : null;
   }
 
   private resetDrawState(): void {
     this.ready = false;
     this.rendered = null;
     this.busy = false; // 旧页面的绘制循环会因代号变化自行退出
-    this.inFlight = null; // 截图会按代号变化自行重试或放弃
+    this.inFlight = null; // 旧截图会按代号变化自行放弃
   }
 
   private dropPending(): void {
@@ -343,6 +343,7 @@ export class LivePreview {
     iframe.addEventListener('load', onLoad);
 
     return {
+      url,
       iframe,
       dispose: () => {
         disposed = true;

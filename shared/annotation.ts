@@ -55,7 +55,10 @@ export type Region =
   | { kind: 'box'; x: number; y: number; w: number; h: number };
 
 /** 批注时用的是哪个画面 */
-export type AnnotationSource =
+export type AnnotationSource = {
+  /** 指针按下时的成片时间。区间起点可能不同，截图失败时也要找得回标记帧。 */
+  markTime?: number;
+} & (
   | {
       type: 'live';
       previewId: string;
@@ -69,7 +72,10 @@ export type AnnotationSource =
       previewId: string;
       /** 视频文件路径（相对作品根目录） */
       path: string;
-    };
+      /** 起草时视频第 0 秒对应的成片时间，早期记录没有此字段。 */
+      offset?: number;
+    }
+);
 
 export type ShotSlot = 'before' | 'after';
 

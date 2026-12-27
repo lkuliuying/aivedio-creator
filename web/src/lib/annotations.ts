@@ -1,6 +1,29 @@
 // 批注的纯函数：合并、排序、筛选、状态按钮、画面上何时显示。可在 Node 里测试。
 import { STATUS_TRANSITIONS } from '../../../shared/annotation.ts';
-import type { Annotation, AnnotationStatus, HistoryEntry } from '../../../shared/annotation.ts';
+import type { Annotation, AnnotationCreateInput, AnnotationSource, AnnotationStatus, HistoryEntry, Region } from '../../../shared/annotation.ts';
+import type { PreviewSource } from '../../../shared/studio-config.ts';
+import type { MediaSpan } from '../engine/PlaybackEngine.ts';
+
+/** 在指针按下或按 N 时复制预览和循环，保存时不再读取播放引擎或预览菜单。 */
+export function draftTarget(
+  preview: PreviewSource, variant: string | undefined, quality: number, t: number, loop: MediaSpan | null,
+) {
+  const source: AnnotationSource = preview.type === 'video'
+    ? { type: 'video', previewId: preview.id, path: preview.path, offset: preview.offset ?? 0 }
+    : {
+        type: 'live', previewId: preview.id, quality,
+        ...(preview.variants && variant !== undefined ? { variant: { [preview.variants.param]: variant } } : {}),
+      };
+  source.markTime = t;
+  return { source, t, loop: loop && { ...loop } };
+}
+
+export function draftInput(
+  d: ReturnType<typeof draftTarget> & { region?: Region }, text: string, linkLoop: boolean,
+): AnnotationCreateInput {
+  const time = linkLoop && d.loop ? d.loop : { start: d.t };
+  return { time, text: text.trim(), source: d.source, ...(d.region && { region: d.region }) };
+}
 
 export const STATUS_LABELS: Record<AnnotationStatus, string> = {
   open: '待处理',

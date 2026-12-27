@@ -1,6 +1,6 @@
 // 契约：标准时间轴模型。
 // 后端把各作品五花八门的格式（见 studio-config.ts 的 TimingFormat / CueFormat）统一转换成它，
-// 前端只认这个模型。所有时间单位都是秒（成片时间）。转换规则见 README。
+// 前端只认这个模型。时间单位为秒，除 srcIn、srcOut 是原曲时间外均为成片时间。
 // 后端保证：所有数组按时间升序；区间满足 start < end；全部落在 [0, duration] 内。
 
 export interface TimelineData {
@@ -14,6 +14,8 @@ export interface TimelineData {
    * 音频时长取 timing 数据里的时长；没有 timing 时 end = duration。
    */
   audioSpan: { start: number; end: number };
+  /** mv-maker 记录的剪辑位置。没有剪辑表时省略，不能用 audioSpan 猜测原曲位置。 */
+  songSegments?: SongSegment[];
   /** 每分钟拍数；旁白短片没有则省略 */
   bpm?: number;
   /** 所有拍点（秒，升序）；没有则为空数组 */
@@ -48,6 +50,8 @@ export interface Section {
 export interface Cue {
   /** 稳定标识，例如 "c0"、"c1" */
   id: string;
+  /** mv-maker 剪辑前的原词索引。改歌词校时用此值，不用输出编号。 */
+  srcIndex?: number;
   kind: 'lyric' | 'narration';
   start: number;
   end: number;
@@ -56,6 +60,35 @@ export interface Cue {
   sub?: string;
   /** 演唱者或旁白者的键，对应 TimelineData.speakers */
   speaker?: string;
+}
+
+/** 等速剪辑，成片 [start, end) 对应原曲 [srcIn, srcOut)。 */
+export interface SongSegment {
+  start: number;
+  end: number;
+  srcIn: number;
+  srcOut: number;
+}
+
+/** 从剪辑表查一个成片时刻。拼接边界属于下一段，片头静音与段间空隙无对应值。 */
+export function songTimeAt(timeline: TimelineData, t: number): number | undefined {
+  const s = timeline.songSegments?.find(s => s.start <= t && t < s.end);
+  return s && Math.min(s.srcOut, s.srcIn + (t - s.start));
+}
+
+/** 仅返回有映射的交集。切点前后必须分开表示，即使两段在成片中紧邻。 */
+export function songRanges(timeline: TimelineData, start: number, end: number): SongSegment[] {
+  const result: SongSegment[] = [];
+  for (const s of timeline.songSegments ?? []) {
+    const from = Math.max(start, s.start), to = Math.min(end, s.end);
+    if (from >= to) continue;
+    result.push({
+      start: from, end: to,
+      srcIn: Math.min(s.srcOut, s.srcIn + (from - s.start)),
+      srcOut: to === s.end ? s.srcOut : Math.min(s.srcOut, s.srcIn + (to - s.start)),
+    });
+  }
+  return result;
 }
 
 export interface Speaker {

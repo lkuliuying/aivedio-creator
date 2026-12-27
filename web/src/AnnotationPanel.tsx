@@ -6,16 +6,15 @@ import type { ProjectDetail } from '../../shared/api.ts';
 import type { PlaybackEngine } from './engine/PlaybackEngine.ts';
 import { shotUrl } from './api.ts';
 import { FILTER_LABELS, STATUS_LABELS, applyFilter, userActions } from './lib/annotations.ts';
-import type { AnnotationFilter } from './lib/annotations.ts';
+import type { AnnotationFilter, draftTarget } from './lib/annotations.ts';
 import { regionDirection } from './lib/taskCard.ts';
 import { fmtTime } from './lib/time.ts';
 import { STATUS_COLORS } from './timeline/TimelineView.ts';
 
-export interface Draft {
+export interface Draft extends ReturnType<typeof draftTarget> {
   id: number;
   region?: Region;
-  t: number;
-  shotState: 'pending' | 'ok' | 'failed' | 'none';
+  shotState: 'pending' | 'ok' | 'failed';
 }
 
 interface Props {
@@ -90,7 +89,7 @@ export function AnnotationPanel(p: Props) {
       </ul>
       <div className="editor">
         {p.draft ? (
-          <DraftEditor key={p.draft.id} draft={p.draft} engine={p.engine} onSave={p.onSaveDraft} onCancel={p.onCancelDraft} />
+          <DraftEditor key={p.draft.id} draft={p.draft} onSave={p.onSaveDraft} onCancel={p.onCancelDraft} />
         ) : p.selected ? (
           <AnnotationEditor key={p.selected.id} {...p} a={p.selected} />
         ) : (
@@ -104,12 +103,12 @@ export function AnnotationPanel(p: Props) {
   );
 }
 
-function DraftEditor(props: { draft: Draft; engine: PlaybackEngine; onSave: Props['onSaveDraft']; onCancel: () => void }) {
-  const { draft, engine } = props;
+function DraftEditor(props: { draft: Draft; onSave: Props['onSaveDraft']; onCancel: () => void }) {
+  const { draft } = props;
   const [text, setText] = useState('');
   const [linkLoop, setLinkLoop] = useState(true);
   const [saving, setSaving] = useState(false);
-  const loop = engine.loopRange;
+  const { loop, source } = draft;
 
   const save = async () => {
     if (!text.trim() || saving) return;
@@ -118,7 +117,7 @@ function DraftEditor(props: { draft: Draft; engine: PlaybackEngine; onSave: Prop
     if (!ok) setSaving(false);
   };
 
-  const shotLabel = { pending: '截图中…', ok: '已截图', failed: '截图失败', none: '不截图' }[draft.shotState];
+  const shotLabel = { pending: '截图中…', ok: '已截图', failed: '截图失败' }[draft.shotState];
 
   return (
     <div className="editor-body">
@@ -126,6 +125,10 @@ function DraftEditor(props: { draft: Draft; engine: PlaybackEngine; onSave: Prop
         <strong>新批注</strong>
         <span className="mono small">{loop && linkLoop ? `${fmtTime(loop.start)}–${fmtTime(loop.end)}` : fmtTime(draft.t)}</span>
         <span className="muted small">{regionText(draft.region)} · {shotLabel}</span>
+      </div>
+      <div className="muted small">
+        标记于 {fmtTime(draft.t)} · {source.previewId}
+        {source.type === 'live' && source.variant && ' · ' + Object.values(source.variant).join(' / ')}
       </div>
       {loop && (
         <label className="check small">

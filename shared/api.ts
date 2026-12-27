@@ -135,9 +135,9 @@ export interface Routes {
 
   /**
    * 渲染一张高清静帧（v0.5，P2 设计稿第 6 节）。同步返回，内部排队串行。要求身份请求头。
-   * 按磁盘上最新的代码渲染：作品文件变化后，后台浏览器必须重新加载页面（见 README“静帧渲染”）。
-   * 错误：作品或预览页不存在 → NOT_FOUND；t 越界、预览页不是实时模式、variant 不合法、height 不合法 → BAD_REQUEST；
-   *       找不到浏览器、页面报错、超时 → RENDER_FAILED。
+   * 实时页按磁盘最新代码渲染，视频按已登记的路径和偏移取帧。
+   * 错误：作品或预览页不存在 → NOT_FOUND；t 越界、来源不符、variant 或 height 不合法 → BAD_REQUEST；
+   *       浏览器或视频解码失败、超时 → RENDER_FAILED。
    */
   'POST /api/projects/:id/stills': { body: StillRequest; res: StillResult };
   /**
@@ -191,8 +191,10 @@ export function liveUrl(
 export interface StillRequest {
   /** 成片时间（秒），0 <= t <= duration */
   t: number;
-  /** 实时预览页 id；省略时用第一个实时预览页（type 为 live） */
+  /** 预览来源 id。省略时优先第一个实时页，只有视频时取第一个视频。 */
   previewId?: string;
+  /** 视频批注的来源校验信息。只核对配置，不能指定任意文件。 */
+  video?: { path: string; offset: number };
   /**
    * 风格分支。键必须是该预览页 variants.param，值必须在 options 里；省略时用第一个选项。
    * 预览页没有 variants 时只接受省略或空对象。
@@ -212,6 +214,8 @@ export interface StillResult {
   width: number;
   height: number;
   t: number;
+  /** 视频模式。mediaTime 为所请求的片内秒数，frameTime 为该帧实际呈现起点（片内秒数）。 */
+  video?: { path: string; offset: number; mediaTime: number; frameTime: number };
   /** 本次渲染耗时（毫秒，含排队后的加载和绘制，不含排队等待） */
   ms: number;
   /**

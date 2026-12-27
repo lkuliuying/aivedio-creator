@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { appendFile, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -32,18 +33,44 @@ test('静帧参数、身份、预览页类型和读取文件名校验', async t 
   await fails(fetch(origin + base + '/stills', { method: 'POST', body: '{"t":1}' }));
   for (const body of [
     null, [], {}, { t: null }, { t: '2' }, { t: -1 }, { t: 12.01 }, { t: 0, previewId: null },
-    { t: 1, previewId: 'video' }, { t: 1, previewId: 'simple', variant: { look: 'night' } },
+    { t: 1, previewId: 'video', variant: {} }, { t: 1, previewId: 'simple', variant: { look: 'night' } },
     ...[0, 359, 2161, 360.5, '360', null].map(height => ({ t: 1, height })),
     ...[[], null, {}, 'day', { value: 'day' }, { look: 1 }, { look: 'invalid' }, { look: 'day', a: 'x' }]
       .map(variant => ({ t: 1, variant })),
   ]) await fails(render(body));
   await fails(render({ t: 0, previewId: 'missing' }), 404, 'NOT_FOUND');
+  await fails(render({ t: 0, previewId: 'video' }), 404, 'NOT_FOUND');
   for (const name of ['x%2Fy.png', 'a..b.png', 'a%5Cx.jpg', 'a/b.png', 'studio.json', 's_1_1.000.png']) {
     await fails(fetch(origin + base + '/stills/' + name), 404, 'NOT_FOUND');
   }
   assert.equal(mock.launches, 0);
   await ok(render({ t: 12, previewId: 'simple', height: 360, variant: {} }));
   await ok(render({ t: 0, height: 2160 }));
+});
+
+test('真实视频取帧：成片偏移、两帧之间、边界和变更检查，始终不用实时页', async t => {
+  const { config, dir, mock, render } = await setup(t);
+  const cfg = JSON.parse(await readFile(config, 'utf8'));
+  const video = { path: '短 片.mp4', offset: 3 };
+  cfg.previews = [{ ...video, id: 'film', type: 'video', label: '成片' }];
+  await writeFile(config, JSON.stringify(cfg));
+  // 2 fps 的黑、白、黑三帧。工程帧率不同，按下一帧取图会把白色错取为黑色。
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'rawvideo', '-s', '64x36', '-pix_fmt', 'gray',
+    '-r', '2', '-i', 'pipe:0', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(dir, video.path)], {
+    windowsHide: true, input: Buffer.concat([0, 255, 0].map(x => Buffer.alloc(64 * 36, x))),
+  });
+  const frame = await ok(render({ t: 3.75, height: 360, previewId: 'film', video }));
+  assert.deepEqual(frame.video, { ...video, mediaTime: .75, frameTime: .5 });
+  const color = execFileSync('ffmpeg', ['-v', 'error', '-i', frame.path, '-vf', 'scale=1:1',
+    '-pix_fmt', 'gray', '-f', 'rawvideo', 'pipe:1'], { windowsHide: true });
+  assert.ok(color[0] > 240);
+  assert.equal((await ok(render({ t: 3, height: 360 }))).video?.frameTime, 0);
+  assert.equal((await ok(render({ t: 4.5, height: 360 }))).video?.frameTime, 1);
+  await fails(render({ t: 2.99 }));
+  await fails(render({ t: 4.51 }));
+  await fails(render({ t: 3, video: { ...video, offset: 0 } }));
+  await fails(render({ t: 3, video: { ...video, path: 'other.mp4' } }));
+  assert.equal(mock.launches, 0);
 });
 
 test('静帧默认风格、尺寸、页面参数、图片原样读取和未监听时强制重载', async t => {

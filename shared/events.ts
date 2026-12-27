@@ -11,11 +11,12 @@
 // 文件监听只对“有人在看”的作品开启（v0.5）：
 // - 某作品有至少一条带 ?project=<id> 的订阅时，开始监听这个作品；最后一条断开 5 秒后停止。
 // - 不带过滤的订阅只接收事件，不触发监听（否则会锁住所有作品目录）。
-//   所以不带过滤的订阅只会收到 annotation.changed，以及正被别人监听的作品的文件、配置、git 事件。
+//   不带过滤的订阅会收到批注和试演交回，以及正被别人监听的作品的文件、配置、git 事件。
 
 import type { Annotation } from './annotation.ts';
 
 export type StudioEvent =
+  | { type: 'rehearsal.delivered'; projectId: string; rev: number }
   | { type: 'hello'; serverVersion: string }
   /** 批注新建或任何修改（内容、状态、截图）后发出，附带最新的完整批注 */
   | { type: 'annotation.changed'; projectId: string; annotation: Annotation }

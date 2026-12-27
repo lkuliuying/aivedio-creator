@@ -9,6 +9,7 @@ import { finite, isObject, readConfig } from './config.ts';
 import { badRequest, HttpError } from './errors.ts';
 import type { Project } from './projects.ts';
 import { atomicWrite, removeWithRetry, stillDir, stillName } from './storage.ts';
+import { videoFrame } from './video-frame.ts';
 
 export interface StillOptions {
   launchBrowser?: () => Promise<Browser>;
@@ -19,15 +20,27 @@ export interface StillOptions {
 
 function settings(input: unknown, config: StudioConfig, id: string, origin: string) {
   if (!isObject(input)) badRequest('静帧参数必须为 JSON 对象');
-  const { t, height = 1080, previewId, variant } = input;
+  const { t, height = 1080, previewId, variant, video } = input;
   if (!finite(t) || t < 0 || t > config.duration) badRequest('静帧时间 t 必须在成片范围内');
   if (!finite(height) || !Number.isInteger(height) || height < 360 || height > 2160) {
     badRequest('高度 height 必须是 360 到 2160 的整数');
   }
   if (previewId !== undefined && typeof previewId !== 'string') badRequest('previewId 必须是字符串');
-  const src = config.previews.find(p => previewId === undefined ? p.type === 'live' : p.id === previewId);
+  const src = previewId === undefined
+    ? config.previews.find(p => p.type === 'live') ?? config.previews[0]
+    : config.previews.find(p => p.id === previewId);
   if (!src) throw new HttpError(404, 'NOT_FOUND', '找不到指定的预览页');
-  if (src.type !== 'live') badRequest('静帧只能使用实时预览页');
+  const width = Math.round(height * config.frame.width / config.frame.height);
+  if (video !== undefined && (!isObject(video) || src.type !== 'video' ||
+      src.path !== video.path || (src.offset ?? 0) !== video.offset)) {
+    badRequest('批注与当前视频路径或偏移不符，请核对原片');
+  }
+  if (src.type === 'video') {
+    if (variant !== undefined) badRequest('视频没有风格选项，请省略 variant');
+    const offset = src.offset ?? 0;
+    if (t < offset) badRequest('成片时间早于视频起点，请核对片段偏移');
+    return { type: 'video' as const, video: { path: src.path, offset, mediaTime: t - offset }, width, height, t };
+  }
   const { variants } = src;
   let value = variants?.options[0]?.value;
   if (variant !== undefined) {
@@ -41,10 +54,11 @@ function settings(input: unknown, config: StudioConfig, id: string, origin: stri
       value = variant[variants.param] as string;
     } else if (keys.length) badRequest('预览页没有风格选项，请省略 variant');
   }
-  const width = Math.round(height * config.frame.width / config.frame.height);
   const url = origin + liveUrl(`/files/${encodeURIComponent(id)}/`, src, config.frame, height, value);
-  return { url, previewId: src.id, width, height, t };
+  return { type: 'live' as const, url, previewId: src.id, width, height, t };
 }
+
+type LivePage = Extract<ReturnType<typeof settings>, { type: 'live' }>;
 
 async function evaluate(browser: Browser, expression: string) {
   const { exceptionDetails, result } = await browser.send('Runtime.evaluate', {
@@ -54,7 +68,7 @@ async function evaluate(browser: Browser, expression: string) {
   return result?.value;
 }
 
-async function load(browser: Browser, page: ReturnType<typeof settings>, ms: number) {
+async function load(browser: Browser, page: LivePage, ms: number) {
   const { url, width, height } = page;
   const deadline = performance.now() + ms;
   const wait = <T>(task: Promise<T>) => timeout(task, deadline - performance.now(), '加载预览页');
@@ -167,7 +181,7 @@ export function createStillRenderer(
     await old?.close();
   }
 
-  async function draw(project: Project, page: ReturnType<typeof settings>) {
+  async function draw(project: Project, page: LivePage) {
     const { t, width, height, url, previewId } = page;
     for (let attempt = 0; ; attempt++) {
       try {
@@ -199,6 +213,11 @@ export function createStillRenderer(
       const start = performance.now();
       const page = settings(input, await readConfig(project.configFile.path), project.id, origin);
       const { t, width, height } = page;
+      if (page.type === 'video') {
+        const { png, jpeg, frameTime } = await videoFrame(project.root, page.video.path, page.video.mediaTime, width, height);
+        const files = await save(project, t, png, jpeg);
+        return { ...files, width, height, t, video: { ...page.video, frameTime }, ms: Math.round(performance.now() - start) };
+      }
       const { png, jpeg } = await draw(project, page);
       const files = await save(project, t, png, jpeg);
       return { ...files, width, height, t, ms: Math.round(performance.now() - start) };

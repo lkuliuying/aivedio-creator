@@ -30,6 +30,8 @@ export interface StudioConfig {
   timeline: TimelineSources;
   /** 可用的预览来源，至少一个。第一个是默认。 */
   previews: PreviewSource[];
+  /** 独立试演片段，媒体和上下文见 studio/rehearsal.json。 */
+  rehearsal?: boolean;
 }
 
 export interface AudioSource {

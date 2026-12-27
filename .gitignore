@@ -5,3 +5,7 @@ dist/
 .env.*
 # 运行时生成物
 tmp/
+# 本机试演、创作记录与原声
+/local/works/
+# 原型的音视频片段和缩略图仅保留在本地
+/docs/prototype-v[123]/media/

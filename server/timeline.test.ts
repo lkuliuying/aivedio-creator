@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { StudioConfig } from '../shared/index.ts';
+import type { Annotation, StudioConfig, TimelineData } from '../shared/index.ts';
+import { songRanges, songTimeAt } from '../shared/timeline.ts';
+import { buildTaskCard } from '../shared/taskCard.ts';
 import { convertTimeline } from './timeline.ts';
 import timing from './test-data/timeline.json' with { type: 'json' };
 import lyrics from './test-data/lyrics.json' with { type: 'json' };
@@ -36,6 +38,8 @@ test('试点格式提取段落名、原备注和演唱者，平移后按时间�
 test('audio_map 按原下标取小节线，平移一次，空翻译省略，有翻译保留', () => {
   const data = convertTimeline({ ...config, timeline: { timing: mapRef, cues: mapRef } }, audioMap, audioMap);
   assert.equal(data.bpm, 120);
+  assert.equal(data.songSegments, undefined);
+  assert.equal(songTimeAt(data, 2), undefined);
   assert.deepEqual(data.beats, [2, 3, 4, 5]);
   assert.deepEqual(data.downbeats, [2, 5]);
   assert.deepEqual(data.sections, [{ id: 's0', label: '前奏', start: 2, end: 4 }]);
@@ -44,6 +48,81 @@ test('audio_map 按原下标取小节线，平移一次，空翻译省略，有�
     { id: 'c1', start: 2, end: 3, text: '第一行', kind: 'lyric' },
     { id: 'c2', start: 4, end: 5, text: '第二行', kind: 'lyric', sub: 'Second' },
   ]);
+});
+
+function task(timeline: TimelineData, time: Annotation['time'], markTime?: number) {
+  const annotation: Annotation = {
+    id: 'a', rev: 1, createdAt: '', updatedAt: '', author: { kind: 'user' }, time, text: '看这拍',
+    source: { type: 'video', previewId: 'video', path: 'video.mp4', offset: 0, markTime },
+    status: 'open', history: [], shots: {},
+  };
+  const project = { id: 'p', rootDir: '/p', filesBase: '/files/p/', config: { ...config, duration: timeline.duration } };
+  return buildTaskCard({ annotation, project, timeline, mode: 'mcp' });
+}
+
+test('audio_map 剪辑样本 B：输出索引 7 保留原词索引 28，跨切点返回两段原曲位置', () => {
+  // 仅复用实样的数值，测试无需歌曲、原词或外部项目。
+  const source = {
+    duration: 111.2187, edit: { segments: [
+      { srcIn: 2.9251, srcOut: 40.9736, outIn: 0, outOut: 38.0485 },
+      { srcIn: 131.7046, srcOut: 204.8748, outIn: 38.0485, outOut: 111.2187 },
+    ] },
+    lyrics: [{ index: 7, srcIndex: 28, start: 40.2436, end: 43.9021, text: '测试句' }],
+  };
+  const data = convertTimeline({ ...config, duration: 120, timeline: { timing: mapRef, cues: mapRef } }, source, source);
+  assert.deepEqual(data.warnings, []);
+  assert.equal(data.cues[0].id, 'c7');
+  assert.equal(data.cues[0].srcIndex, 28);
+  assert.equal(data.cues[0].start, 41.2436); // 工程 audio.offset = 1 秒
+  assert.equal(songTimeAt(data, 41.2436)?.toFixed(4), '133.8997');
+  assert.equal(songTimeAt(data, 39.0485), 131.7046);
+  assert.equal(songTimeAt(data, 112.2187), undefined);
+  assert.equal(songRanges(data, 39, 40).length, 2);
+  assert.match(task(data, { start: 41.2436 }), /原曲 133.8997 秒[\s\S]*srcIndex 28/);
+  const card = task(data, { start: 39, end: 40 }, 39.0485);
+  assert.match(card, /40.9251–40.9736 秒 .*131.7046–132.6561 秒/);
+  assert.match(card, /标记位置 → 原曲 131.7046 秒/);
+});
+
+test('剪辑表只加一次工程偏移，片头静音、段间空隙和片尾不外推，成片截短同步裁原曲', () => {
+  const data = convertTimeline({ ...config, timeline: { timing: mapRef } }, {
+    duration: 10, edit: { padStart: 2, segments: [
+      { srcIn: 10, srcOut: 12, outIn: 2, outOut: 4 },
+      { srcIn: 25, srcOut: 30, outIn: 5, outOut: 10 },
+    ] },
+  });
+  assert.deepEqual(data.songSegments, [
+    { start: 3, end: 5, srcIn: 10, srcOut: 12 },
+    { start: 6, end: 8, srcIn: 25, srcOut: 27 },
+  ]);
+  assert.deepEqual(songRanges(data, 4, 7), [
+    { start: 4, end: 5, srcIn: 11, srcOut: 12 },
+    { start: 6, end: 7, srcIn: 25, srcOut: 26 },
+  ]);
+  assert.equal(songTimeAt(data, 3), 10);
+  for (const t of [.5, 1, 2.99, 5, 5.9, 8]) assert.equal(songTimeAt(data, t), undefined);
+  assert.match(task(data, { start: 5, end: 6 }), /无对应原曲片段/);
+  assert.match(task(data, { start: 1 }), /无对应原曲片段/);
+  const offsets = convertTimeline({ ...config, audio: { path: 'edited.wav', offset: .1 }, timeline: { timing: mapRef } }, {
+    duration: 1, edit: { segments: [
+      { srcIn: 0, srcOut: .2, outIn: 0, outOut: .2 },
+      { srcIn: 12, srcOut: 12.8, outIn: .2, outOut: 1 },
+    ] },
+  });
+  assert.equal(songTimeAt(offsets, .3), 12);
+});
+
+test('四位小数舍入可兼容，重叠或非等速剪辑不猜测对应关系，原时间轴仍可用', () => {
+  const ref = { ...config, timeline: { timing: mapRef } };
+  const seg = { srcIn: 0, srcOut: 1.0001, outIn: 0, outOut: 1 };
+  const convert = (segments: unknown) => convertTimeline(ref, { ...audioMap, edit: { segments } });
+  assert.equal(songTimeAt(convert([seg]), 1), 0);
+  for (const segments of [[seg, seg], [{ ...seg, srcOut: 2 }], [{}], 'invalid']) {
+    const timeline = convert(segments);
+    assert.equal(timeline.songSegments, undefined);
+    assert.match(timeline.warnings[0], /edit.segments/);
+    assert.deepEqual(timeline.beats, [2, 3, 4, 5]);
+  }
 });
 
 test('timing 不提取歌词，cues 不提供音频时长、节拍或包络', () => {

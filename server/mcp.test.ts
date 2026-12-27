@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { cp, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PassThrough, Writable } from 'node:stream';
@@ -195,7 +196,7 @@ test('MCP 五个工具对接真实后端，任务书、改前图、压缩静帧�
   assert.match(contentText(got), /studio_mark_fixed/);
   assert.deepEqual(JSON.parse(contentText(got, 1)), {
     id, rev: 2, status: 'open', sourceType: 'live', previewId: 'live', variant: { look: 'day' },
-    time: { start: 1.5, end: 2 }, beforeShotPath: rootDir + '/studio/shots/' + id + '-before.webp',
+    time: { start: 1.5, end: 2 }, beforeShotTime: 1.5, beforeShotPath: rootDir + '/studio/shots/' + id + '-before.webp',
   });
   assert.deepEqual(got.content[2], { type: 'image', mimeType: 'image/webp', data: Buffer.from('webp').toString('base64') });
   assert.ok(paths.includes(base + '/shots/' + id + '-before.webp'));
@@ -237,13 +238,21 @@ test('MCP 工具超时分别为 15 和 120 秒，取消 HTTP 并给出中文说�
   assert.deepEqual(deadlines, [15_000, 120_000]);
 });
 
-test('MCP 视频批注用第一个实时页，时间轴失败仍有任务书，超大截图只给路径', async t => {
-  const { post, config, dir, origin } = await setup(t);
+test('MCP 视频批注始终解码原视频，时间轴失败仍有任务书，超大截图只给路径', async t => {
+  const { post, config, dir, origin, mock } = await setup(t);
   const cfg = JSON.parse(await readFile(config, 'utf8'));
-  cfg.previews.unshift({ type: 'video', id: 'v', label: '成片', path: 'out/video.mp4' });
+  const video = { path: 'video.mp4', offset: 1.5 };
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=160x90:r=30:d=1',
+    '-c:v', 'libx264', join(dir, video.path)], { windowsHide: true });
+  cfg.previews.unshift({ type: 'video', id: 'v', label: '成片', ...video });
   cfg.timeline.timing.path = 'missing.json';
   await writeFile(config, JSON.stringify(cfg));
-  const source = { type: 'video', previewId: 'v', path: 'out/video.mp4' };
+  const source = { type: 'video', previewId: 'v', ...video };
+  for (const change of [{ path: 'other.mp4' }, { offset: 0 }]) {
+    assert.equal((await post(base + '/annotations', {
+      text: '调整亮度', time: { start: 2 }, source: { ...source, ...change },
+    })).status, 400);
+  }
   const { id } = await (await post(base + '/annotations', { text: '调整亮度', time: { start: 2 }, source })).json() as Annotation;
   const shot = await fetch(origin + base + '/annotations/' + id + '/shots/before?t=2&w=10&h=10', {
     method: 'PUT', headers: { [ACTOR_HEADER]: 'user', 'Content-Type': 'image/jpeg' },
@@ -254,14 +263,28 @@ test('MCP 视频批注用第一个实时页，时间轴失败仍有任务书，�
   const { call } = connect(t, origin);
   const result = await call('studio_get_annotation', { project, id });
   assert.match(contentText(result), /调整亮度/);
+  assert.match(contentText(result), /成片 2.000 秒对应片内 0.500 秒/);
+  assert.match(contentText(result), /不能用原片抽帧代替改后验证/);
   assert.doesNotMatch(contentText(result), /段落：|当时歌词/);
   const info = JSON.parse(contentText(result, 1));
   assert.equal(info.sourceType, 'video');
-  assert.equal(info.previewId, 'live');
+  assert.equal(info.previewId, 'v');
+  assert.deepEqual(info.video, video);
+  const render = () => call('studio_render_still', { project, previewId: info.previewId,
+    video: info.video, t: info.beforeShotTime, height: 360 });
+  assert.deepEqual(JSON.parse(contentText(await render())).video, { ...video, mediaTime: .5, frameTime: .5 });
+  const boundary = await call('studio_render_still', { project, previewId: 'v', t: 1.533333, height: 360 });
+  assert.equal(JSON.parse(contentText(boundary)).video.frameTime, 1 / 30);
   assert.equal(contentText(result, 2), MCP_TEXT.inlineSkipped(dir.replaceAll('\\', '/') + '/studio/shots/' + id + '-before.jpg'));
   cfg.previews.pop();
   await writeFile(config, JSON.stringify(cfg));
   assert.equal(JSON.parse(contentText(await call('studio_get_annotation', { project, id }), 1)).previewId, 'v');
+  assert.equal((await render()).content[1].type, 'image');
+  cfg.previews[0].offset = 0;
+  await writeFile(config, JSON.stringify(cfg));
+  assert.match(contentText(await call('studio_get_annotation', { project, id })), /偏移已变/);
+  assert.match(toolError(await render()), /偏移不符/);
+  assert.equal(mock.launches, 0);
 });
 
 test('MCP 并发大图返回两条完整的协议消息，遵守输出背压', async t => {

@@ -172,7 +172,34 @@ test('任务书：不是 git 仓库', () => {
 });
 
 // ---------- 批注的纯函数 ----------
-import { actorLabel, aiFixedEntry, applyFilter, loopRangeOf, neighbor, upsert, userActions, visibleOnStage } from './annotations.ts';
+import { actorLabel, aiFixedEntry, applyFilter, draftInput, draftTarget, loopRangeOf, neighbor, upsert, userActions, visibleOnStage } from './annotations.ts';
+
+test('起草时复制可见画面的来源、时刻与选区，保存时不受切换预览或更改循环影响', () => {
+  const loop = { start: 158.05, end: 160 };
+  const { previews } = structuredClone(project.config);
+  assert.equal(previews[0].type, 'live');
+  previews[0].variants = { param: 'look', options: [{ value: 'storybook', label: '绘本' }] };
+  const target = draftTarget(previews[0], 'storybook', 540, 159.95, loop);
+  loop.start = 159;
+  previews[0] = previews[1];
+  const input = draftInput(target, '  脚下  ', true);
+  assert.deepEqual(input, {
+    time: { start: 158.05, end: 160 }, text: '脚下',
+    source: { type: 'live', previewId: project.config.previews[0].id, variant: { look: 'storybook' }, quality: 540, markTime: 159.95 },
+  });
+  const card = buildTaskCard({ project, timeline, annotation: ann({ ...input, shots: {} }), mode: 'mcp' });
+  assert.match(card, /标记帧：159.950 秒/);
+  assert.deepEqual(draftInput(target, '这里', false).time, { start: 159.95 });
+  const video = previews[1];
+  assert.equal(video.type, 'video');
+  video.offset = 12;
+  const frame = draftTarget(video, undefined, 720, 19, null);
+  video.path = 'other.mp4';
+  video.offset = 0;
+  assert.deepEqual(draftInput(frame, '保留', true), {
+    time: { start: 19 }, text: '保留', source: { type: 'video', previewId: 'final', path: 'out/final.mp4', offset: 12, markTime: 19 },
+  });
+});
 
 test('合并批注：rev 小的不覆盖大的，按时间排序', () => {
   const a1 = ann({ id: 'a', rev: 3, time: { start: 5 } });

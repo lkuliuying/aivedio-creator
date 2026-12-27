@@ -31,7 +31,7 @@ function validTime(time: unknown, duration = Infinity): time is Annotation['time
     (time.end === undefined || (finite(time.end) && time.end > time.start && time.end <= duration));
 }
 
-function validRegion(region: unknown): region is Region {
+export function validRegion(region: unknown): region is Region {
   if (!isObject(region)) return false;
   const { kind, x, y, w, h } = region;
   if (!finite(x) || x < 0 || x > 1 || !finite(y) || y < 0 || y > 1) return false;
@@ -41,7 +41,9 @@ function validRegion(region: unknown): region is Region {
 
 function validSource(source: unknown): source is AnnotationSource {
   if (!isObject(source) || !nonempty(source.previewId)) return false;
-  if (source.type === 'video') return nonempty(source.path) && source.path.split('/').every(validSegment);
+  if (source.markTime !== undefined && (!finite(source.markTime) || source.markTime < 0)) return false;
+  if (source.type === 'video') return nonempty(source.path) && source.path.split('/').every(validSegment) &&
+    (source.offset === undefined || finite(source.offset));
   return source.type === 'live' && positiveInt(source.quality) && (source.variant === undefined ||
     (isObject(source.variant) && Object.values(source.variant).every(v => typeof v === 'string')));
 }
@@ -66,8 +68,14 @@ export function validateCreate(value: unknown, config: StudioConfig): asserts va
   if (!isObject(value)) badRequest('新建批注需要 JSON 对象');
   validateFields(value, config.duration, false);
   const { source } = value;
-  if (!validSource(source) || !config.previews.some(p => p.id === source.previewId && p.type === source.type)) {
-    badRequest('预览来源不合法或 previewId 与作品配置不匹配');
+  if (!validSource(source) || (source.markTime !== undefined && source.markTime > config.duration)) {
+    badRequest('预览来源或标记时间不合法');
+  }
+  const preview = config.previews.find(p => p.id === source.previewId);
+  if (preview?.type !== source.type) badRequest('预览来源 previewId 与作品配置不匹配');
+  if (source.type === 'video' && preview.type === 'video' &&
+      (preview.path !== source.path || (source.offset !== undefined && (preview.offset ?? 0) !== source.offset))) {
+    badRequest('起草后视频路径或偏移已变，请核对原视频再保存');
   }
 }
 

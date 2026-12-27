@@ -1,4 +1,4 @@
-import type { Cue, Section, StudioConfig, TimelineData } from '../shared/index.ts';
+import type { Cue, Section, SongSegment, StudioConfig, TimelineData } from '../shared/index.ts';
 import { finite, isObject } from './config.ts';
 import { invalid } from './errors.ts';
 
@@ -47,6 +47,9 @@ function parseCues(data: Row, audioMap: boolean): Pick<TimelineData, 'cues' | 's
     const id = audioMap ? row.index : row.id;
     if (!finite(id) && typeof id !== 'string') invalid('文字条缺少有效编号');
     const cue: Cue = { id: 'c' + id, kind: 'lyric', ...times(row), text: string(row.text, 'text') };
+    if (audioMap && finite(row.srcIndex) && Number.isSafeInteger(row.srcIndex) && row.srcIndex >= 0) {
+      cue.srcIndex = row.srcIndex;
+    }
     if (audioMap && row.sub !== undefined && row.sub !== '') cue.sub = string(row.sub, 'sub');
     if (!audioMap && row.singer !== undefined) cue.speaker = string(row.singer, 'singer');
     return cue;
@@ -58,6 +61,32 @@ function parseCues(data: Row, audioMap: boolean): Pick<TimelineData, 'cues' | 's
     return [id, singer.color === undefined ? { name } : { name, color: string(singer.color, 'singers.color') }];
   }));
   return { cues, speakers };
+}
+
+/** mv-maker 的 outIn/outOut 已含 padStart，只再加工作台的 audio.offset。
+ * 各端点独立保留四位小数，允许舍入误差。仅支持等速剪辑，异常剪辑表不影响观看其他轨道。 */
+function readSongSegments(edit: unknown, result: TimelineData) {
+  if (!isObject(edit) || edit.segments === undefined) return;
+  const unavailable = () => result.warnings.push('edit.segments 不是有效的等速剪辑表，未换算原曲时间');
+  if (!Array.isArray(edit.segments)) return unavailable();
+  const segments: SongSegment[] = [];
+  const { start: offset, end: audioEnd } = result.audioSpan;
+  // 避免 0.1 + 0.2 的浮点尾差把恰好落在切点的标记错归到上一段。
+  const filmTime = (out: number) => Number((offset + out).toFixed(9));
+  let previous = finite(edit.padStart) ? edit.padStart : 0;
+  for (const row of edit.segments) {
+    if (!isObject(row)) return unavailable();
+    const { outIn, outOut, srcIn, srcOut } = row;
+    if (!finite(outIn) || !finite(outOut) || !finite(srcIn) || !finite(srcOut) ||
+        outIn < previous || outIn < 0 || srcIn < 0 || outOut <= outIn || srcOut <= srcIn ||
+        Math.abs((outOut - outIn) - (srcOut - srcIn)) > .0002 + 1e-9) return unavailable();
+    previous = outOut;
+    const start = filmTime(outIn), end = Math.min(audioEnd, filmTime(outOut));
+    if (end <= start) continue;
+    const clipped = end < filmTime(outOut) ? Math.min(srcOut, srcIn + (end - start)) : srcOut;
+    segments.push({ start, end, srcIn, srcOut: clipped });
+  }
+  result.songSegments = segments;
 }
 
 function normalize<T extends Cue | Section>(
@@ -110,6 +139,7 @@ export function convertTimeline(config: StudioConfig, timingData?: unknown, cues
     }
 
     if (audioMap) {
+      readSongSegments(data.edit, result);
       const beats = object(data.beats ?? {});
       const times = numbers(beats.t ?? [], 'beats.t');
       result.beats = points(times, '拍点');

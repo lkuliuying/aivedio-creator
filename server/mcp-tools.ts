@@ -88,7 +88,7 @@ async function execute(tool: McpTool, args: unknown, ctx: ToolContext): Promise<
       const livePreviews = config.previews.filter(p => p.type === 'live').map(({ id, label, variants }) => ({
         id, label, variants: variants && { param: variants.param, options: variants.options.map(o => o.value) },
       }));
-      return { id, title, rootDir, counts, livePreviews };
+      return { id, title, rootDir, counts, livePreviews, ...(config.rehearsal && { rehearsal:true }) };
     }));
     return [json(list)];
   }
@@ -96,6 +96,16 @@ async function execute(tool: McpTool, args: unknown, ctx: ToolContext): Promise<
   const { project, id } = args;
   if (typeof project !== 'string' || !validSegment(project)) invalid('project');
   const base = projects + '/' + encodeURIComponent(project);
+  if (tool.name === 'studio_get_rehearsal') {
+    const { sheet, related, ...context } = await api<{sheet:string;related:{sheet:string}[]}>(base + '/rehearsal/context');
+    const pictures = [sheet, ...related.map(item=>item.sheet)];
+    return [json({...context, related:related.map(({sheet,...info})=>info),
+      imageOrder:'第一张为 target，之后按 related 顺序。每张从左到右逐行，对应各自 frames。'}),
+      ...pictures.map((data):McpContent=>({type:'image',data,mimeType:'image/jpeg'}))];
+  }
+  if (tool.name === 'studio_deliver_take') {
+    return [json(await api(base + '/rehearsal/deliver', args))];
+  }
   if (tool.name === 'studio_list_annotations') {
     const { status = MCP_DEFAULT_STATUSES } = args;
     if (!Array.isArray(status) || !status.every(isStatus)) invalid('status');
@@ -104,7 +114,7 @@ async function execute(tool: McpTool, args: unknown, ctx: ToolContext): Promise<
     return [json(records.map(item))];
   }
   if (tool.name === 'studio_render_still') {
-    const { t, previewId, variant, height } = args;
+    const { t, previewId, variant, height, video } = args;
     if (!finite(t) || t < 0) invalid('t');
     if (previewId !== undefined && typeof previewId !== 'string') invalid('previewId');
     if (height !== undefined && (!Number.isInteger(height) || !finite(height) || height < 360 || height > 2160)) {
@@ -113,10 +123,13 @@ async function execute(tool: McpTool, args: unknown, ctx: ToolContext): Promise<
     if (variant !== undefined && (!isObject(variant) || !Object.values(variant).every(v => typeof v === 'string'))) {
       invalid('variant');
     }
-    const still = await api<StillResult>(base + '/stills', { t, previewId, variant, height });
+    if (video !== undefined && (!isObject(video) || typeof video.path !== 'string' || !finite(video.offset))) {
+      invalid('video');
+    }
+    const still = await api<StillResult>(base + '/stills', { t, previewId, variant, height, video });
     const picture = await image(still.preview?.url ?? still.url, still.preview?.mime ?? 'image/png', still.path);
     const info: McpStillInfo = {
-      path: still.path, width: still.width, height: still.height, t: still.t, ms: still.ms,
+      path: still.path, width: still.width, height: still.height, t: still.t, ms: still.ms, video: still.video,
       inlineIsPreview: !!still.preview && picture.type === 'image',
     };
     return [json(info), picture];
@@ -142,11 +155,15 @@ async function execute(tool: McpTool, args: unknown, ctx: ToolContext): Promise<
   }));
   const card = buildTaskCard({ project: detail, timeline, annotation, mode: 'mcp' });
   const { source, shots, status, rev, time } = annotation;
+  const preview = previews.find(p => p.id === source.previewId);
   const beforeShotPath = shots.before && detail.rootDir + '/studio/' + shots.before.file;
   const info: McpAnnotationInfo = {
     id, status, rev, time, sourceType: source.type, beforeShotPath,
-    previewId: source.type === 'live' ? source.previewId : previews.find(p => p.type === 'live')?.id ?? source.previewId,
+    previewId: source.previewId, markTime: source.markTime, beforeShotTime: shots.before?.t,
     variant: source.type === 'live' ? source.variant : undefined,
+    video: source.type === 'video' ? {
+      path: source.path, offset: source.offset ?? (preview?.type === 'video' ? preview.offset ?? 0 : 0),
+    } : undefined,
   };
   const content = [text(card), json(info)];
   if (shots.before && beforeShotPath) {

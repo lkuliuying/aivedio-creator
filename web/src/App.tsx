@@ -8,6 +8,7 @@ import { api, subscribeEvents } from './api.ts';
 import { errText, useToasts } from './hooks.ts';
 import { actorLabel, aiFixedEntry } from './lib/annotations.ts';
 import { Workbench } from './Workbench.tsx';
+import { Rehearsal } from './rehearsal/Rehearsal.tsx';
 import type { FocusRequest } from './Workbench.tsx';
 
 const LAST_PROJECT_KEY = 'studio.lastProject';
@@ -20,6 +21,7 @@ export function App() {
   const [selected, setSelected] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<Loaded>({ state: 'loading' });
   const [focus, setFocus] = useState<FocusRequest | null>(null);
+  const [trialUpdate, setTrialUpdate] = useState(0);
   const toasts = useToasts();
   const toast = toasts.push;
 
@@ -32,7 +34,7 @@ export function App() {
     api.projects().then(
       (list) => {
         setProjects(list);
-        const last = localStorage.getItem(LAST_PROJECT_KEY);
+        const last = new URLSearchParams(location.search).get('trial') ?? localStorage.getItem(LAST_PROJECT_KEY);
         const pick = list.find((p) => p.id === last && !p.configError) ?? list.find((p) => !p.configError);
         setSelected(pick?.id ?? null);
       },
@@ -102,13 +104,16 @@ export function App() {
         if (opened) {
           // 断线期间可能错过了变化：作品列表、当前作品的配置和 git 版本都重读
           const id = selectedRef.current;
+          setTrialUpdate(n => n + 1);
           if (id) refreshProject(id, 'reconnect');
           else refreshList();
         }
         opened = true;
       },
       onEvent: (ev) => {
-        if (ev.type === 'annotation.changed') {
+        if (ev.type === 'rehearsal.delivered') {
+          if (ev.projectId === selectedRef.current) setTrialUpdate(n => n + 1);
+        } else if (ev.type === 'annotation.changed') {
           refreshList();
           const entry = aiFixedEntry(ev.annotation);
           const key = `${ev.projectId}/${ev.annotation.id}/${ev.annotation.history.length}`;
@@ -185,6 +190,7 @@ export function App() {
   );
 
   if (selected && loaded.state === 'ok' && loaded.project.id === selected) {
+    if (loaded.project.config.rehearsal) return <Rehearsal key={selected} project={selected} picker={picker} update={trialUpdate} />;
     return (
       <>
         <Workbench

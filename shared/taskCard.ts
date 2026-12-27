@@ -3,6 +3,7 @@ import type { Annotation, Region } from './annotation.ts';
 import type { ProjectDetail } from './api.ts';
 import type { PreviewSource } from './studio-config.ts';
 import type { TimelineData } from './timeline.ts';
+import { songRanges, songTimeAt } from './timeline.ts';
 import { fmtTime2, frameOf, spanAt } from './time.ts';
 
 const GRID = [
@@ -43,6 +44,23 @@ function describeTime(a: Annotation, fps: number): string {
   return `${fmtTime2(start)}–${fmtTime2(end)}（${start.toFixed(3)}–${end.toFixed(3)} 秒，第 ${frameOf(start, fps)}–${frameOf(end, fps)} 帧）`;
 }
 
+function songLocation(timeline: TimelineData, t: number): string {
+  const source = songTimeAt(timeline, t);
+  return source === undefined ? '无对应原曲片段' : `原曲 ${source.toFixed(4)} 秒`;
+}
+
+function describeSong(timeline: TimelineData, a: Annotation): string[] {
+  if (!timeline.songSegments) return [];
+  const { start, end } = a.time;
+  if (end === undefined) return [`剪辑表（audio_map）：成片 ${start.toFixed(4)} 秒 → ${songLocation(timeline, start)}`];
+  const ranges = songRanges(timeline, start, end);
+  const lines = ranges.map(s =>
+    `成片 ${s.start.toFixed(4)}–${s.end.toFixed(4)} 秒 → 原曲 ${s.srcIn.toFixed(4)}–${s.srcOut.toFixed(4)} 秒`);
+  const marker = a.source.markTime ?? a.shots.before?.t;
+  if (marker !== undefined) lines.push(`标记位置 → ${songLocation(timeline, marker)}`);
+  return [`剪辑表（audio_map）：${lines.join(' / ') || '无对应原曲片段'}`];
+}
+
 function describeBaseline(a: Annotation): string {
   if (!a.git) return '无 git 记录';
   const ref = a.git.branch ? `${a.git.branch} ${a.git.head}` : a.git.head;
@@ -51,15 +69,23 @@ function describeBaseline(a: Annotation): string {
     : `${ref}（创建批注时无未提交改动）`;
 }
 
-function describePreview(a: Annotation, previews: PreviewSource[]): { line: string; videoNote?: string } {
+function describePreview(a: Annotation, previews: PreviewSource[]): { line: string; videoNote?: string; changed?: boolean } {
   const src = a.source;
+  const p = previews.find((x) => x.id === src.previewId);
   if (src.type === 'video') {
+    const changed = p?.type !== 'video' || p.path !== src.path ||
+      (src.offset !== undefined && src.offset !== (p.offset ?? 0));
+    const offset = src.offset ?? (p?.type === 'video' ? p.offset ?? 0 : undefined);
+    const t = src.markTime ?? a.shots.before?.t ?? a.time.start;
+    const mapping = offset === undefined ? '' :
+      `成片 ${t.toFixed(3)} 秒对应片内 ${(t - offset).toFixed(3)} 秒（偏移 ${offset} 秒${src.offset === undefined ? '，旧批注按当前配置推算' : ''}）。`;
     return {
-      line: `视频 · ${src.path}`,
-      videoNote: '注意：批注基于这个视频，它可能早于最新代码，请先确认问题在最新代码里是否仍然存在。',
+      line: `视频 · ${src.path} · ${src.previewId}`, changed,
+      videoNote: changed
+        ? '预览来源已删除，或路径、偏移已变。请先核对批注原片，勿替换为其他视频或实时页。'
+        : mapping + '批注基于这个视频，它可能早于最新代码，请分开核查。',
     };
   }
-  const p = previews.find((x) => x.id === src.previewId);
   const parts = [p?.label ?? '实时'];
   if (src.variant) for (const [k, v] of Object.entries(src.variant)) parts.push(`${k === 'look' ? '风格' : k} ${v}`);
   parts.push(`${src.quality}p`);
@@ -97,7 +123,8 @@ function describeCues(timeline: TimelineData, start: number, end?: number): { la
   const isLyric = cues.every((c) => c.kind === 'lyric');
   const one = (c: TimelineData['cues'][number]) => {
     const who = c.speaker && timeline.speakers?.[c.speaker]?.name;
-    return `「${c.text}」${who ? `（${c.kind === 'lyric' ? '演唱' : '旁白'}：${who}）` : ''}`;
+    const index = c.srcIndex === undefined ? '' : `（原词索引 srcIndex ${c.srcIndex}）`;
+    return `「${c.text}」${who ? `（${c.kind === 'lyric' ? '演唱' : '旁白'}：${who}）` : ''}${index}`;
   };
   const shown = cues.slice(0, MAX_CUES).map(one).join('、') + (cues.length > MAX_CUES ? ` 等 ${cues.length} 条` : '');
   const kind = isLyric ? '歌词' : cues.every((c) => c.kind === 'narration') ? '旁白' : '文字';
@@ -158,6 +185,10 @@ export function buildTaskCard({ annotation: a, project, timeline, mode = 'clipbo
   if (preview.videoNote) lines.push(preview.videoNote);
   lines.push('');
   lines.push(`时间：${describeTime(a, cfg.fps)}`);
+  lines.push(...describeSong(timeline, a));
+  if (a.source.markTime !== undefined && (isRange || a.source.markTime !== a.time.start)) {
+    lines.push(`标记帧：${a.source.markTime.toFixed(3)} 秒（起草时的成片时间）`);
+  }
   if (section) lines.push(`段落：${section}`);
   if (cues) lines.push(`${cues.label}：${cues.text}`);
   lines.push(`画面位置：${describeRegion(a.region, cfg.frame)}`);
@@ -172,7 +203,7 @@ export function buildTaskCard({ annotation: a, project, timeline, mode = 'clipbo
   lines.push(a.text.trim());
   lines.push('');
   lines.push('要求：');
-  lines.push(...(mode === 'mcp' ? mcpRequirements(isRange) : clipboardRequirements(isRange)));
+  lines.push(...(mode === 'mcp' ? mcpRequirements(isRange, a.source.type, preview.changed) : clipboardRequirements(isRange)));
   lines.push(...describeReturned(a));
   return lines.join('\n');
 }
@@ -189,13 +220,19 @@ function clipboardRequirements(isRange: boolean): string[] {
   ];
 }
 
-function mcpRequirements(isRange: boolean): string[] {
+function mcpRequirements(isRange: boolean, kind: 'video' | 'live', changed?: boolean): string[] {
+  const video = kind === 'video';
   return [
-    isRange
+    changed ? '1. 先找回原片和正确的时间映射，无法确认时保留待处理状态。'
+    : video
+      ? '1. 用 studio_render_still 照抄 previewId 和 video，传成片时间核对原片。优先看标记帧，并连续复看前后动作。另查当前代码是否仍有问题。'
+    : isRange
       ? '1. 动手前先用 studio_render_still 渲染区间的起点和中间，确认问题还在；已不存在就不要改，用 studio_mark_fixed 说明并给出时间码和证据。'
       : '1. 动手前先用 studio_render_still 渲染这个时间点，确认问题还在；已不存在就不要改，用 studio_mark_fixed 说明并给出证据。',
     '2. 只改与这个问题相关的代码，不要动其他镜头。',
-    isRange
+    video
+      ? '3. 用作品自己的脚本另出带前后动作的短样片，复查改后画面并写明路径。不能用原片抽帧代替改后验证。'
+    : isRange
       ? '3. 改完用 studio_render_still 看改后的画面；动作和节奏问题可再按作品自己的渲染脚本出这个区间前后各扩 2 秒的短样片。'
       : '3. 改完用 studio_render_still 看改后的画面，确认问题解决、没有带来新问题。',
     '4. 用 studio_mark_fixed 提交：note 写改了哪些文件、为什么这样改、如何验证、还有什么没验证；files 填改动的文件；commits 只在已经提交时填，不要为了填它擅自提交。',

@@ -32,6 +32,7 @@
 // 10. 工具超时：普通工具 15 秒；studio_render_still 120 秒（冷启动浏览器 + 加载页面）。
 
 import type { ActorKind, AnnotationStatus } from './annotation.ts';
+import type { StillRequest, StillResult } from './api.ts';
 
 export const MCP_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'] as const;
 
@@ -45,12 +46,13 @@ export const MCP_DEFAULT_STATUSES: ReadonlyArray<AnnotationStatus> = ['open', 'r
 
 /** initialize 返回的工作守则（客户端会放进 AI 的上下文） */
 export const MCP_INSTRUCTIONS = [
+  '试片室项目优先用 studio_get_rehearsal 接手当前任务。查看连续画面、听辨或注明仅依据分析。仅在收到请求后用 studio_deliver_take 交回新片，不能代替创作者验收。以下为普通批注流程。',
   '这是用户本机的视频工作台。用户在工作台里看作品的画面、标出问题（批注），你负责按批注改作品代码。',
   '工作流程：',
   '1. 用 studio_list_projects，按作品目录（rootDir）对照你当前所在的目录，确定是哪个作品。',
   '2. 用 studio_list_annotations 列出待处理和被打回的批注，再用 studio_get_annotation 逐条读取任务书和改前截图。被打回过的先看打回理由。',
-  '3. 动手前先用 studio_render_still 渲染批注那一秒，确认问题还在；不在就不要改，用 studio_mark_fixed 说明并给出证据。',
-  '4. 只改与这条批注相关的代码。改完必须用 studio_render_still 看过改后的画面。',
+  '3. 动手前先用 studio_render_still 核对批注来源和画面。原视频与最新代码要分开复查。确认问题已消失可用 studio_mark_fixed 说明并给出证据。',
+  '4. 只改与这条批注相关的代码。改后用实时页或新渲染的样片验证，不能把旧视频抽帧当作改后证据。',
   '5. 用 studio_mark_fixed 把批注标为“AI 已改”，note 用中文写清改了什么、为什么、怎么验证的。',
   '规矩：你不能把批注标为已通过，验收只由用户在工作台里做。遇到 rev 冲突先重新读取批注，不要直接重试覆盖。不要安装依赖、不要全片渲染、不要覆盖成片。',
 ].join('\n');
@@ -67,6 +69,8 @@ export const MCP_TEXT = {
 // ---------- 工具 ----------
 
 export type McpToolName =
+  | 'studio_get_rehearsal'
+  | 'studio_deliver_take'
   | 'studio_list_projects'
   | 'studio_list_annotations'
   | 'studio_get_annotation'
@@ -88,6 +92,18 @@ export interface McpTool {
 const project = { type: 'string', description: '作品 id，来自 studio_list_projects' };
 
 export const MCP_TOOLS: ReadonlyArray<McpTool> = [
+  {
+    name: 'studio_get_rehearsal', title: '接手试演',
+    description: '读取试片室正在看的版本、原曲映射、有效决定、未解决的请求、前后动作与真实媒体路径。返回选定帧附近的连续抽帧。不要把抽帧当成听过原声或看过每一帧。',
+    inputSchema: {type:'object', properties:{project}, required:['project'], additionalProperties:false},
+  },
+  {
+    name: 'studio_deliver_take', title: '交回试演',
+    description: '将新渲染的同规格无声 MP4 放在本作品 incoming/ 下再调用。request 为请求编号，parent 为被修改版本的 sha256。晚到的回片只进历史。通过由创作者决定。',
+    inputSchema: {type:'object', properties:{project, request:{type:'integer'},parent:{type:'string'},
+      file:{type:'string',description:'文件名，含 .mp4，不含目录'}, label:{type:'string'},note:{type:'string',description:'改动与核查说明'}},
+      required:['project','request','parent','file','label','note'],additionalProperties:false},
+  },
   {
     name: 'studio_list_projects',
     title: '列出作品',
@@ -121,7 +137,7 @@ export const MCP_TOOLS: ReadonlyArray<McpTool> = [
     title: '读取批注',
     description:
       '读取一条批注：返回任务书全文（时间、段落、歌词、画面位置、问题、要求，被打回过的还有上次修改和打回理由）、' +
-      '结构化信息（状态、rev、previewId、variant，渲染静帧和标为已改时照抄）、以及用户标注时的改前截图。' +
+      '结构化信息（状态、rev、previewId、variant 或 video，渲染静帧和标为已改时照抄）、以及用户标注时的改前截图。' +
       '动手前必须读。',
     inputSchema: {
       type: 'object',
@@ -134,15 +150,19 @@ export const MCP_TOOLS: ReadonlyArray<McpTool> = [
     name: 'studio_render_still',
     title: '渲染静帧',
     description:
-      '用无头浏览器按磁盘上最新的代码渲染作品某一秒的高清静帧（与成片渲染环境一致），返回图片和原图路径。' +
-      '用途：动手前确认问题还在；改完后检查效果。previewId 和 variant 照抄 studio_get_annotation 给出的值。' +
-      '第一次调用要启动浏览器和加载页面，可能需要几十秒。',
+      '实时页按最新代码绘制，视频按登记的偏移从原片解码。返回图片、原图路径，视频另有片内时间和实际帧时间。' +
+      '照抄 studio_get_annotation 的 previewId 和 variant 或 video。t 总是成片时间，不要自行减偏移。视频不能验证未重新渲染的修改。',
     inputSchema: {
       type: 'object',
       properties: {
         project,
         t: { type: 'number', minimum: 0, description: '成片时间（秒）' },
-        previewId: { type: 'string', description: '实时预览页 id，默认第一个实时预览页' },
+        previewId: { type: 'string', description: '预览来源 id。处理批注必须照抄，省略时优先实时页' },
+        video: {
+          type: 'object', description: '视频批注照抄 video，用于核对路径与时间偏移',
+          properties: { path: { type: 'string' }, offset: { type: 'number' } },
+          required: ['path', 'offset'], additionalProperties: false,
+        },
         variant: {
           type: 'object',
           additionalProperties: { type: 'string' },
@@ -180,6 +200,8 @@ export const MCP_TOOLS: ReadonlyArray<McpTool> = [
 
 // ---------- 返回内容 ----------
 // 每个工具成功时的 content：
+// - studio_get_rehearsal：交接信息 JSON、目标连续帧 JPEG、按 related 顺序排列的对照 JPEG
+// - studio_deliver_take：更新后的 rev 和新试片 take，尚未验收
 // - studio_list_projects：一条 text，内容为 JSON.stringify(McpProjectItem[], null, 2)
 // - studio_list_annotations：一条 text，JSON.stringify(McpAnnotationItem[], null, 2)；没有时为 "[]"
 // - studio_get_annotation：
@@ -202,6 +224,7 @@ export type McpContent =
 
 export interface McpProjectItem {
   id: string;
+  rehearsal?: boolean;
   title: string;
   /** 作品绝对路径，正斜杠；studio.json 有问题时省略 */
   rootDir?: string;
@@ -227,16 +250,19 @@ export interface McpAnnotationInfo {
   status: AnnotationStatus;
   rev: number;
   time: { start: number; end?: number };
-  /** 实时模式批注：照抄给 studio_render_still */
+  /** 实时和视频批注都保留实际来源，照抄给 studio_render_still。 */
   previewId: string;
   variant?: Record<string, string>;
-  /** 视频模式批注时为 'video'；此时 studio_render_still 用默认实时预览页 */
+  video?: StillRequest['video'];
   sourceType: 'live' | 'video';
+  markTime?: number;
+  beforeShotTime?: number;
   /** 改前截图的磁盘绝对路径（正斜杠）；没有时省略 */
   beforeShotPath?: string;
 }
 
 export interface McpStillInfo {
+  video?: StillResult['video'];
   /** 原图磁盘绝对路径（PNG，正斜杠） */
   path: string;
   width: number;

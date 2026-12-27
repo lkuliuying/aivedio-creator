@@ -1,7 +1,7 @@
 // 一个作品的工作台：顶栏、预览舞台、批注面板、时间轴，以及快捷键（设计稿 2、4）。
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { Annotation, AnnotationCreateInput, AnnotationEditInput, AnnotationSource, AnnotationStatus, Region } from '../../shared/annotation.ts';
+import type { Annotation, AnnotationEditInput, AnnotationStatus, Region } from '../../shared/annotation.ts';
 import type { ProjectDetail, StillResult } from '../../shared/api.ts';
 import { filesUrl, liveUrl as buildLiveUrl } from '../../shared/api.ts';
 import type { PreviewSource } from '../../shared/studio-config.ts';
@@ -12,12 +12,12 @@ import { ApiRequestError, api, shotUrl, subscribeEvents } from './api.ts';
 import { PlaybackEngine } from './engine/PlaybackEngine.ts';
 import { errText, useEngineTick } from './hooks.ts';
 import type { ToastFn } from './hooks.ts';
-import { applyFilter, byTime, loopRangeOf, neighbor, upsert } from './lib/annotations.ts';
+import { applyFilter, byTime, draftInput, draftTarget, loopRangeOf, neighbor, upsert } from './lib/annotations.ts';
 import type { AnnotationFilter } from './lib/annotations.ts';
 import { buildTaskCard } from './lib/taskCard.ts';
 import { fmtTime } from './lib/time.ts';
 import { Stage } from './Stage.tsx';
-import type { CaptureFn, CompareView } from './Stage.tsx';
+import type { StageCapture, CompareView } from './Stage.tsx';
 import type { CapturedShot } from './stage/capture.ts';
 import { TimelinePanel } from './TimelinePanel.tsx';
 
@@ -70,6 +70,7 @@ function hhmmss(d: Date): string {
 }
 
 interface PendingDraft extends Draft {
+  url: string;
   shot: Promise<CapturedShot | null>;
 }
 
@@ -88,7 +89,7 @@ function WorkbenchInner({ project, timeline, picker, engine, toast, focus, onFoc
     : variantState;
   const [reloadKey, setReloadKey] = useState(0);
   const [autoReloadedAt, setAutoReloadedAt] = useState<string | null>(null);
-  const captureRef = useRef<CaptureFn | null>(null);
+  const captureRef = useRef<StageCapture | null>(null);
 
   const liveUrl = source.type === 'live'
     ? buildLiveUrl(project.filesBase, source, cfg.frame, quality, variant,
@@ -214,49 +215,41 @@ function WorkbenchInner({ project, timeline, picker, engine, toast, focus, onFoc
     onFocusHandled(focus.seq);
   }, [focus, annotations, filter, select, onFocusHandled]);
 
-  const annotationSource = (): AnnotationSource =>
-    source.type === 'live'
-      ? {
-          type: 'live',
-          previewId: source.id,
-          ...(source.variants && variant ? { variant: { [source.variants.param]: variant } } : {}),
-          quality,
-        }
-      : { type: 'video', previewId: source.id, path: source.path };
-
-  /** 新建批注：定住画面、立即截图暂存（设计稿 3.3、4.2） */
-  const startDraft = (region?: Region) => {
-    setCompareId(null);
+  /** 先绑定可见帧和来源，松开指针只补位置。换页时绝不拿新页补旧截图。 */
+  const beginDraft = () => {
+    if (compareId) { toast('请先退出对比，再标记画面'); return null; }
     engine.pause();
-    const t = Math.min(cfg.duration, engine.frame / cfg.fps);
-    engine.seek(t);
     const cap = captureRef.current;
-    const shot = cap
-      ? cap(t).catch((e: unknown) => {
-          toast(`截图失败：${errText(e)}（批注照样可以保存）`, 'error');
-          return null;
-        })
-      : Promise.resolve(null);
-    const d: PendingDraft = { id: ++draftSeq.current, region, t, shot, shotState: cap ? 'pending' : 'none' };
-    setDraft(d);
-    setSelectedId(null);
-    void shot.then((s) =>
-      setDraft((cur) => (cur && cur.id === d.id ? { ...cur, shotState: s ? 'ok' : cap ? 'failed' : 'none' } : cur)),
-    );
+    const url = liveUrl ?? videoUrl!;
+    const t = cap?.visibleTime(source.id, url);
+    if (!cap || t == null || t < 0 || t > cfg.duration) {
+      toast('目标画面尚未就绪，请等预览切换或定位完成后再标记', 'error');
+      return null;
+    }
+    const target = draftTarget(source, variant, quality, t, engine.loopRange);
+    return (region?: Region) => {
+      if (cap !== captureRef.current || cap.visibleTime(source.id, url) !== t) {
+        toast('框选期间画面已变化，请重新标记', 'error');
+        return;
+      }
+      const shot = cap.capture(t).catch((e: unknown) => {
+        toast(`截图失败：${errText(e)}（批注照样可以保存）`, 'error');
+        return null;
+      });
+      const d: PendingDraft = { ...target, id: ++draftSeq.current, region, url, shot, shotState: 'pending' };
+      setDraft(d);
+      setSelectedId(null);
+      void shot.then((s) =>
+        setDraft((cur) => (cur && cur.id === d.id ? { ...cur, shotState: s ? 'ok' : 'failed' } : cur)),
+      );
+    };
   };
+  const startDraft = () => beginDraft()?.();
 
   const saveDraft = async (text: string, linkLoop: boolean): Promise<boolean> => {
     const d = draft;
     if (!d) return false;
-    const snap = (x: number) => Math.min(cfg.duration, Math.max(0, Math.round(x * cfg.fps) / cfg.fps));
-    const loop = engine.loopRange;
-    let time: AnnotationCreateInput['time'] = { start: d.t };
-    if (linkLoop && loop) {
-      const s = snap(loop.start), e = Math.min(snap(loop.end), cfg.duration);
-      time = e > s ? { start: s, end: e } : { start: s };
-    }
-    const input: AnnotationCreateInput = { time, text: text.trim(), source: annotationSource() };
-    if (d.region) input.region = d.region;
+    const input = draftInput(d, text, linkLoop);
     let created: Annotation;
     try {
       created = await api.createAnnotation(project.id, input);
@@ -275,8 +268,10 @@ function WorkbenchInner({ project, timeline, picker, engine, toast, focus, onFoc
       }
     }
     merge(latestAnn);
-    setSelectedId(created.id);
-    setDraft(null);
+    if (draftSeq.current === d.id) {
+      setSelectedId(created.id);
+      setDraft(null);
+    }
     return true;
   };
 
@@ -323,11 +318,11 @@ function WorkbenchInner({ project, timeline, picker, engine, toast, focus, onFoc
    */
   const saveAfterShot = async (a: Annotation) => {
     const cap = captureRef.current;
-    const t = a.shots.before?.t ?? a.time.start;
+    const t = a.shots.before?.t ?? a.source.markTime ?? a.time.start;
     if (!cap) { toast('已通过；当前画面无法截图，改后截图未保存', 'error'); return; }
     if (Math.abs(engine.time - t) > 0.02) { engine.pause(); engine.seek(t); }
     try {
-      const shot = await cap(t);
+      const shot = await cap.capture(t);
       if (!shot) throw new Error(engine.outsideMedia ? '超出视频范围' : '画面还没就绪');
       merge((await api.uploadShot(project.id, a.id, 'after', shot)).annotation);
       toast('已通过，改后截图已保存');
@@ -378,6 +373,10 @@ function WorkbenchInner({ project, timeline, picker, engine, toast, focus, onFoc
     const src = a.source;
     const target = cfg.previews.find((x) => x.id === src.previewId);
     if (!target) return { text: '批注时的预览页已不在配置里', back: null };
+    if (src.type !== target.type || (src.type === 'video' && target.type === 'video' &&
+        (target.path !== src.path || (src.offset !== undefined && src.offset !== (target.offset ?? 0))))) {
+      return { text: '批注来源或视频偏移已变，请核对原片', back: null };
+    }
     if (src.previewId !== source.id) {
       return { text: `批注时用的是「${target.label}」，现在是「${source.label}」`, back: () => switchPreview(src.previewId, src.type === 'live' ? src.variant : undefined) };
     }
@@ -513,7 +512,7 @@ function WorkbenchInner({ project, timeline, picker, engine, toast, focus, onFoc
           eng.seek(Math.max(0, r.start));
           break;
         }
-        case 'KeyN': s.startDraft(undefined); break;
+        case 'KeyN': s.startDraft(); break;
         case 'KeyM': eng.setMuted(!eng.isMuted); break;
         case 'Escape':
           if (s.overlay) { setShowHelp(false); setShowWarn(false); }
@@ -617,9 +616,10 @@ function WorkbenchInner({ project, timeline, picker, engine, toast, focus, onFoc
           mediaKey={reloadKey}
           annotations={annotations}
           selectedId={selectedId}
-          draftRegion={draft?.region ?? null}
+          draftRegion={draft && draft.url === (liveUrl ?? videoUrl) && draft.source.previewId === source.id &&
+            Math.abs(engine.time - draft.t) < 1 / cfg.fps ? draft.region ?? null : null}
           captureRef={captureRef}
-          onPickRegion={(r) => startDraft(r)}
+          beginDraft={beginDraft}
           onSelect={select}
           compare={compareView}
         />
