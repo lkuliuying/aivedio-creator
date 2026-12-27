@@ -1,0 +1,33 @@
+{
+  "summary": "月色里的纸船 · 取自测试短文「风起了。窗台上的纸船飘进月色，越过鳞次栉比的屋顶。」",
+  "duration": 6,
+  "width": 640,
+  "height": 360,
+  "fps": 24,
+  "shots": [
+    {
+      "title": "风起窗边",
+      "start": 0,
+      "end": 3
+    },
+    {
+      "title": "越过屋顶",
+      "start": 3,
+      "end": 6
+    }
+  ],
+  "cues": [
+    {
+      "kind": "voice",
+      "text": "风起了，纸船飘进月色。",
+      "start": 0.25
+    },
+    {
+      "kind": "ambience",
+      "text": "风声",
+      "start": 0,
+      "duration": 6
+    }
+  ],
+  "draw": "const s=Math.min(t/3,1),p=Math.max(0,(t-3)/3),x=140+365*p,y=220-132*s+16*Math.sin(t*3);\n  const fill=(col,...ps)=>{ctx.fillStyle=col;ctx.beginPath();ps.forEach(([a,b])=>ctx.lineTo(a,b));ctx.closePath();ctx.fill()};\n  const rect=(c,...a)=>{ctx.fillStyle=c;ctx.fillRect(...a)};\n  const light=ctx.createLinearGradient(0,0,0,360);light.addColorStop(0,'#182139');light.addColorStop(1,'#796581');rect(light,0,0,w,h);\n  for(let i=0;i<45;i++){ctx.globalAlpha=.65+.3*Math.sin(t+i);rect('#fcdea4',(i*563)%640,(i*i*17)%209,1.5,1.5)}\n  ctx.globalAlpha=1;ctx.fillStyle='#ffe7b7';ctx.beginPath();ctx.arc(504,80,46,0,7);ctx.fill();\n  for(let d=0;d<2;d++)for(let i=0;i<12;i++){\n    const a=i*82-42-t*9*(1+d),b=182+57*d+Math.sin(18*i+d)*39;\n    rect(d?'#252941':'#343a59',a,b+3,80,210);\n    fill(d?'#161c30':'#282d4b',[a-6,b+8],[a+33,b-26],[a+83,b+8]);\n    for(let j=0;j<3;j++)if((i+j+d)%4)rect('#e6a66c',a+12+j*21,b+24,9,16)\n  }\n  if(t<3){\n    rect('#131d2f',0,0,30,h);rect('#131d2f',342,0,13,h);rect('#131d2f',0,267,w,120);\n    rect('#a77d72',0,262,w,9);\n    fill('#b57361',[0,0],[140,0],[78+Math.sin(t*5)*21,130],[87,260],[0,275])\n  }\n  ctx.save();ctx.translate(x,y);ctx.scale(1-.47*p,1-.47*p);ctx.rotate(.12*Math.sin(3*t)-.12);\n  fill('#f4d094',[-83,-20],[78,-25],[40,27],[-46,27]);\n  fill('#fff3d2',[-58,-3],[-5,-57],[51,-3]);fill('#dc945e',[-4,-57],[15,-11],[50,-4]);\n  fill('#ffebbc',[-83,-20],[40,27],[-47,27]);fill('#edac79',[78,-25],[41,27],[-23,4]);ctx.restore()"
+}

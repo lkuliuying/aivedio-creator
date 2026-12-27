@@ -1,0 +1,26 @@
+{
+  "summary": "风筝 · 为八秒原声编排，拨弦时低飞，和声响起后升高，余音时停留。",
+  "duration": 8,
+  "width": 640,
+  "height": 360,
+  "fps": 24,
+  "shots": [
+    {
+      "title": "河岸",
+      "start": 0,
+      "end": 2
+    },
+    {
+      "title": "升空",
+      "start": 2,
+      "end": 5
+    },
+    {
+      "title": "晚霞",
+      "start": 5,
+      "end": 8
+    }
+  ],
+  "cues": [],
+  "draw": "const fill=(c,...pts)=>{ctx.fillStyle=c;ctx.beginPath();for(const [a,b] of pts)ctx.lineTo(a,b);ctx.closePath();ctx.fill()};\n  const sky=ctx.createLinearGradient(0,0,0,360);sky.addColorStop(0,'#7199a4');sky.addColorStop(.76,'#ffe2af');sky.addColorStop(1,'#f0b573');ctx.fillStyle=sky;ctx.fillRect(0,0,w,h);\n  ctx.fillStyle='#fff4c4';ctx.beginPath();ctx.arc(467,118,46,0,7);ctx.fill();\n  for(let i=0;i<6;i++){\n    let x=i*176-60-t*12,y=52+31*(i%3);fill('#ffffff5c',[x-88,y+5],[x+34,y-6],[x+95,y],[x+210,y+5]);\n  }\n  for(let d=0;d<3;d++){\n    const p=[];for(let i=0;i<=660;i+=6)p.push([i,201+d*27+Math.sin(i/75+d)*24+10*Math.sin(i/29+d*2)]);\n    fill(['#ae9786','#707e75','#3c625c'][d],...p,[660,360],[0,360])\n  }\n  fill('#eaaf7c',[0,284],[640,284],[640,360],[0,360]);\n  for(let i=0;i<65;i++){ctx.fillStyle='#fff3c0';ctx.fillRect(425+103*Math.sin(i*17+t*.71),286+i*1.15,15+Math.cos(t+i)*10,1)}\n  fill('#24423e',[0,242],[164,334],[326,347],[358,360],[0,360]);\n  let k=1-Math.pow(1-Math.min(t/6,1),2),x=112+248*k+7*Math.sin(t*2),y=235-167*k+Math.sin(t*4)*6+(t<2?7*Math.cos(t*Math.PI*4):0);\n  ctx.strokeStyle='#fff0b7';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(42,296);ctx.quadraticCurveTo(x*.8,y+106,x,y);ctx.stroke();\n  ctx.save();ctx.translate(x,y);ctx.rotate(.23+.15*Math.sin(t*2));ctx.scale(1.18-.33*k,1.18-.33*k);\n  fill('#dc5137',[0,-36],[-39,-4],[0,50],[39,-4]);fill('#ffd695',[0,-36],[0,50],[39,-4]);\n  fill('#a82f29',[0,50],[-39,-4],[0,4]);fill('#ff9552',[0,50],[39,-4],[0,4]);\n  for(let i=0;i<7;i++){const a=Math.sin(t*4-i*.75)*i*1.8,b=55+11*i;fill(i%2?'#ea5e36':'#f9e4af',[a-6,b-3],[a+6,b+3],[a+6,b-3],[a-6,b+3])}\n  ctx.restore()"
+}
