@@ -122,3 +122,7 @@ npm run server -- --projects-root "D:\Videos"
 | `npm test` | 运行类型检查及前后端测试，完整测试需要浏览器、Git 和 FFmpeg 工具 |
 
 如果后端使用其他端口，可在启动 Vite 前设置 `STUDIO_PORT`，让开发服务器将请求代理到对应端口。
+
+## 开源协议
+
+本项目采用 [MIT 许可证](LICENSE)。

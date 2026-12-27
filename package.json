@@ -2,6 +2,7 @@
   "name": "videocut-studio",
   "private": true,
   "version": "0.0.1",
+  "license": "MIT",
   "type": "module",
   "description": "代码绘制视频工作台（本地自用）",
   "engines": {
