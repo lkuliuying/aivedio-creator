@@ -1,0 +1,220 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rmdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { createAgentBridge, type AgentOptions } from './agents.ts';
+
+const session = '019ac44e-318a-79ea-b24d-c95736c7093e';
+const prompt = '半秒后再举杯。\n"雨夜" & %PATH% | @() $变量 <脚本> /model';
+const answer = '镜头 甲 丨《晚雨》';
+const opts: AgentOptions = {
+  cwd: process.cwd(), prompt, mode: 'make', agent: 'codex',
+  signal: new AbortController().signal, onProgress() {},
+};
+
+// 使用独立的本地 Node 子进程，走完整的 stdin/stdout、退出状态和取消逻辑。
+// 测试不查找本机 CLI，不接触令牌、用户配置和网络。
+function fake(script: string, quota: object | null = { rateLimits: { primary: { usedPercent: 15 } } }) {
+  return createAgentBridge(() => ({
+    file: process.execPath,
+    prefix: ['-e', `
+      const assert = require('node:assert/strict');
+      const args = process.argv.slice(1);
+      const valueOf = key => args[args.indexOf(key) + 1];
+      const emit = data => process.stdout.write(JSON.stringify(data) + '\\r\\n');
+      const session = ${JSON.stringify(session)};
+      const prompt = ${JSON.stringify(prompt)};
+      const answer = ${JSON.stringify(answer)};
+      if (args.includes('status') || args.includes('--status')) {
+        if (args.includes('auth')) emit({loggedIn:true,authMethod:'claude.ai',subscriptionType:'pro'});
+        else if (args.includes('--status')) console.log('Google AI Pro');
+        else console.log('Logged in using ChatGPT');
+        process.exit(0);
+      }
+      if (args.includes('app-server')) {
+        const quota = ${JSON.stringify(quota)};
+        if (!quota) process.exit(2);
+        require('node:readline').createInterface({input:process.stdin}).on('line', raw => {
+          const msg = JSON.parse(raw);
+          if (msg.method === 'initialize') emit({id:msg.id,result:{}});
+          else if (msg.method === 'account/rateLimits/read') emit({id:msg.id,result:quota});
+          else assert.equal(msg.method, 'initialized');
+        });
+      } else {
+      const input = require('node:fs').readFileSync(0, 'utf8');
+      assert.ok(!args.includes(prompt));
+      assert.ok(!args.some(v => v.includes('dangerously')));
+      ${script}
+      }
+    `, '--'],
+  }));
+}
+
+test('Codex 能在中文和空格路径中通过 stdin 交办及恢复，处理分块与没有换行的最后一条', async t => {
+  const cwd = await mkdtemp(join(tmpdir(), '试片室 交办 '));
+  t.after(() => rmdir(cwd));
+  const updates: string[] = [];
+  const bridge = fake(`
+    assert.match(process.cwd(), /试片室 交办 /);
+    assert.equal(input, prompt);
+    assert.equal(valueOf('--sandbox'), 'workspace-write');
+    assert.ok(args.includes('--ignore-user-config'));
+    assert.ok(args.includes('web_search="disabled"'));
+    assert.equal(valueOf('--disable'), 'shell_tool');
+    assert.deepEqual(args.slice(-3), ['resume', session, '-']);
+    const schemaFile = valueOf('--output-schema');
+    assert.ok(require('node:path').isAbsolute(schemaFile));
+    assert.ok(!schemaFile.startsWith(process.cwd()));
+    const schema = JSON.parse(require('node:fs').readFileSync(schemaFile, 'utf8'));
+    for (const obj of [schema, schema.properties.shots.items, schema.properties.cues.items]) {
+      assert.equal(obj.additionalProperties, false);
+      assert.deepEqual(obj.required, Object.keys(obj.properties));
+    }
+    assert.equal(schema.properties.draw.type, 'string');
+    assert.deepEqual(schema.properties.cues.items.properties.kind.enum, ['voice','ambience','effect']);
+    emit({type:'thread.started',thread_id:session});
+    emit({type:'turn.started'});
+    emit({type:'error',message:'connection lost, retrying'});
+    emit({type:'item.completed',item:{type:'reasoning',text:'private'}});
+    emit({type:'item.started',item:{type:'file_change'}});
+    const data = Buffer.from(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:answer}})+'\\n');
+    const splitAt = data.indexOf(Buffer.from(answer))+1;
+    process.stdout.write(data.subarray(0,splitAt));
+    setTimeout(() => {
+      process.stdout.write(data.subarray(splitAt));
+      process.stdout.write(JSON.stringify({type:'turn.completed'}));
+    }, 10);
+  `);
+  const result = await bridge.runAgent({ ...opts, session, cwd, onProgress: s => updates.push(s) });
+  assert.deepEqual(result, { text: answer, session });
+  assert.deepEqual(updates, ['已接单，正在构思', '正在修改工作副本']);
+});
+
+test('Claude 只读讨论使用受限模式，以最终结果为准，支持会话恢复', async () => {
+  const bridge = fake(`
+    assert.equal(input,prompt);
+    assert.equal(valueOf('--resume'), session);
+    assert.ok(args.includes('--restricted') && args.includes('--strict-mcp-config'));
+    assert.equal(valueOf('--permission-mode'), 'plan');
+    assert.equal(valueOf('--tools'), 'Read,Glob,Grep');
+    assert.ok(args.includes('--verbose'));
+    emit({type:'system',subtype:'init',session_id:session});
+    emit({type:'assistant',message:{content:[{type:'text',text:'draft'}]}});
+    emit({type:'result',subtype:'success',is_error:false,result:answer});
+    emit({type:'system',subtype:'task_notification'});
+  `);
+  assert.deepEqual(await bridge.runAgent({ ...opts, agent: 'claude', mode: 'chat', session }), { text: answer, session });
+});
+
+test('Antigravity 用单条 NDJSON 发送多行文本，按 result.response 和 conversation_id 收片', async () => {
+  const bridge = fake(`
+    assert.equal(input.trim().split('\\n').length,1);
+    assert.deepEqual(JSON.parse(input), {event:'user',message:{content:prompt}});
+    assert.equal(valueOf('--input-format'),'stream-json');
+    assert.equal(valueOf('--output-format'),'stream-json');
+    assert.equal(valueOf('--conversation'),session);
+    assert.ok(JSON.parse(valueOf('--settings')).permissions.deny.includes('mcp(*)'));
+    emit({event:'init',conversation_id:session});
+    emit({event:'step_update',step_update:{step_type:'agent_response',text_delta:'draft'}});
+    emit({event:'result',result:{status:'SUCCESS',conversation_id:session,response:answer}});
+  `);
+  assert.deepEqual(await bridge.runAgent({ ...opts, agent: 'agy', session }), { text: answer, session });
+});
+
+test('三种 Agent 新会话都能返回自己的会话 ID', async () => {
+  const bridge = fake(`
+    assert.ok(!args.includes('resume') && !args.includes('--resume') && !args.includes('--conversation'));
+    if (args.includes('exec')) {
+      assert.equal(valueOf('--sandbox'),'read-only');
+      assert.ok(!args.includes('--output-schema'));
+      emit({type:'thread.started',thread_id:session});
+      emit({type:'item.completed',item:{type:'agent_message',text:answer}});
+      emit({type:'turn.completed'});
+    } else if (args.includes('--print')) {
+      emit({type:'result',subtype:'success',result:answer,session_id:session});
+    } else {
+      assert.ok(JSON.parse(valueOf('--settings')).permissions.deny.includes('write_file(*)'));
+      emit({event:'result',result:{conversation_id:session,status:'SUCCESS',response:answer}});
+    }
+  `);
+  for (const agent of ['codex','claude','agy'] as const) {
+    assert.deepEqual(await bridge.runAgent({ ...opts, agent, mode: 'chat' }), { text: answer, session });
+  }
+});
+
+test('失败事件、截断、非零退出和无效会话不会登记为成功或暴露错误原文', async () => {
+  const run = (script: string, agent: AgentOptions['agent']) => fake(script).runAgent({ ...opts, agent });
+  await assert.rejects(run("emit({type:'turn.failed',error:{message:'quota exceeded secret'}})", 'codex'), /额度(?!.*secret)/);
+  await assert.rejects(run("emit({type:'item.completed',item:{type:'agent_message',text:'partial'}})", 'codex'), /未能完成/);
+  await assert.rejects(run("emit({type:'result',subtype:'success',is_error:true,result:'not logged in'})", 'claude'), /登录/);
+  await assert.rejects(run("emit({event:'result',result:{status:'ERROR',error:'permission denied'}})", 'agy'), /权限/);
+  await assert.rejects(run("emit({event:'result',result:{status:'SUCCESS',response:answer}});process.exitCode=1", 'agy'), /未能完成/);
+  await assert.rejects(fake('').runAgent({ ...opts, session: '--remote' }), /会话编号/);
+});
+
+test('可取消运行中的任务及尚未启动的任务，不影响其他子进程', { timeout: 15000 }, async () => {
+  const controller = new AbortController();
+  const input = { ...opts, signal: controller.signal, onProgress: () => controller.abort() };
+  const bridge = fake("emit({type:'turn.started'}); setTimeout(()=>process.exit(1),10000)");
+  await assert.rejects(bridge.runAgent(input), { name: 'AbortError' });
+  await assert.rejects(bridge.runAgent(input), { name: 'AbortError' });
+});
+
+test('探测只读版本号，单个命令缺失不影响其余结果', async () => {
+  const bridge = createAgentBridge(id => {
+    if (id === 'agy') throw new Error('missing');
+    return { file: process.execPath, prefix: ['-e', "if (process.argv[1] === '--version') console.log('1.2.3')", '--'] };
+  });
+  const agents = await bridge.detectAgents();
+  assert.deepEqual(agents.map(a => [a.id, a.available, a.version]), [
+    ['codex', true, '1.2.3'], ['claude', true, '1.2.3'], ['agy', false, undefined],
+  ]);
+});
+
+test('明确检测到按量计费渠道时，拒绝交办且错误不包含原始认证信息', async () => {
+  const bridge = createAgentBridge(() => ({
+    file: process.execPath,
+    prefix: ['-e', `
+      if (process.argv.includes('auth')) console.log(JSON.stringify({loggedIn:true,authMethod:'api_key',private:'secret'}));
+      else console.log('Logged in using an API key secret');
+    `, '--'],
+  }));
+  for (const agent of ['codex', 'claude', 'agy'] as const) {
+    await assert.rejects(bridge.runAgent({ ...opts, agent }), /按量计费(?!.*secret)/);
+  }
+});
+
+test('Codex 收到明确限额或额外使用信号，拦截并停止交办', async () => {
+  const unused = 'throw new Error("不应派发模型请求")';
+  const limits = [
+    { rateLimits: { rateLimitReachedType: 'rate_limit_reached' } },
+    { rateLimits: { limitReached: true, primary: { usedPercent: 97 } } },
+    { rateLimitsByLimitId: { codex: { secondary: { usedPercent: 100 } } } },
+    { rateLimitsByLimitId: { codex: { primary: { usedPercent: 104 } } } },
+  ];
+  for (const quota of limits) {
+    await assert.rejects(fake(unused, quota).runAgent(opts), /已达上限，未发送任务/);
+  }
+  await assert.rejects(fake(unused, { rateLimits: { usingCredits: true } }).runAgent(opts), /额外计费/);
+});
+
+test('Codex 只使用当前订阅，不误判未超限、有余额或独立审查桶耗尽', async () => {
+  const quota = { rateLimitsByLimitId: {
+    codex: { primary: { usedPercent: 96 }, credits: { hasCredits: true } },
+    review: { primary: { usedPercent: 100 } },
+  }};
+  const script = `
+    assert.ok(args.includes('exec'));
+    assert.ok(args.includes('--ignore-user-config'));
+    emit({type:'thread.started',thread_id:session});
+    emit({type:'item.completed',item:{type:'agent_message',text:answer}});
+    emit({type:'turn.completed'});
+  `;
+  const updates: string[] = [];
+  const input: AgentOptions = { ...opts, mode: 'chat', onProgress: s => updates.push(s) };
+  assert.equal((await fake(script, quota).runAgent(input)).text, answer);
+  assert.deepEqual(updates, []);
+  assert.equal((await fake(script, null).runAgent(input)).text, answer);
+  assert.match(updates[0], /无法读取用量/);
+});

@@ -1,0 +1,276 @@
+import assert from 'node:assert/strict';
+import { cp, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { exists } from '../server/storage.ts';
+import type { ProjectPatch } from '../shared/desktop.ts';
+import { Library } from './library.ts';
+import { ffmpeg } from './media.ts';
+
+// 所有写回、撤销与断链验证都只针对测试中创建的临时副本。
+async function fixture(t: TestContext) {
+  const root = await mkdtemp(join(tmpdir(), 'videocut-library-'));
+  t.after(() => rm(root, {recursive:true, force:true, maxRetries:3}));
+  const file = join(root,'假作品 🐇');
+  await cp(resolve(import.meta.dirname,'../fixtures/demo-project'),file,{recursive:true});
+  const lib = new Library(join(root,'作品库'));
+  const link = {title:'小样', kind:'linked' as const, file};
+  return {root, file, link, lib};
+}
+
+async function exampleVideo(file: string) {
+  await ffmpeg(['-f','lavfi','-i','color=c=navy:s=64x48:r=10:d=1','-f','lavfi','-i','anullsrc=d=1',
+    '-c:v','libx264','-c:a','aac',file]);
+}
+
+async function candidate(lib: Library, id: string, jobId: string) {
+  const work = await lib.prepare(id,jobId);
+  await writeFile(join(work,'result.mp4'),'test-only');
+  await lib.update(id, p => {
+    p.versions.push({id:jobId, jobId, created:Date.now(), label:jobId, path:'jobs/' + jobId + '/work/result.mp4'});
+  });
+  return work;
+}
+
+test('草稿、授权和进度按作品持久化；并发保存不会丢失任务，窗口不能替换内部字段', async t => {
+  const {lib} = await fixture(t);
+  const a = await lib.create({title:'同名',kind:'idea',brief:'暴雨之后'});
+  const b = await lib.create({title:'同名',kind:'article',brief:'随笔'});
+  assert.notEqual(a.id,b.id);
+  await Promise.all([
+    lib.patch(a.id,{position:1.5,team:[{agent:'agy',role:'分镜'}],autonomy:'ask'}),
+    lib.update(a.id,p => { p.jobs.push({id:'A',type:'chat',prompt:'讨论',status:'done',created:1}); }),
+    lib.patch(a.id,{grants:[{service:'图片工具',category:'图片'}],brief:'暴雨中的一朵花',stage:'sample'}),
+  ]);
+  const restart = new Library(lib.root);
+  const [first,second] = await restart.list();
+  assert.equal(first.id,a.id);
+  assert.equal(first.brief,'暴雨中的一朵花');
+  assert.equal(first.autonomy,'ask');
+  assert.equal(first.jobs[0].id,'A');
+  assert.equal(first.position,1.5);
+  assert.equal(first.grants[0].service,'图片工具');
+  assert.deepEqual(second.grants,[]);
+  for (const field of ['source','id','jobs','versions','assets','live','updated','__proto__']) {
+    await assert.rejects(lib.patch(a.id,{[field]:'x'} as ProjectPatch), /保留字段/);
+  }
+  await assert.rejects(lib.patch(a.id,{selected:'abc'}),/版本/);
+  await assert.rejects(lib.patch(a.id,{position:NaN}),/无效/);
+  assert.deepEqual(await restart.get(a.id),first);
+});
+
+test('关联与复制彼此独立，导入旧作时间轴；隔离审片不改原作，重定位后保留草稿', async t => {
+  const {root, file, link, lib} = await fixture(t);
+  const p = await lib.create(link);
+  assert.equal(p.source,await realpath(file));
+  assert.equal(p.legacy,true);
+  assert.equal(p.live,'src/index.html');
+  assert.ok(p.shots.length);
+  assert.equal(p.tracks[0].kind,'original');
+  assert.equal(p.assets[0].path,'source/song.mp3');
+  await lib.patch(p.id,{brief:'保留这版',grants:[{service:'工具甲',category:'语音'}]});
+  const copy = await lib.create({...link,copy:true});
+  assert.notEqual(copy.source,p.source);
+  assert.deepEqual(copy.grants,[]);
+  const legacy = await lib.legacyDir(p.id);
+  await writeFile(join(legacy,'studio','my-note.txt'),'审片记录');
+  assert.equal(await lib.legacyDir(p.id),legacy);
+  assert.equal(await exists(join(file,'studio','my-note.txt')),false);
+  const moved = join(root,'移动后');
+  await rename(file,moved);
+  assert.deepEqual((await lib.get(p.id)).missing,[p.source]);
+  assert.equal((await lib.get(copy.id)).missing,undefined);
+  assert.equal(await exists(await lib.resolve(copy.id,copy.assets[0].path)),true);
+  const relinked = await lib.relink(p.id,moved);
+  assert.equal(relinked.missing,undefined);
+  assert.equal(relinked.brief,'保留这版');
+  assert.equal(relinked.grants[0].service,'工具甲');
+  assert.equal(await lib.resolve(p.id,p.assets[0].path),join(await realpath(moved),'song.mp3'));
+  await assert.rejects(lib.relink(copy.id,moved),/关联/);
+});
+
+test('音频与视频导入独立副本；保留内置声音，新增音轨可调整增益与起点', async t => {
+  const {file, root, lib} = await fixture(t);
+  const mp4 = join(root,'全片.mp4');
+  await exampleVideo(mp4);
+  const p = await lib.create({kind:'video',title:'短片',file:mp4});
+  await rm(mp4);
+  assert.equal(p.selected,p.versions[0].id);
+  assert.equal(p.versions[0].width,64);
+  assert.equal(p.versions[0].path,p.assets[0].path);
+  assert.equal(p.assets[0].hasAudio,true);
+  assert.equal(p.tracks.length,0);
+  assert.ok(await exists(await lib.resolve(p.id,p.versions[0].path)));
+  for (const kind of ['music','narration'] as const) {
+    const input = await lib.create({kind,title:'原声',file:join(file,'song.mp3')});
+    const a = input.assets[0];
+    assert.equal(input.tracks[0].assetId,a.id);
+    assert.ok(a.duration! > 0);
+    const work = await lib.prepare(input.id,'first');
+    assert.deepEqual(await readFile(join(work,a.path)),await readFile(join(file,'song.mp3')));
+  }
+  const extra = await lib.addAsset(p.id,join(file,'song.mp3'));
+  const [original,track] = (await lib.get(p.id)).tracks;
+  assert.equal(original.assetId,p.assets[0].id);
+  assert.equal(original.kind,'original');
+  assert.equal(track.assetId,extra.id);
+  await lib.patch(p.id,{tracks:[{...track,gain:.5,start:.45}]});
+  await lib.update(p.id, state => {
+    state.versions.push({...state.versions[0], id:'alternative', label:'原始声音', tracks:[]});
+  });
+  const alternative = await lib.patch(p.id,{selected:'alternative'});
+  assert.deepEqual(alternative.tracks,[]);
+  const previous = await lib.patch(p.id,{selected:p.selected});
+  assert.equal(previous.tracks[0].gain,.5);
+  assert.equal(previous.tracks[0].start,.45);
+  await lib.patch(p.id,{tracks:[{...track,gain:2}]});
+  await assert.rejects(lib.patch(p.id,{tracks:[{...track,gain:2.1}]}),/音轨/);
+  await assert.rejects(lib.patch(p.id,{tracks:[{...track,start:-1}]}),/音轨/);
+});
+
+test('各版分镜单独保存，切换时尊重显式提交的分镜和混音，包括空数组', async t => {
+  const {lib, link} = await fixture(t);
+  const p = await lib.create(link);
+  const shotA = {id:'1',title:'雨前',start:0,end:3};
+  const shotB = {...shotA,title:'雨后'};
+  const edit = {...shotA,title:'修改后的雨前'};
+  await candidate(lib,p.id,'A');
+  await candidate(lib,p.id,'B');
+  await lib.update(p.id, state => {
+    for (const version of state.versions) {
+      version.shots = [version.id === 'A' ? shotA : shotB];
+      version.tracks = p.tracks;
+    }
+  });
+  await lib.patch(p.id,{selected:'A'});
+  await lib.patch(p.id,{shots:[edit]});
+  const restart = new Library(lib.root);
+  const b = await restart.patch(p.id,{selected:'B'});
+  assert.deepEqual(b.shots,[shotB]);
+  assert.deepEqual(b.versions[0].shots,[edit]);
+  assert.deepEqual((await restart.patch(p.id,{selected:'A'})).shots,[edit]);
+  const cleared = await restart.patch(p.id,{selected:'B',shots:[],tracks:[]});
+  assert.deepEqual(cleared.shots,[]);
+  assert.deepEqual(cleared.tracks,[]);
+  const a = await restart.patch(p.id,{selected:'A',shots:[shotA]});
+  assert.deepEqual(a.shots,[shotA]);
+  assert.deepEqual(a.tracks,p.tracks);
+  assert.deepEqual((await restart.patch(p.id,{selected:'B'})).shots,[]);
+});
+
+test('旧作视频含原声时不叠加独立音源；缺少某份预览仍可播放其余预览', async t => {
+  const {file, link, lib} = await fixture(t);
+  const config = join(file,'studio','studio.json');
+  const json = JSON.parse(await readFile(config,'utf8'));
+  json.previews.push(
+    {type:'video',id:'missing',label:'丢失',path:'missing.mp4'},
+    {type:'video',id:'available',label:'可用',path:'sample.mp4'});
+  await writeFile(config,JSON.stringify(json));
+  await exampleVideo(join(file,'sample.mp4'));
+  const p = await lib.create(link);
+  assert.equal(p.versions.find(v => v.id === p.selected)?.label,'可用');
+  assert.equal(p.tracks.length,0);
+  assert.ok(p.assets.some(a => a.type === 'audio'));
+  assert.deepEqual(p.missing,['source/missing.mp4']);
+});
+
+test('制作目录隔离；只允许写回采用版，发生冲突时整批不变，备份可跨重启撤销', async t => {
+  const {file, link, lib} = await fixture(t);
+  const {id} = await lib.create(link);
+  const original = join(file,'src/index.html');
+  const before = await readFile(original,'utf8');
+  const a = await candidate(lib,id,'A');
+  const b = await candidate(lib,id,'B');
+  await writeFile(join(a,'src/index.html'),'方案甲');
+  await writeFile(join(a,'src/scene.js'),'新镜头');
+  await writeFile(join(a,'storyboard.json'),'{}');
+  await writeFile(join(a,'director-scene.html'),'候选版内部使用的绘制入口');
+  await writeFile(join(a,'studio/studio.json'),'覆盖测试');
+  assert.equal(await readFile(join(b,'src/index.html'),'utf8'),before);
+  await assert.rejects(lib.sync(id,'A',true),/已采用/);
+  await lib.patch(id,{selected:'A'});
+  const plan = await lib.sync(id,'A',false);
+  assert.deepEqual(plan.files.sort(),['src/index.html','src/scene.js']);
+  assert.equal(await readFile(original,'utf8'),before);
+  await writeFile(original,'另一个编辑器修改');
+  const conflict = await lib.sync(id,'A',true);
+  assert.deepEqual(conflict.conflicts,['src/index.html']);
+  assert.equal(await exists(join(file,'src/scene.js')),false);
+  await writeFile(original,before);
+  const applied = await lib.sync(id,'A',true);
+  assert.equal(await readFile(join(applied.backup!,'src/index.html'),'utf8'),before);
+  assert.equal(await readFile(original,'utf8'),'方案甲');
+  assert.equal(await exists(join(file,'result.mp4')),false);
+  assert.equal(await exists(join(file,'storyboard.json')),false);
+  assert.equal((await lib.sync(id,'A',true)).files.length,0);
+  const restart = new Library(lib.root);
+  await writeFile(original,'手动编辑');
+  await assert.rejects(restart.restore(id),/又有修改/);
+  assert.equal(await readFile(original,'utf8'),'手动编辑');
+  await writeFile(original,'方案甲');
+  await restart.restore(id);
+  assert.equal(await readFile(original,'utf8'),before);
+  assert.equal(await exists(join(file,'src/scene.js')),false);
+  await assert.rejects(restart.restore(id),/没有/);
+});
+
+test('下一版继承采用版源码，未同步修改不会丢失，连续写回以上次成功写入为基准', async t => {
+  const {file, link, lib} = await fixture(t);
+  const {id} = await lib.create(link);
+  const src = 'src/index.html';
+  const a = await candidate(lib,id,'A');
+  await writeFile(join(a,src),'甲');
+  await lib.update(id, p => {
+    p.jobs.push({id:'未选版时交办',type:'make',prompt:'原作修改',status:'queued',created:1});
+  });
+  await lib.patch(id,{selected:'A'});
+  const queued = await lib.prepare(id,'未选版时交办');
+  assert.equal(await readFile(join(queued,src),'utf8'),await readFile(join(file,src),'utf8'));
+  const b = await candidate(lib,id,'B');
+  assert.equal(await readFile(join(b,src),'utf8'),'甲');
+  await lib.patch(id,{selected:'B'});
+  assert.deepEqual((await lib.sync(id,'B',true)).files,[src]);
+  assert.equal(await readFile(join(file,src),'utf8'),'甲');
+  const c = await candidate(lib,id,'C');
+  await writeFile(join(c,src),'乙');
+  await lib.patch(id,{selected:'C'});
+  assert.deepEqual((await lib.sync(id,'C',true)).conflicts,[]);
+  assert.equal(await readFile(join(file,src),'utf8'),'乙');
+  await lib.restore(id);
+  assert.equal(await readFile(join(file,src),'utf8'),'甲');
+});
+
+test('拒绝越界路径和 Windows 目录联接；工作副本排除凭据、依赖和审片私有数据', async t => {
+  const {root, file, link, lib} = await fixture(t);
+  const {id} = await lib.create(link);
+  const privateFiles = ['.env','.mcp.json','.npmrc','AGENTS.md','src/private.pem','src/credentials.json',
+    'src/client_secret_local.json','studio/private.json'];
+  const assets = ['src/type.woff2','src/模型.glb','src/动画.lottie','src/丛林材质.ktx2'];
+  for (const name of [...privateFiles,...assets]) await writeFile(join(file,name),'test');
+  await mkdir(join(file,'node_modules'));
+  await writeFile(join(file,'node_modules','a.js'),'test');
+  const work = await candidate(lib,id,'A');
+  assert.ok(await exists(join(work,'studio/studio.json')));
+  for (const name of [...privateFiles,'node_modules']) assert.ok(!await exists(join(work,name)),name);
+  for (const name of assets) assert.ok(await exists(join(work,name)),name);
+  await writeFile(join(work,'src/credentials.json'),'generated config');
+  await lib.patch(id,{selected:'A'});
+  assert.deepEqual((await lib.sync(id,'A',false)).files,[]);
+  for (const ref of ['../video.mp4','media/../../video.mp4','media/a.mp4:b','media/NUL','source/studio/studio.json','project.json']) {
+    await assert.rejects(lib.resolve(id,ref));
+  }
+  await assert.rejects(lib.get('../x'));
+  await assert.rejects(lib.prepare(id,'..'));
+  await assert.rejects(lib.prepare(id,'A'));
+  const outside = join(root,'其他目录');
+  await mkdir(outside);
+  await writeFile(join(outside,'a.mp4'),'test');
+  await symlink(outside,join(work,'link'),'junction');
+  await assert.rejects(lib.resolve(id,'jobs/A/work/link/a.mp4'),/联接/);
+  await mkdir(join(work,'unsafe'));
+  await writeFile(join(work,'unsafe/a.js'),'test');
+  await symlink(outside,join(file,'unsafe'),'junction');
+  await assert.rejects(lib.sync(id,'A',true),/联接/);
+  assert.equal(await exists(join(outside,'a.js')),false);
+});
