@@ -142,7 +142,7 @@ function Tile({ project: p, open }: { project: Project; open: () => void }) {
       <span>{kinds[p.kind]}</span>
       <i>·</i>
       <span>{when(p.updated)}</span>
-      {p.tracks.length > 0 && <SpeakerHigh title={'含 ' + p.tracks.length + ' 条混音轨'} />}
+      {p.tracks.length > 0 && <span title={'含 ' + p.tracks.length + ' 条混音轨'} style={{ display: 'inline-flex' }}><SpeakerHigh /></span>}
       {(p.versions.length > 0 || p.shots.length > 0) && <span className="dd-tile-counts">
         {p.versions.length > 0 ? p.versions.length + '版' : ''}
         {p.versions.length > 0 && p.shots.length > 0 ? ' · ' : ''}
