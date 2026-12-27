@@ -1,0 +1,65 @@
+import type { AgentId, Job, Kind, Project, ProjectPatch, Track, TrackKind, Version } from '../../../shared/desktop.ts';
+
+export const kinds: Record<Kind, string> = {
+  music: '歌曲 MV', narration: '已有旁白', article: '文章改编', idea: '一句灵感', linked: '已有工程', video: '视频',
+};
+export const agents: Record<AgentId, string> = {
+  codex: 'Codex', claude: 'Claude Code', agy: 'Antigravity',
+};
+export const tracks: Record<TrackKind, string> = {
+  original: '原声', voice: '配音', music: '配乐', ambience: '环境音', effect: '动作音效',
+};
+export function balanceTracks(input: Track[]):Track[] {
+  const voice = input.some(t => t.kind === 'voice' && !t.muted && t.gain > 0);
+  const levels = {original:voice ? .48 : .9,voice:1,music:voice ? .22 : .65,ambience:.2,effect:.48};
+  return input.map(t => t.muted || !t.gain ? t : {...t,gain:levels[t.kind]});
+}
+export const stages: Record<Project['stage'], string> = {
+  idea: '创意', sample: '样片', film: '全片', approved: '已定稿',
+};
+export const running = (job: Job) => ['queued', 'running'].includes(job.status);
+export const selected = (p: Project) => p.versions.find(v => v.id === p.selected);
+export const linked = (p:Project) => p.source && !p.source.replaceAll('\\','/').endsWith('/' + p.id + '/source');
+export const basename = (path: string) => path.split(/[/\\]/).pop() || path;
+export const stamp = (version: Version) =>
+  [version.width && version.height ? version.width + ' × ' + version.height : '',
+    version.fps ? Number(version.fps.toFixed(2)) + ' fps' : '',
+    version.duration ? version.duration.toFixed(1) + ' 秒' : ''].filter(Boolean).join('   ·   ');
+
+export type Run = <T>(task: () => Promise<T>, message?: string) => Promise<T | undefined>;
+export type Common = {
+  project: Project;
+  patch: (values: ProjectPatch) => Promise<Project | undefined>;
+  update: (task: () => Promise<Project>) => Promise<Project | undefined>;
+  run: Run;
+};
+export function sessionFor(p: Project, agent:AgentId) {
+  return p.jobs.findLast(j => j.agent === agent && j.type === 'chat' && !!j.session)?.session;
+}
+export function mergeProjects(previous:Project[] | undefined, incoming: Project[]) {
+  const fresh = new Map(incoming.map(p => [p.id,p]));
+  for (const item of previous ?? []) {
+    const remote = fresh.get(item.id);
+    if (!remote || item.updated > remote.updated) fresh.set(item.id,item);
+  }
+  return [...fresh.values()];
+}
+export const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
+  .replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+export const jobLabel = (job: Job) => job.type === 'export' ? '成片导出' : job.type === 'preview' ? '生成预览'
+  : (job.agent ? agents[job.agent] : '团队') + (job.type === 'chat' ? ' · 讨论' : ' · 制作');
+
+export const states: Record<Job['status'], string> = {
+  queued: '排队中', running: '进行中', done: '已完成', cancelled: '已取消', interrupted: '已中断',
+  error: '未完成', waiting: '待确认',
+};
+export function currentShot(p: Project, version: Version | undefined, time: number) {
+  const shots = version?.id !== p.selected && version?.shots ? version.shots : p.shots;
+  const index = shots.findIndex((shot, i) => shot.start <= time && (shot.end > time || (i === shots.length - 1 && shot.end === time)));
+  return { shots, index, shot: shots[index] };
+}
+export function adopt(version: Version, position: number): ProjectPatch {
+  const seconds = Math.min(position, version.duration ?? Infinity);
+  return { selected: version.id, position: seconds, ...(version.shots && { shots: version.shots }),
+    ...(version.tracks && {tracks:version.tracks}) };
+}

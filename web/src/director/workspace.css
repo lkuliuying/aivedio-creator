@@ -1,0 +1,173 @@
+/* A single player stays mounted while the stage moves between grid areas. */
+.dd-work {display:flex;flex-direction:column;flex:1;min-height:0;position:relative}
+.dd-work>.dd-top {display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);padding:0 20px 0 10px;gap:12px}
+.dd-breadcrumb,.dd-views,.dd-version-line,.dd-shot-top,.dd-panels,.dd-submit,.dd-pin,.dd-recipients,.dd-feed-title {
+  display:flex;align-items:center;min-width:0;gap:8px;
+}
+.dd-breadcrumb {gap:5px}
+.dd-breadcrumb .dd-mark {margin-right:2px;width:22px}
+.dd button.dd-title {min-width:0;font-size:14px;color:var(--dd-ink);gap:7px}
+.dd-title b,.dd-version-line b,.dd-current-shot,.dd-shot-top>b,.dd-strip b,.dd-version-button strong {
+  min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.dd button.dd-title svg,.dd-version-line button.dd-text svg {font-size:14px;color:var(--dd-muted)}
+.dd .dd-views {gap:2px;padding:3px;background:#101113;border-radius:9px}
+.dd .dd-views button {background:none;border:0;min-height:31px;padding:5px clamp(10px,1.15vw,20px);color:#b8bac0}
+.dd .dd-views button[aria-pressed=true] {background:#303033;color:var(--dd-gold);box-shadow:0 1px 4px #0004}
+.dd .dd-export {margin-left:7px;background:#2b2c30;color:var(--dd-ink);padding:6px 15px}
+.dd-desk {
+  flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) var(--dd-rail);
+  grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"info panel" "player panel" "shots panel";
+}
+.dd .dd-version-line {grid-area:info;padding:6px calc(var(--dd-pad) - 4px);color:var(--dd-soft);gap:10px}
+.dd .dd-version-line>button.dd-text {min-width:0;max-width:46%;color:#ecebed;padding-left:5px}
+.dd-version-line>small {flex:none;font-size:12px;color:var(--dd-muted)}
+.dd-version-line .dd-actions {flex:none}
+.dd .dd-version-line .dd-actions button.dd-text {font-size:12px}
+.dd-current-shot {border-left:1px solid var(--dd-line);padding-left:13px;color:var(--dd-soft);font-size:12px}
+.dd-stage {grid-area:player;min-height:0;min-width:0;margin:0 var(--dd-pad)}
+.dd-stage:has(.dp-title) {margin-bottom:var(--dd-pad)}
+.dd-rail {grid-area:panel;display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--dd-panel);border-left:1px solid var(--dd-edge)}
+.dd-work.folded .dd-desk {grid-template-columns:minmax(0,1fr) 0}
+.dd-work.folded .dd-rail {display:none}
+.dd-work.board {--dd-rail:clamp(340px,32vw,482px)}
+.board .dd-desk {grid-template-areas:"shots player" "shots panel";grid-template-rows:clamp(170px,29vh,332px) minmax(0,1fr)}
+.board .dd-version-line,.cinema .dd-version-line,.cinema .dd-shots,.cinema .dd-rail {display:none}
+.board .dd-stage {margin:0;background:var(--dd-panel);border-left:1px solid var(--dd-edge);padding:11px 15px 0}
+.cinema .dd-desk {display:block;background:#000}
+.cinema .dd-stage {height:100%;margin:0}
+.cinema>.dd-top {position:absolute;left:0;right:0;top:0;background:linear-gradient(#090a0bd9,#090a0b90,transparent);border:none;padding-bottom:10px;transition:opacity .22s}
+.cinema.idle>.dd-top {opacity:0;pointer-events:none}
+.cinema .dd-views {background:#131416d9}
+.dd-shots {grid-area:shots;min-height:0;min-width:0;padding:1px var(--dd-pad) max(10px,1.55vh);display:flex;flex-direction:column}
+.dd .dd-shot-top {gap:14px;min-height:35px;font-size:13px;margin-bottom:4px}
+.dd-shot-top small,.dd-shot-top .dd-actions {flex:none}
+.dd-shot-top .dd-actions {gap:1px}
+.dd .dd-shot-top .dd-icon {width:28px;height:28px;min-height:0}
+.dd .dd-shot-top .dd-icon svg {font-size:15px}
+.dd .dd-shot-top .dd-text {font-size:12px}
+.dd-strip {
+  display:grid;grid-auto-flow:column;grid-auto-columns:clamp(92px,min(16%,15vh),198px);
+  gap:7px;min-width:0;overflow-x:auto;overscroll-behavior:contain;
+}
+.dd-strip button,.dd button.dd-version-button {
+  display:flex;flex-direction:column;align-items:stretch;gap:5px;min-width:0;padding:2px;
+  text-align:left;border:2px solid transparent;border-radius:7px;background:none;
+}
+.dd-strip button[aria-current=true],.dd-strip button[aria-current=true]:hover:not(:disabled) {border-color:var(--dd-gold);color:var(--dd-gold)}
+.dd-strip button:focus-visible {outline-offset:-2px}
+.dd-shot-image {background:#090a0c;border-radius:4px;aspect-ratio:16/9;display:grid;place-items:center;position:relative;overflow:hidden;color:var(--dd-muted)}
+.dd-shot-image :is(canvas,img) {width:100%;height:100%;position:absolute;inset:0;object-fit:contain}
+.dd-shot-image i,.dd-shot-image time {position:absolute;left:5px;bottom:5px;color:#fff;font:11px var(--dd-code);padding:2px 4px;border-radius:3px;background:#0d0e11a8}
+.dd-shot-image time {left:auto;right:5px}
+.dd-shot-image>span {font:28px var(--dd-code);color:#62636a}
+.dd-shot-detail {display:none}
+.desk .dd-shots {container-type:inline-size}
+@container (min-width:760px) {
+  .dd-strip:has(.dd-shot-detail) {grid-auto-columns:minmax(0,1fr)}
+  .dd-strip:has(.dd-shot-detail) button {display:grid;grid-template-columns:min(43%,15vh) minmax(0,1fr);align-items:center;gap:12px}
+  .dd-strip:has(.dd-shot-detail) button[aria-current=true] {background:#2a241e;border-color:#725435}
+  .dd-shot-detail {display:grid;gap:5px;align-items:center;min-width:0}
+  .dd-shot-detail time {color:var(--dd-soft);font-size:11px;overflow:hidden;text-overflow:ellipsis}
+}
+.board .dd-shots {padding:19px var(--dd-pad)}
+.board .dd-shot-top {margin-bottom:16px;font-size:17px}
+.board .dd-strip {grid-auto-flow:row;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:16px 14px;overflow:auto;align-content:start}
+.board .dd-strip button {padding:6px 6px 10px;justify-content:flex-start}
+.board .dd-strip button[aria-current=true] {background:#222223;border-color:#856b4b}
+.board .dd-strip button b {font-size:14px;margin:4px 4px 0}
+.board .dd-strip button small {padding:0 4px;white-space:normal;line-height:1.6;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.dd-board-empty {flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:var(--dd-soft);font-size:13px}
+.dd-board-empty h3 {font-size:17px;color:var(--dd-ink)}
+.dd-panels {flex:none;border-bottom:1px solid var(--dd-edge);justify-content:space-around;gap:4px;padding:0 13px}
+.dd .dd-panels button {flex:1;border:0;background:transparent;border-radius:0;color:var(--dd-soft);height:47px;position:relative;font-size:14px}
+.dd .dd-panels button[aria-pressed=true] {color:var(--dd-gold)}
+.dd .dd-panels button[aria-pressed=true]::after {content:"";position:absolute;bottom:-1px;width:30px;height:2px;background:currentColor}
+.dd-panels i {position:absolute;top:11px;right:calc(50% - 22px);width:6px;height:6px;border-radius:50%;background:var(--dd-gold)}
+.dd-panel-scroll,.dd-feed {min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;padding:18px var(--dd-pad)}
+.dd-panel-scroll {display:flex;flex-direction:column;gap:14px}
+.dd-panel-scroll>* {flex:none;min-width:0}
+.dd-panel-scroll label,.dd-panel-scroll input {font-size:13px}
+.dd-feed-title {justify-content:space-between;margin-bottom:18px}
+.dd-feed-title b {font-size:16px}
+.dd .dd-feed-title button {font-size:12px}
+.dd-feed p,.dd-version p {user-select:text;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.9;color:#dedee0}
+.dd-intent>div {display:flex;align-items:center;gap:7px;font-size:12px;color:var(--dd-soft);margin-bottom:10px}
+.dd-intent>div svg {color:var(--dd-gold)}
+.dd-intent p {font-size:14px}
+.dd-starters {margin-top:24px;display:grid;justify-items:start;gap:9px}
+.dd-starters small {max-width:100%;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.dd-starters button {font-size:13px;color:#d5d6d9;border-color:#35363a;background:#202124;gap:18px}
+.dd .dd-starters button svg {color:var(--dd-muted);font-size:15px}
+.dd-message {padding:0 0 26px}
+.dd-message p {font-size:14px}
+.dd-message .dd-request {background:#2b2c30;border-radius:10px 10px 3px 10px;padding:10px 13px;margin:0 0 22px auto;line-height:1.7;color:var(--dd-ink);max-width:94%;width:fit-content}
+.dd-message .dd-between {margin-bottom:8px}
+.dd-message strong {font-size:13px;color:var(--dd-gold);letter-spacing:.015em}
+.dd-message .dd-row {margin-top:10px}
+.dd-message .dd-row button {font-size:12px}
+.dd-marks {margin-top:18px;border-top:1px solid var(--dd-line);padding:13px 0;font-size:13px}
+.dd-marks b {display:block;margin-bottom:8px}
+.dd .dd-marks button {display:flex;width:100%;gap:10px;align-items:baseline;justify-content:flex-start;white-space:pre-wrap;overflow-wrap:anywhere;text-align:left;border:0;background:transparent;padding:7px 3px}
+.dd-marks time {color:var(--dd-gold);font-size:11px;flex:none}
+.dd-compose {padding:9px 14px 16px;flex:none;background:var(--dd-panel)}
+.dd-recipients {gap:3px;flex-wrap:wrap;margin:0 0 8px}
+.dd .dd-recipients button {font-size:12px;color:var(--dd-soft);min-height:26px;line-height:1.35;padding:4px 7px;background:transparent;border:0}
+.dd .dd-recipients button[aria-pressed=true] {color:#eee;background:#303134}
+.dd .dd-recipients button[aria-pressed=true]::before {content:"";background:var(--dd-gold);border-radius:50%;width:5px;height:5px}
+.dd-input {border-radius:11px;border:1px solid #404145;background:#131416;padding:12px;transition:border-color .16s}
+.dd-input:focus-within {border-color:#b58a58}
+.dd .dd-input textarea {padding:0;border:0;background:transparent;border-radius:0;line-height:1.72;resize:none;display:block}
+.dd-pin {color:var(--dd-gold);font-size:12px;gap:5px;margin-bottom:7px}
+.dd-pin time {font-size:11px}
+.dd-pin .dd-icon {margin-left:auto}
+.dd-submit {margin-top:12px;justify-content:flex-end;gap:6px}
+.dd .dd-submit button {padding:7px 11px}
+.dd .dd-submit .dd-text {margin-right:auto;padding:5px;font-size:12px}
+.dd-member {padding:11px 0;border-bottom:1px solid var(--dd-edge)}
+.dd-member b {margin-right:auto}
+.dd-member input {margin-top:6px}
+.dd-autonomy,.dd-grant {display:grid;gap:6px}
+.dd-autonomy button {text-align:left;white-space:normal;justify-content:space-between;padding:11px}
+.dd-autonomy small,.dd-version small {display:block;font-size:12px;line-height:1.7;margin-top:4px}
+.dd-version {display:grid;gap:7px;padding-bottom:16px;border-bottom:1px solid var(--dd-line)}
+.dd button.dd-version-button {flex-direction:row;align-items:center;justify-content:flex-start;gap:10px;border-width:1px;padding:6px;width:100%}
+.dd button.dd-version-button[aria-pressed=true] {background:#312a23;border-color:#6f573e}
+.dd-version-button span {min-width:0}
+.dd-version-button strong {display:block}
+.dd-version-button img {width:32%;aspect-ratio:16/9;border-radius:4px;object-fit:cover}
+.dd-version :is(summary,p) {font-size:13px;cursor:pointer}
+.dd-version .dd-row {gap:6px}
+.dd-version .dd-row button {font-size:12px;padding:5px 10px;min-height:29px}
+.dd-note {padding:10px 13px;border:1px solid #554737;border-radius:9px;background:#2b2621}
+.dd-note p {font-size:13px;line-height:1.8;overflow-wrap:anywhere;margin:3px 0}
+.dd-note .dd-row {margin-top:10px}
+.dd .dd-warning {color:var(--dd-negative);font-size:13px}
+.dd-warning,.dd-path,.dd-sync {overflow-wrap:anywhere;user-select:text}
+.dd-path,.dd-sync {font-size:13px;line-height:1.9}
+.dd-path {color:var(--dd-soft)}
+@media(max-width:1160px) {
+  .dd .dd-submit {gap:4px}
+  .dd .dd-submit button {font-size:12px;padding:7px}
+  .dd .dd-submit .dd-text {padding:5px 0}
+  .dd .dd-recipients button {padding:4px 6px;font-size:11px}
+  .dd-input {padding:10px}
+}
+@media(max-width:960px) {
+  .dd .dd-views button:not([aria-pressed=true]) span,.dd-tasks-button span {display:none}
+  .board .dd-strip {grid-template-columns:repeat(auto-fill,minmax(185px,1fr))}
+}
+@media(max-height:760px) {
+  .dd-work>.dd-top {min-height:50px}
+  .dd .dd-version-line {padding-block:2px}
+  .dd .dd-shot-top {margin-bottom:2px;min-height:29px}
+  .dd .dd-panels button {height:39px}
+  .dd .dd-input textarea {height:54px}
+  .dd-compose {padding-top:5px;padding-bottom:12px}
+  .dd .dd-submit {margin-top:8px}
+  .dd-pin {margin-bottom:1px}
+  .dd .dd-pin .dd-icon {height:24px;min-height:24px}
+  .dd-feed,.dd-panel-scroll {padding-top:12px}
+  .dd .dd-feed-title {margin-bottom:12px}
+  .dd-work.board .dd-input textarea {height:43px}
+}
