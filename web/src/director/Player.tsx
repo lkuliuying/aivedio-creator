@@ -1,6 +1,6 @@
 import {
   useCallback, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useMemo,
-  useReducer, useRef, useState, type PointerEvent, type Ref,
+  useReducer, useRef, useState, type CSSProperties, type PointerEvent, type Ref,
 } from 'react';
 import {
   ArrowsIn, CaretLeft, CaretRight, Columns, FilmSlate, Pause, Play, Repeat, Selection,
@@ -13,7 +13,7 @@ import { selection } from '../rehearsal/playerTime.ts';
 import { currentShot, kinds, message, running } from './model.ts';
 import { follow, onFrame, rectangle, type Point, type Rect } from './playback.ts';
 import { resumeMix, Stem, usePeaks } from './playerAudio.tsx';
-import { IconButton } from './ui.tsx';
+import { frameOf, IconButton } from './ui.tsx';
 import './player.css';
 
 export type PlayerHandle = {
@@ -66,6 +66,7 @@ function TitleFrame({ project, audio, progress }: { project: Project; audio?: st
   };
   return <div className="dp-title">
     <div aria-hidden className="dp-lights" />
+    <div aria-hidden className="dp-gate-corners" />
     <div className="dp-opening">
       <span>{kinds[project.kind]}</span>
       <h2>{project.title}</h2>
@@ -74,8 +75,8 @@ function TitleFrame({ project, audio, progress }: { project: Project; audio?: st
         {bars.map((bar, i) => <i key={i} style={{ height: pct(bar) }} className={i / bars.length <= progress ? 'past' : ''} />)}
       </div>}
       {project.live ? <button type="button" onClick={preview} disabled={working}>
-        <FilmSlate size={18}/>{working ? '正在生成预览…' : '生成工程预览'}</button>
-        : <small>{audio ? '播放原声，选一段开始构思画面' : '在对话中说说第一幕，或直接交给团队试拍'}</small>}
+        <FilmSlate size={17} />{working ? '正在生成预览…' : '生成工程预览'}</button>
+        : <small>{audio ? '播放原声，选一段开始构思画面' : '在右侧对话中构思第一幕，或直接交给团队试拍'}</small>}
       {error && <div role="alert">{error}</div>}
     </div>
   </div>;
@@ -332,11 +333,17 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
     } else seek(at);
   }
   function releaseDrag() { drag.current = null; setDraw(undefined); wake(); }
+
   const volume = engine.isMuted ? 0 : engine.currentVolume;
   const marks = project.marks.filter(m => m.versionId === version?.id && m.time <= duration);
-  const pending = armed && !draw && '在画面上拖出批注范围，Esc 取消';
+  const { shots: timelineShots } = currentShot(project, version, time);
+  const shotCuts = duration > 0
+    ? timelineShots.map(s => s.start).filter(t => t > 0.02 && t < duration - 0.02)
+    : [];
+  const pending = armed && !draw && '框选批注模式 · 在画面上拖动框出区域，Esc 取消';
   const labels = viewed !== 'single' && other;
   const overlay = immersive && idle && !armed;
+
   return <div className={'dp-player' + (immersive ? ' cinema' : '') + (compact ? ' compact' : '') + (overlay ? ' idle' : '')}
     onPointerMove={wake} onPointerDown={wake} onFocus={wake} onPointerCancel={releaseDrag}>
     {stems.map(stem => <Stem key={stem.track.id + stem.asset.id} {...stem} primary={!version && original === stem} engine={engine}
@@ -359,57 +366,23 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
         {beyond && <div className="dp-end">对照版本已结束</div>}
       </div>}
       {viewed === 'wipe' && <div className="dp-divider" style={{ left: pct(divider) }}
-        onPointerDown={e => { drag.current = {type: 'wipe'}; e.currentTarget.setPointerCapture(e.pointerId); }}
+        onPointerDown={e => { drag.current = { type: 'wipe' }; e.currentTarget.setPointerCapture(e.pointerId); }}
         onPointerMove={e => {
           if (drag.current?.type !== 'wipe') return;
           const rect = e.currentTarget.parentElement!.getBoundingClientRect();
           setDivider(clamp((e.clientX - rect.left) / rect.width, 0, 1));
-        }} onPointerUp={releaseDrag}><span><CaretLeft/><CaretRight/></span></div>}
+        }} onPointerUp={releaseDrag}><span><CaretLeft weight="bold" /><CaretRight weight="bold" /></span></div>}
       {labels && <div className="dp-labels">
-        {viewed !== 'other' && <span>A　{version?.label}</span>}
-        <span>B　{other.label}{short && '　至 ' + fmtTime2(otherDuration)}</span>
+        {viewed !== 'other' && <span className="dp-tag-a"><i>A</i>{version?.label}</span>}
+        <span className="dp-tag-b"><i>B</i>{other.label}{short && ' · 至 ' + fmtTime2(otherDuration)}</span>
       </div>}
-      {(error || tip || pending) && <div role="status" className="dp-toast">
+      {(error || tip || pending) && <div role="status" className={'dp-toast' + (error ? ' error' : '')}>
         {error || tip || pending}{error && <button title="关闭提示" onClick={() => setError('')}><X /></button>}
       </div>}
     </div>
     {(duration > 0 || version || immersive) && <div className="dp-controls">
-      <div className="dp-tools">
-        <div className="dp-info">
-          <time>{fmtTime2(time)}</time><span>/</span><time>{fmtTime2(duration)}</time>
-          {other && <div className="dp-compare" role="group" aria-label="同声对比">
-            <button title={'只看当前版本 · 1　' + version?.label} aria-pressed={viewed === 'single'} onClick={() => changeMode('single')}>A</button>
-            <button title={'只看对照版 · 2　按住 Q 暂看　' + other.label} aria-pressed={viewed === 'other'} onClick={() => changeMode('other')}>B</button>
-            <button title="并排对比" aria-label="并排对比" aria-pressed={viewed === 'split'} onClick={() => changeMode('split')}><Columns /></button>
-            <button title="卷帘对比" aria-label="卷帘对比" aria-pressed={viewed === 'wipe'} onClick={() => changeMode('wipe')}><SquareHalf /></button>
-          </div>}
-        </div>
-        <div className="dp-transport">
-          <IconButton title="上一帧　←" disabled={!duration} onClick={() => step(-1)}><CaretLeft weight="bold"/></IconButton>
-          <IconButton className="dp-toggle" title={paused ? '播放　空格' : '暂停　空格'} disabled={!duration} onClick={toggle}>
-            {paused ? <Play weight="fill"/> : <Pause weight="fill"/>}</IconButton>
-          <IconButton title="下一帧　→" disabled={!duration} onClick={() => step(1)}><CaretRight weight="bold"/></IconButton>
-        </div>
-        <div className="dp-options">
-          <IconButton title={loop ? '清除循环　L' : '循环当前镜头　L'} onClick={toggleLoop} disabled={!duration} aria-pressed={!!loop}>
-            <Repeat weight="bold"/></IconButton>
-          {version && <IconButton title="框选批注　D" aria-pressed={armed} onClick={mark}><Selection /></IconButton>}
-          <button className="dp-rate" title="切换播放速度" onClick={() => {
-            const speeds = [1, 1.25, 1.5, 2, .25, .5, .75]; setSpeed(speeds[(speeds.indexOf(speed) + 1) % speeds.length]);
-          }}>{speed}×</button>
-          <div className="dp-sound">
-            <IconButton title={volume ? '静音　M' : '开启声音　M'} onClick={() => {
-              if (!engine.currentVolume) engine.setVolume(1);
-              engine.setMuted(!!volume);
-            }}>{volume ? <SpeakerHigh/> : <SpeakerSlash/>}</IconButton>
-            <input type="range" aria-label="播放音量" min={0} max={1} step={.01} value={volume}
-              onChange={e => { engine.setVolume(e.currentTarget.valueAsNumber); engine.setMuted(false); }} />
-          </div>
-          {immersive && onExit && <IconButton title="退出放映　Esc" onClick={onExit}><ArrowsIn/></IconButton>}
-        </div>
-      </div>
       {duration > 0 && <div className="dp-time" role="slider" tabIndex={0} aria-label="播放位置" aria-valuenow={time}
-        aria-valuemin={0} aria-valuemax={duration} aria-valuetext={fmtTime2(time)} title="拖动定位，按住 Shift 拖动设置循环"
+        aria-valuemin={0} aria-valuemax={duration} aria-valuetext={fmtTime2(time)} title="拖动定位，按住 Shift 拖动设置循环区间"
         onPointerDown={e => {
           if (e.button !== 0) return;
           drag.current = { type: 'scrub', from: point(e).x * duration, select: e.shiftKey };
@@ -417,12 +390,56 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
           timeline(e);
         }} onPointerMove={timeline} onPointerUp={releaseDrag} onPointerLeave={() => setHover(undefined)}>
         <div className="dp-rail">
-          {loop && <span className="dp-span" style={{ left: pct(loop.start / duration), width: pct((loop.end - loop.start) / duration) }}/>}
-          <div className="dp-elapsed" style={{ width: pct(time / duration) }}/>
-          {marks.map(mark => <i key={mark.id} style={{ left: pct(mark.time / duration) }} />)}
+          {shotCuts.map((cut, idx) => <b key={idx} className="dp-cut" style={{ left: pct(cut / duration) }} />)}
+          {loop && <span className="dp-span" style={{ left: pct(loop.start / duration), width: pct((loop.end - loop.start) / duration) }} />}
+          <div className="dp-elapsed" style={{ width: pct(time / duration) }} />
+          {marks.map(m => <i key={m.id} title={fmtTime2(m.time) + ' · ' + m.text} style={{ left: pct(m.time / duration) }} />)}
         </div>
-        {hover !== undefined && <time style={{ left: 'clamp(38px, ' + pct(hover / duration) + ', 100% - 38px)' }}>{fmtTime2(hover)}</time>}
+        {hover !== undefined && <time style={{ left: 'clamp(52px, ' + pct(hover / duration) + ', 100% - 52px)' }}>
+          {fmtTime2(hover)}<span>{frameOf(hover, fps)}</span>
+        </time>}
       </div>}
+      <div className="dp-tools">
+        <div className="dp-info">
+          <time className="dp-tc-now">{fmtTime2(time)}</time>
+          <span className="dp-tc-sep">/</span>
+          <time className="dp-tc-total">{fmtTime2(duration)}</time>
+          {duration > 0 && <em className="dp-frame">{frameOf(time, fps)}</em>}
+          {other && <div className="dp-compare" role="group" aria-label="同声对比">
+            <button className="dp-cmp-a" title={'只看当前版本 · 1　' + version?.label} aria-pressed={viewed === 'single'} onClick={() => changeMode('single')}>A</button>
+            <button className="dp-cmp-b" title={'只看对照版 · 2　按住 Q 暂看　' + other.label} aria-pressed={viewed === 'other'} onClick={() => changeMode('other')}>B</button>
+            <button title="并排对比" aria-label="并排对比" aria-pressed={viewed === 'split'} onClick={() => changeMode('split')}><Columns /></button>
+            <button title="卷帘对比" aria-label="卷帘对比" aria-pressed={viewed === 'wipe'} onClick={() => changeMode('wipe')}><SquareHalf /></button>
+          </div>}
+        </div>
+        <div className="dp-transport">
+          <IconButton title="上一帧　←" disabled={!duration} onClick={() => step(-1)}><CaretLeft weight="bold" /></IconButton>
+          <IconButton className="dp-toggle" title={paused ? '播放　空格' : '暂停　空格'} disabled={!duration} onClick={toggle}>
+            {paused ? <Play weight="fill" /> : <Pause weight="fill" />}
+          </IconButton>
+          <IconButton title="下一帧　→" disabled={!duration} onClick={() => step(1)}><CaretRight weight="bold" /></IconButton>
+        </div>
+        <div className="dp-options">
+          <IconButton title={loop ? '清除循环　L' : '循环当前镜头　L'} onClick={toggleLoop} disabled={!duration} aria-pressed={!!loop}>
+            <Repeat weight="bold" />
+          </IconButton>
+          {version && <IconButton title="框选批注　D" aria-pressed={armed} onClick={mark}><Selection /></IconButton>}
+          <button className="dp-rate" title="切换播放速度" onClick={() => {
+            const speeds = [1, 1.25, 1.5, 2, .25, .5, .75];
+            setSpeed(speeds[(speeds.indexOf(speed) + 1) % speeds.length]);
+          }}>{speed}×</button>
+          <div className="dp-sound">
+            <IconButton title={volume ? '静音　M' : '开启声音　M'} onClick={() => {
+              if (!engine.currentVolume) engine.setVolume(1);
+              engine.setMuted(!!volume);
+            }}>{volume ? <SpeakerHigh /> : <SpeakerSlash />}</IconButton>
+            <input type="range" aria-label="播放音量" min={0} max={1} step={.01} value={volume}
+              style={{ '--vol': pct(volume) } as CSSProperties}
+              onChange={e => { engine.setVolume(e.currentTarget.valueAsNumber); engine.setMuted(false); }} />
+          </div>
+          {immersive && onExit && <IconButton title="退出放映　Esc" onClick={onExit}><ArrowsIn /></IconButton>}
+        </div>
+      </div>
     </div>}
   </div>;
 }
