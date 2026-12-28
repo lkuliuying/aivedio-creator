@@ -1,5 +1,6 @@
 import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
+import { MotionConfig } from 'motion/react';
 import { App } from './App.tsx';
 import './styles.css';
 
@@ -12,11 +13,13 @@ const DevAgentation = import.meta.env.DEV
 
 createRoot(el).render(
   <StrictMode>
-    {window.studio ? <Suspense fallback={null}><Director /></Suspense> : <App />}
-    {DevAgentation ? (
-      <Suspense fallback={null}>
-        <DevAgentation />
-      </Suspense>
-    ) : null}
+    <MotionConfig reducedMotion="user">
+      {window.studio ? <Suspense fallback={null}><Director /></Suspense> : <App />}
+      {DevAgentation ? (
+        <Suspense fallback={null}>
+          <DevAgentation />
+        </Suspense>
+      ) : null}
+    </MotionConfig>
   </StrictMode>,
 );

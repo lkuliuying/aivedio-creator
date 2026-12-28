@@ -26,9 +26,17 @@
   background:transparent;
   color:#c8ccd4;
   cursor:pointer;
-  transition:background .13s,color .13s;
+  transition:
+    background-color var(--dur-hover, 140ms) ease,
+    color var(--dur-hover, 140ms) ease,
+    transform var(--dur-press, 120ms) var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
 }
-.rp-player button:hover {color:white;background:#ffffff11}
+.rp-player button:active:not(:disabled) {transform:scale(0.97)}
+.rp-player .rp-transport button:active:not(:disabled),
+.rp-player .rp-play:active:not(:disabled) {transform:scale(0.94)}
+@media (hover: hover) and (pointer: fine) {
+  .rp-player button:hover {color:white;background:#ffffff11}
+}
 .rp-player button:focus-visible {outline:2px solid var(--rp-key);outline-offset:2px}
 .rp-player svg {display:block;flex:none;width:18px;height:18px}
 .rp-player time {font:12px var(--rp-code);font-variant-numeric:tabular-nums}
@@ -69,7 +77,9 @@
 .rp-transport button:first-child,.rp-transport button:last-child {color:#a0a6af;margin-inline:5px}
 .rp-transport button[aria-pressed="true"] {color:var(--rp-key)}
 .rp-transport .rp-play {color:#121417;background:#f2f2f3;min-height:32px;width:32px;border-radius:50%;padding:0;margin:0 4px}
-.rp-transport .rp-play:hover {background:var(--rp-key);color:#121417}
+@media (hover: hover) and (pointer: fine) {
+  .rp-transport .rp-play:hover {background:var(--rp-key);color:#121417}
+}
 .rp-play svg {width:16px;height:16px}
 .rp-options {justify-content:flex-end;gap:4px}
 .rp-options button {font-size:12px}
@@ -101,13 +111,15 @@
 .rp-strip span {flex:1;background-size:1400% auto;box-shadow:inset 1px 0 #0003}
 .rp-wave {display:block;background:#23343d}
 .rp-selection {position:absolute;top:27px;bottom:-1px;border-block:1px solid #f1c989d9;box-shadow:0 0 0 6000px #070a1073;clip-path:inset(0 -4000px);pointer-events:none}
-.rp-selection span {pointer-events:auto;position:absolute;width:5px;top:-1px;bottom:-1px;background:var(--rp-key);cursor:ew-resize;display:grid;place-items:center}
+.rp-selection span {pointer-events:auto;position:absolute;width:5px;top:-1px;bottom:-1px;background:var(--rp-key);cursor:ew-resize;display:grid;place-items:center;transition:background-color var(--dur-hover, 140ms) ease}
 .rp-selection span::before {content:"";height:12px;width:1px;background:#896841}
 .rp-selection [data-edge="in"] {right:100%;border-radius:3px 0 0 3px}
 .rp-selection [data-edge="out"] {left:100%;border-radius:0 3px 3px 0}
 .rp-selection span::after {content:"";position:absolute;inset:0 0 0 -9px}
 .rp-selection [data-edge="out"]::after {inset:0 -9px 0 0}
-.rp-selection span:hover {background:#ffe6b9}
+@media (hover: hover) and (pointer: fine) {
+  .rp-selection span:hover {background:#ffe6b9}
+}
 .rp-selection.rp-free {opacity:.45;box-shadow:none}
 .rp-context {position:absolute;inset:25px 0 -2px;border-inline:2px solid #91debb;background:#94d7c21a;pointer-events:none;box-shadow:inset 0 2px #91debb}
 .rp-needle {position:absolute;top:18px;bottom:-4px;background:white;width:1px;pointer-events:none;box-shadow:0 0 3px #0008}
@@ -125,7 +137,9 @@
 .rp-cinema :is(.rp-controls,.rp-exit,.rp-versions,.rp-divider svg) {transition:opacity .22s ease}
 .rp-cinema .rp-exit,.rp-versions {position:absolute;top:clamp(14px,2.6vw,32px);background:#101215cc;backdrop-filter:blur(15px);color:white;display:flex;align-items:center;border-radius:8px;gap:3px;box-shadow:0 1px 8px #0002;padding:4px;font-size:13px}
 .rp-cinema .rp-exit {right:clamp(14px,2.6vw,36px);height:40px;gap:8px;padding:0 11px}
-.rp-cinema .rp-exit:hover {background:#2d333ae8}
+@media (hover: hover) and (pointer: fine) {
+  .rp-cinema .rp-exit:hover {background:#2d333ae8}
+}
 .rp-exit kbd {font:11px var(--rp-code);background:#ffffff16;border:1px solid #ffffff24;border-radius:4px;padding:3px 5px}
 .rp-versions {left:clamp(14px,2.6vw,36px);max-width:calc(100% - 220px);overflow:auto}
 .rp-versions button {padding:0 11px 0 8px;height:32px}
@@ -177,4 +191,9 @@
 }
 @container (max-width:355px) {
   .rp-transport button:first-child,.rp-options .rp-fold {display:none}
+}
+@media (prefers-reduced-motion: reduce) {
+  .rp-player button:active:not(:disabled),
+  .rp-player .rp-transport button:active:not(:disabled),
+  .rp-player .rp-play:active:not(:disabled) {transform:none}
 }

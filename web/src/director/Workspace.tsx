@@ -1,10 +1,13 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import {
   ArrowsOutSimple, CaretDown, CaretLeft, ChatTeardropText, Check, Export, FilmSlate,
   SidebarSimple, SlidersHorizontal, SquaresFour, UsersThree, WarningCircle,
 } from '@phosphor-icons/react';
 import type { AgentInfo, Job, Kind, Mark as Annotation, Project, Version } from '../../../shared/desktop.ts';
+import { INLINE_REVEAL_VARIANTS, PANEL_VARIANTS } from '../lib/motion.ts';
+import { SlideThumb, TabUnderline } from '../lib/motionUi.tsx';
 import { AudioPanel } from './AudioPanel.tsx';
 import { Conversation, type Draft, type Pending } from './Conversation.tsx';
 import { choices, icons, starts } from './Library.tsx';
@@ -196,12 +199,15 @@ export function Workspace(props: Props) {
         </button>
         {!!p.missing?.length && <IconButton title="查看缺失素材" onClick={() => show('info')}><WarningCircle weight="fill" color="#ef6b6b" /></IconButton>}
       </div>
-      <nav className="dd-views" aria-label="切换视图">{(Object.keys(layouts) as View[]).map(k => {
-        const [Icon, label] = layouts[k];
-        return <button key={k} aria-pressed={k === view} onClick={() => layout(k)} title={label + (k === 'cinema' ? '　F' : '')}>
-          <Icon weight={k === view ? 'fill' : 'regular'} /><span>{label}</span>
-        </button>;
-      })}</nav>
+      <LayoutGroup id="dd-views">
+        <nav className="dd-views" aria-label="切换视图">{(Object.keys(layouts) as View[]).map(k => {
+          const [Icon, label] = layouts[k];
+          return <button key={k} aria-pressed={k === view} onClick={() => layout(k)} title={label + (k === 'cinema' ? '　F' : '')}>
+            {k === view && <SlideThumb layoutId="view" className="dd-slide-pill" />}
+            <Icon weight={k === view ? 'fill' : 'regular'} /><span>{label}</span>
+          </button>;
+        })}</nav>
+      </LayoutGroup>
       <div className="dd-actions">
         {tools}
         <button className="dd-export" title="导出成片" aria-label="导出" onClick={() => { player.current?.pause(); show('export'); }}>
@@ -305,27 +311,45 @@ export function Workspace(props: Props) {
         }} />
 
       <aside className="dd-rail">
-        <nav className="dd-panels" aria-label="创作工具">{(Object.keys(panels) as Panel[]).map(k => {
-          const [Icon, label] = panels[k];
-          const count = k === 'versions' ? p.versions.length : k === 'audio' ? p.tracks.length : k === 'team' ? p.team.length : 0;
-          return <button key={k} aria-pressed={tab === k} onClick={() => panel(k)}>
-            <Icon weight={tab === k ? 'fill' : 'regular'} />
-            <span>{label}</span>
-            {count > 0 && <em className="dd-tab-count">{count}</em>}
-            {k === 'versions' && !!newlyReturned && <i title={'有 ' + newlyReturned + ' 个新版本'} />}
-          </button>;
-        })}</nav>
+        <LayoutGroup id="dd-panels">
+          <nav className="dd-panels" aria-label="创作工具">{(Object.keys(panels) as Panel[]).map(k => {
+            const [Icon, label] = panels[k];
+            const count = k === 'versions' ? p.versions.length : k === 'audio' ? p.tracks.length : k === 'team' ? p.team.length : 0;
+            return <button key={k} aria-pressed={tab === k} onClick={() => panel(k)}>
+              <Icon weight={tab === k ? 'fill' : 'regular'} />
+              <span>{label}</span>
+              {count > 0 && <em className="dd-tab-count">{count}</em>}
+              {k === 'versions' && !!newlyReturned && <i title={'有 ' + newlyReturned + ' 个新版本'} />}
+              {tab === k && <TabUnderline layoutId="panel-bar" className="dd-tab-underline" />}
+            </button>;
+          })}</nav>
+        </LayoutGroup>
 
-        {tab === 'chat' ? <Conversation {...{ project: p, version, shot, draft, busy, submit, goTo: goto, resume, watch }}
-          change={next => { if ('marker' in next && !next.marker) mark(undefined); change(next); }}
-          deleteMark={id => void patch({ marks: p.marks.filter(m => m.id !== id) })}
-          cancel={j => run(() => studio.cancel(p.id, j.id))} /> :
-          <div key={tab} className="dd-panel-scroll">
+        {tab === 'chat' ? (
+          <motion.div key="chat" className="dd-chat-shell" variants={PANEL_VARIANTS} initial="hidden" animate="visible">
+            <Conversation {...{ project: p, version, shot, draft, busy, submit, goTo: goto, resume, watch }}
+              change={next => { if ('marker' in next && !next.marker) mark(undefined); change(next); }}
+              deleteMark={id => void patch({ marks: p.marks.filter(m => m.id !== id) })}
+              cancel={j => run(() => studio.cancel(p.id, j.id))} />
+          </motion.div>
+        ) : (
+          <motion.div key={tab} className="dd-panel-scroll" variants={PANEL_VARIANTS} initial="hidden" animate="visible">
             {tab === 'team' && <TeamPanel {...common} agents={agents} />}
             {tab === 'audio' && <>
-              {version && version.id !== p.selected && version.tracks && <p className="dd-banner-note">
-                当前试听候选版本的独立混音。下方调节仅作用于已采用主版。
-              </p>}
+              <AnimatePresence initial={false}>
+                {version && version.id !== p.selected && version.tracks && (
+                  <motion.p
+                    key="audio-preview-banner"
+                    className="dd-banner-note"
+                    variants={INLINE_REVEAL_VARIANTS}
+                    initial="hidden"
+                    animate="visible"
+                    exit="exit"
+                  >
+                    当前试听候选版本的独立混音。下方调节仅作用于已采用主版。
+                  </motion.p>
+                )}
+              </AnimatePresence>
               <AudioPanel {...common} pause={() => player.current?.pause()} />
             </>}
             {tab === 'versions' && <Versions {...common} version={version} compare={compare} watch={watch} adopt={choose}
@@ -340,7 +364,8 @@ export function Workspace(props: Props) {
                     : '修改「' + base.label + '」在 ' + time(pos) + ' 的动作，',
                 });
               }} />}
-          </div>}
+          </motion.div>
+        )}
       </aside>
     </main>
 

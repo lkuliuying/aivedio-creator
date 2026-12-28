@@ -1,6 +1,7 @@
 // 一个作品的工作台：广播监看 3 栏布局（左侧创作入口与工程列 + 中央监看画布与多轨时间轴 + 右侧批注审定器）。
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowClockwise,
   Check,
@@ -17,6 +18,7 @@ import {
   Warning,
   X,
 } from '@phosphor-icons/react';
+import { BACKDROP_VARIANTS, MODAL_VARIANTS, POPOVER_VARIANTS } from './lib/motion.ts';
 import type { Annotation, AnnotationEditInput, AnnotationStatus, Region } from '../../shared/annotation.ts';
 import type { ProjectDetail, ProjectSummary, StillResult } from '../../shared/api.ts';
 import { filesUrl, liveUrl as buildLiveUrl } from '../../shared/api.ts';
@@ -737,13 +739,23 @@ function WorkbenchInner({ project, projects, onSelectProject, timeline, engine, 
         </div>
       </header>
 
-      {showWarn && (
-        <div className="popover" onClick={() => setShowWarn(false)}>
-          <strong>时间轴数据提示</strong>
-          <ul>{timeline.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
-        </div>
-      )}
-      {showHelp && <HelpPanel onClose={() => setShowHelp(false)} />}
+      <AnimatePresence>
+        {showWarn && (
+          <motion.div
+            key="warn-popover"
+            className="popover"
+            variants={POPOVER_VARIANTS}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
+            onClick={() => setShowWarn(false)}
+          >
+            <strong>时间轴数据提示</strong>
+            <ul>{timeline.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
+          </motion.div>
+        )}
+        {showHelp && <HelpPanel key="help-popover" onClose={() => setShowHelp(false)} />}
+      </AnimatePresence>
 
       <div className={'wb-body' + (leftCollapsed ? ' is-left-collapsed' : '')}>
         {/* 左侧创作入口与试片工程栏 */}
@@ -886,45 +898,81 @@ function WorkbenchInner({ project, projects, onSelectProject, timeline, engine, 
         />
       </div>
 
-      {activeGuide && (
-        <div className="wb-modal-backdrop" onClick={() => setGuideKind(null)}>
-          <div className="wb-modal" role="dialog" aria-modal="true" aria-label={`新建 ${activeGuide.title}`} onClick={(e) => e.stopPropagation()}>
-            <div className="wb-modal-head">
-              <strong>接入新作 · {activeGuide.title}</strong>
-              <button type="button" className="ghost icon-btn" onClick={() => setGuideKind(null)} aria-label="关闭">
-                <X size={14} />
-              </button>
-            </div>
-            <div className="wb-modal-body">
-              <p className="muted" style={{ margin: 0 }}>{activeGuide.desc}</p>
-              <p className="subtle small" style={{ margin: 0 }}>
-                在作品目录创建 <code className="mono">studio/studio.json</code> 后使用 <code className="mono">npm run server -- --projects-root &lt;父目录&gt;</code> 加载，或启动桌面版直接点选向导新建。
-              </p>
-              <pre>{activeGuide.template}</pre>
-            </div>
-            <div className="wb-modal-foot">
-              <button type="button" onClick={() => void copyGuideTemplate(activeGuide.template)}>
-                <span className="label-stack">
-                  <span data-hidden={guideCopied ? 'true' : 'false'}><Copy size={13} />复制配置模板</span>
-                  <span data-hidden={guideCopied ? 'false' : 'true'}><Check size={13} />已复制</span>
-                </span>
-              </button>
-              <button type="button" className="primary" onClick={() => setGuideKind(null)}>知道了</button>
-            </div>
-          </div>
-        </div>
-      )}
+      <AnimatePresence>
+        {activeGuide && (
+          <motion.div
+            key="guide-modal"
+            className="wb-modal-backdrop"
+            variants={BACKDROP_VARIANTS}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
+            onClick={() => setGuideKind(null)}
+          >
+            <motion.div
+              className="wb-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-label={`新建 ${activeGuide.title}`}
+              variants={MODAL_VARIANTS}
+              initial="hidden"
+              animate="visible"
+              exit="exit"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="wb-modal-head">
+                <strong>接入新作 · {activeGuide.title}</strong>
+                <button type="button" className="ghost icon-btn" onClick={() => setGuideKind(null)} aria-label="关闭">
+                  <X size={14} />
+                </button>
+              </div>
+              <div className="wb-modal-body">
+                <p className="muted" style={{ margin: 0 }}>{activeGuide.desc}</p>
+                <p className="subtle small" style={{ margin: 0 }}>
+                  在作品目录创建 <code className="mono">studio/studio.json</code> 后使用 <code className="mono">npm run server -- --projects-root &lt;父目录&gt;</code> 加载，或启动桌面版直接点选向导新建。
+                </p>
+                <pre>{activeGuide.template}</pre>
+              </div>
+              <div className="wb-modal-foot">
+                <button type="button" onClick={() => void copyGuideTemplate(activeGuide.template)}>
+                  <span className="label-stack">
+                    <span data-hidden={guideCopied ? 'true' : 'false'}><Copy size={13} />复制配置模板</span>
+                    <span data-hidden={guideCopied ? 'false' : 'true'}><Check size={13} />已复制</span>
+                  </span>
+                </button>
+                <button type="button" className="primary" onClick={() => setGuideKind(null)}>知道了</button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-      {still?.state === 'ok' && (
-        <div className="lightbox" onClick={() => setStill(null)}>
-          <div className="still-box">
-            <img src={`${still.r.url}`} alt="高清静帧" />
-            <span className="muted small">
-              高清静帧 · {fmtTime(still.r.t)} · {still.r.width}×{still.r.height} · 用时 {(still.r.ms / 1000).toFixed(1)} 秒 · {still.r.path}
-            </span>
-          </div>
-        </div>
-      )}
+      <AnimatePresence>
+        {still?.state === 'ok' && (
+          <motion.div
+            key="still-lightbox"
+            className="lightbox"
+            variants={BACKDROP_VARIANTS}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
+            onClick={() => setStill(null)}
+          >
+            <motion.div
+              className="still-box"
+              variants={MODAL_VARIANTS}
+              initial="hidden"
+              animate="visible"
+              exit="exit"
+            >
+              <img src={`${still.r.url}`} alt="高清静帧" />
+              <span className="muted small">
+                高清静帧 · {fmtTime(still.r.t)} · {still.r.width}×{still.r.height} · 用时 {(still.r.ms / 1000).toFixed(1)} 秒 · {still.r.path}
+              </span>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -981,7 +1029,14 @@ const HELP: [string, string][] = [
 
 function HelpPanel({ onClose }: { onClose: () => void }) {
   return (
-    <div className="popover help" onClick={onClose}>
+    <motion.div
+      className="popover help"
+      variants={POPOVER_VARIANTS}
+      initial="hidden"
+      animate="visible"
+      exit="exit"
+      onClick={onClose}
+    >
       <strong>快捷键</strong>（中文输入法开着也有效；在文字框里打字时不生效）
       <table>
         <tbody>
@@ -990,6 +1045,6 @@ function HelpPanel({ onClose }: { onClose: () => void }) {
           ))}
         </tbody>
       </table>
-    </div>
+    </motion.div>
   );
 }

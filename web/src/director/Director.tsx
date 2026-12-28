@@ -1,13 +1,16 @@
 import './director.css';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import {
   ArrowClockwise, ArrowUpRight, ChatTeardropText, Check, ClockCounterClockwise, Export,
   FilmSlate, FilmStrip, FolderOpen, GearSix, Play, WarningCircle, X,
 } from '@phosphor-icons/react';
 import type { AgentInfo, Job, Kind, Project } from '../../../shared/desktop.ts';
+import { TOAST_VARIANTS } from '../lib/motion.ts';
+import { SlideThumb } from '../lib/motionUi.tsx';
 import { Create, Library } from './Library.tsx';
 import { Workspace } from './Workspace.tsx';
-import { Dialog, IconButton, Mark, when } from './ui.tsx';
+import { Dialog, DialogCloseButton, IconButton, Mark, when } from './ui.tsx';
 import { jobLabel, mergeProjects, message, running, states } from './model.ts';
 import type { Run } from './model.ts';
 
@@ -192,18 +195,21 @@ export default function Director() {
 
     {modal === 'tasks' && <Dialog title="后台任务中心" subtitle={active ? `${active} 项任务正在运行` : `共 ${jobs.length} 条任务记录`} wide close={close}>
       <div className="dd-task-toolbar">
-        <div className="dd-filter-pills" role="group" aria-label="筛选任务状态">
-          {([
-            ['all', '全部', jobs.length],
-            ['active', '进行中', active],
-            ['done', '已完成', doneCount],
-            ['issue', '待处理 / 异常', issueCount],
-          ] as const).map(([key, label, count]) => (
-            <button key={key} type="button" aria-pressed={taskFilter === key} onClick={() => setTaskFilter(key)}>
-              {label}<span>{count}</span>
-            </button>
-          ))}
-        </div>
+        <LayoutGroup id="dd-task-filter">
+          <div className="dd-filter-pills" role="group" aria-label="筛选任务状态">
+            {([
+              ['all', '全部', jobs.length],
+              ['active', '进行中', active],
+              ['done', '已完成', doneCount],
+              ['issue', '待处理 / 异常', issueCount],
+            ] as const).map(([key, label, count]) => (
+              <button key={key} type="button" aria-pressed={taskFilter === key} onClick={() => setTaskFilter(key)}>
+                {taskFilter === key && <SlideThumb layoutId="pill" className="dd-slide-pill" />}
+                {label}<span>{count}</span>
+              </button>
+            ))}
+          </div>
+        </LayoutGroup>
       </div>
       <div className="dd-task-list">
         {!visibleJobs.length && <p className="dd-none">
@@ -247,7 +253,7 @@ export default function Director() {
       </div>
       <footer>
         <button onClick={() => run(() => studio.reveal(film.p.id, film.job.id))}><FolderOpen />在资源管理器中查看</button>
-        <button className="dd-primary" onClick={() => screen(undefined)}>关闭</button>
+        <DialogCloseButton className="dd-primary">关闭</DialogCloseButton>
       </footer>
     </Dialog>}
 
@@ -255,14 +261,27 @@ export default function Director() {
       <div className="dd-form dd-error"><WarningCircle size={22} weight="fill" /><p>{error}</p></div>
       <footer>
         {!projects && <button onClick={() => { setError(''); void refresh(); }}>重试</button>}
-        <button className="dd-primary" onClick={() => setError('')}>知道了</button>
+        <DialogCloseButton className="dd-primary">知道了</DialogCloseButton>
       </footer>
     </Dialog>}
 
-    {notice && <button role="status" className="dd-toast" onClick={() => notify('')}>
-      <span className="dd-toast-icon"><Check weight="bold" /></span>
-      <span>{notice}</span>
-      <X className="dd-toast-close" />
-    </button>}
+    <AnimatePresence>
+      {notice && (
+        <motion.button
+          key="notice"
+          role="status"
+          className="dd-toast"
+          variants={TOAST_VARIANTS}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
+          onClick={() => notify('')}
+        >
+          <span className="dd-toast-icon"><Check weight="bold" /></span>
+          <span>{notice}</span>
+          <X className="dd-toast-close" />
+        </motion.button>
+      )}
+    </AnimatePresence>
   </div>;
 }

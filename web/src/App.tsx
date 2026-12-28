@@ -2,11 +2,13 @@
 // P2：订阅所有作品的事件——下拉框计数实时更新；AI 标为已改时右上角提示（点了打开那条批注，必要时切换作品）；
 // 当前作品的配置变化时静默重读，git 变化时更新版本号，都不卸载工作台（P2 设计稿 3.2、第 5 节）。
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import type { ProjectDetail, ProjectSummary } from '../../shared/api.ts';
 import type { TimelineData } from '../../shared/timeline.ts';
 import { api, subscribeEvents } from './api.ts';
 import { errText, useToasts } from './hooks.ts';
 import { actorLabel, aiFixedEntry } from './lib/annotations.ts';
+import { TOAST_BOTTOM_VARIANTS } from './lib/motion.ts';
 import { Workbench } from './Workbench.tsx';
 import { Rehearsal } from './rehearsal/Rehearsal.tsx';
 import type { FocusRequest } from './Workbench.tsx';
@@ -176,16 +178,23 @@ export function App() {
 
   const toastList = (
     <div className="toasts">
-      {toasts.items.map((t) => (
-        <div
-          key={t.id}
-          className={`toast ${t.kind}`}
-          title={t.onClick ? '点击打开' : undefined}
-          onClick={() => { t.onClick?.(); toasts.dismiss(t.id); }}
-        >
-          {t.text}
-        </div>
-      ))}
+      <AnimatePresence mode="popLayout">
+        {toasts.items.map((t) => (
+          <motion.div
+            key={t.id}
+            layout="position"
+            className={`toast ${t.kind}`}
+            title={t.onClick ? '点击打开' : undefined}
+            variants={TOAST_BOTTOM_VARIANTS}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
+            onClick={() => { t.onClick?.(); toasts.dismiss(t.id); }}
+          >
+            {t.text}
+          </motion.div>
+        ))}
+      </AnimatePresence>
     </div>
   );
 

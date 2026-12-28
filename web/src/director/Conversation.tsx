@@ -1,8 +1,10 @@
 import { useEffect, useRef } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowRight, ArrowUpLeft, ChatCircle, ClockCounterClockwise, Note, PushPin, Trash, X,
 } from '@phosphor-icons/react';
 import type { AgentId, Job, Mark, Project, Shot, Version } from '../../../shared/desktop.ts';
+import { INLINE_REVEAL_VARIANTS } from '../lib/motion.ts';
 import { agents, jobLabel, running, sessionFor, states } from './model.ts';
 import { IconButton, time, when } from './ui.tsx';
 
@@ -125,12 +127,23 @@ export function Conversation({
       </div>
 
       <div className="dd-input">
-        {draft.marker && <div className="dd-pin">
-          <PushPin weight="fill" />
-          <time>{time(draft.marker.time)}{draft.marker.end != null && ' – ' + time(draft.marker.end)}</time>
-          <span>{other ? '先前版本' : draft.marker.rect ? '框选批注' : '时间批注'}</span>
-          <IconButton title="取消标记" onClick={() => change({ marker: undefined })}><X /></IconButton>
-        </div>}
+        <AnimatePresence initial={false}>
+          {draft.marker && (
+            <motion.div
+              key="marker-pin"
+              className="dd-pin"
+              variants={INLINE_REVEAL_VARIANTS}
+              initial="hidden"
+              animate="visible"
+              exit="exit"
+            >
+              <PushPin weight="fill" />
+              <time>{time(draft.marker.time)}{draft.marker.end != null && ' – ' + time(draft.marker.end)}</time>
+              <span>{other ? '先前版本' : draft.marker.rect ? '框选批注' : '时间批注'}</span>
+              <IconButton title="取消标记" onClick={() => change({ marker: undefined })}><X /></IconButton>
+            </motion.div>
+          )}
+        </AnimatePresence>
         <textarea ref={input} rows={3} value={draft.text} aria-label="导演要求"
           disabled={busy} onChange={e => change({ text: e.target.value })}
           onKeyDown={e => {

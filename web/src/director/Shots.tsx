@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CaretLeft, CaretRight, FilmSlate, ListPlus, NotePencil, SquaresFour } from '@phosphor-icons/react';
 import type { Project, Shot, Version } from '../../../shared/desktop.ts';
 import { currentShot } from './model.ts';
-import { Dialog, IconButton, ordinal, time } from './ui.tsx';
+import { Dialog, DialogCloseButton, IconButton, ordinal, time } from './ui.tsx';
 
 const studio = window.studio!;
 type Props = {
@@ -176,7 +176,7 @@ export function Shots({ project, version, position, board, seek, writeShots, set
           <p className="dd-help">修改镜头时长仅更新分镜标记，已生成的视频与音轨长度保持不变。</p>
         </div>
         <footer>
-          <button type="button" onClick={() => dialog(false)}>取消</button>
+          <DialogCloseButton>取消</DialogCloseButton>
           <button className="dd-primary" disabled={!title.trim()}>保存镜头</button>
         </footer>
       </form>

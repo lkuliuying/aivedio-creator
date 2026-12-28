@@ -1,9 +1,11 @@
 // 底部：播放控制条 + 多轨时间轴画布。
 import { useEffect, useRef } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { Pause, Play, Repeat, SkipBack, SkipForward, SpeakerHigh, SpeakerSlash } from '@phosphor-icons/react';
 import type { Annotation } from '../../shared/annotation.ts';
 import type { TimelineData } from '../../shared/timeline.ts';
 import type { PlaybackEngine } from './engine/PlaybackEngine.ts';
+import { INLINE_REVEAL_VARIANTS } from './lib/motion.ts';
 import { fmtTime } from './lib/time.ts';
 import { TimelineView } from './timeline/TimelineView.ts';
 
@@ -95,13 +97,22 @@ export function TimelinePanel({ engine, timeline, annotations, selectedId, onSel
           title="音量"
           aria-label="音量"
         />
-        {loop && (
-          <span className="loop-chip">
-            <Repeat size={12} />
-            {fmtTime(loop.start)}–{fmtTime(loop.end)}
-            <button onClick={() => engine.clearLoop()} title="取消循环（\）" aria-label="取消循环">×</button>
-          </span>
-        )}
+        <AnimatePresence initial={false}>
+          {loop && (
+            <motion.span
+              key="loop-chip"
+              className="loop-chip"
+              variants={INLINE_REVEAL_VARIANTS}
+              initial="hidden"
+              animate="visible"
+              exit="exit"
+            >
+              <Repeat size={12} />
+              {fmtTime(loop.start)}–{fmtTime(loop.end)}
+              <button onClick={() => engine.clearLoop()} title="取消循环（\）" aria-label="取消循环">×</button>
+            </motion.span>
+          )}
+        </AnimatePresence>
         <span className="spacer" />
         <span className="subtle small">Shift+拖动设循环 · Ctrl+滚轮缩放</span>
         <button className="ghost" onClick={() => viewRef.current?.fitAll()}>显示全片</button>

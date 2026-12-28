@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { LayoutGroup } from 'motion/react';
 import {
   ArrowRight, Check, ClockCounterClockwise, FileText, FilmStrip, FolderOpen, Lightbulb,
   MagnifyingGlass, Microphone, MusicNotes, Play, Plus, SpeakerHigh, Waveform, X,
 } from '@phosphor-icons/react';
 import type { Kind, Project } from '../../../shared/desktop.ts';
+import { SlideThumb } from '../lib/motionUi.tsx';
 import { basename, kinds, running, selected, stages } from './model.ts';
 import type { Run } from './model.ts';
-import { Dialog, IconButton, Mark, time, when } from './ui.tsx';
+import { Dialog, DialogCloseButton, IconButton, Mark, time, when } from './ui.tsx';
 
 const studio = window.studio!;
 export const starts = {
@@ -64,14 +66,17 @@ export function Create({ initial, open, close, run }: {
     busy={busy}>
     <form onSubmit={e => { e.preventDefault(); void create(); }}>
       <fieldset className="dd-form" disabled={busy}>
-        <div className="dd-tabs" aria-label="选择创作起点">
-          {(importing ? ['linked', 'video'] as const : choices).map(key => {
-            const Icon = icons[key][0];
-            return <button key={key} type="button" aria-pressed={kind === key} onClick={() => choose(key)}>
-              <Icon />{key === 'linked' ? '工程目录' : key === 'video' ? '单个视频' : kinds[key]}
-            </button>;
-          })}
-        </div>
+        <LayoutGroup id="dd-create-tabs">
+          <div className="dd-tabs" aria-label="选择创作起点">
+            {(importing ? ['linked', 'video'] as const : choices).map(key => {
+              const Icon = icons[key][0];
+              return <button key={key} type="button" aria-pressed={kind === key} onClick={() => choose(key)}>
+                {kind === key && <SlideThumb layoutId="tab" className="dd-slide-tab" />}
+                <Icon />{key === 'linked' ? '工程目录' : key === 'video' ? '单个视频' : kinds[key]}
+              </button>;
+            })}
+          </div>
+        </LayoutGroup>
 
         {needsFile && <button type="button" className="dd-picker" onClick={pick}>
           {audio ? <Waveform size={22} /> : <FolderOpen size={22} />}
@@ -105,7 +110,7 @@ export function Create({ initial, open, close, run }: {
           onClick={() => choose(importing ? 'idea' : 'linked')}>
           {importing ? '改为从零新建' : '改为打开已有工程'}
         </button>
-        <button type="button" disabled={busy} onClick={close}>取消</button>
+        <DialogCloseButton disabled={busy}>取消</DialogCloseButton>
         <button className="dd-primary" disabled={!valid || busy}>
           {busy ? '正在准备…' : importing ? '加入作品库' : '创建作品'}<ArrowRight />
         </button>
@@ -249,17 +254,20 @@ export function Library({ projects, tools, open, run }: {
         </div> : <>
           <div className="dd-section-title">
             <h2><ClockCounterClockwise />{search ? '搜索结果' : '最近更新'}</h2>
-            <div className="dd-filter-pills" role="group" aria-label="按阶段筛选作品">
-              {([
-                ['all', '全部', projects.length],
-                ['active', '进行中', activeCount],
-                ['approved', '已定稿', approvedCount],
-              ] as const).map(([key, label, count]) => (
-                <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}>
-                  {label}<span>{count}</span>
-                </button>
-              ))}
-            </div>
+            <LayoutGroup id="dd-vault-filter">
+              <div className="dd-filter-pills" role="group" aria-label="按阶段筛选作品">
+                {([
+                  ['all', '全部', projects.length],
+                  ['active', '进行中', activeCount],
+                  ['approved', '已定稿', approvedCount],
+                ] as const).map(([key, label, count]) => (
+                  <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}>
+                    {filter === key && <SlideThumb layoutId="pill" className="dd-slide-pill" />}
+                    {label}<span>{count}</span>
+                  </button>
+                ))}
+              </div>
+            </LayoutGroup>
           </div>
 
           {results.length ? <div className="dd-tiles">
