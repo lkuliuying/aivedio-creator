@@ -1,8 +1,24 @@
-// 一个作品的工作台：顶栏、预览舞台、批注面板、时间轴，以及快捷键（设计稿 2、4）。
+// 一个作品的工作台：广播监看 3 栏布局（左侧创作入口与工程列 + 中央监看画布与多轨时间轴 + 右侧批注审定器）。
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import {
+  ArrowClockwise,
+  Check,
+  Copy,
+  FileText,
+  FilmSlate,
+  Keyboard,
+  Lightbulb,
+  Microphone,
+  MusicNotes,
+  Plus,
+  SidebarSimple,
+  SplitHorizontal,
+  Warning,
+  X,
+} from '@phosphor-icons/react';
 import type { Annotation, AnnotationEditInput, AnnotationStatus, Region } from '../../shared/annotation.ts';
-import type { ProjectDetail, StillResult } from '../../shared/api.ts';
+import type { ProjectDetail, ProjectSummary, StillResult } from '../../shared/api.ts';
 import { filesUrl, liveUrl as buildLiveUrl } from '../../shared/api.ts';
 import type { PreviewSource } from '../../shared/studio-config.ts';
 import type { TimelineData } from '../../shared/timeline.ts';
@@ -34,14 +50,99 @@ export interface FocusRequest {
 
 interface Props {
   project: ProjectDetail;
+  projects: ProjectSummary[];
+  onSelectProject: (id: string) => void;
   timeline: TimelineData;
-  /** 顶栏左侧的作品下拉框 */
+  /** 顶栏左侧的作品下拉框（兼容保留） */
   picker: ReactNode;
   /** 右上角提示（由 App 统一显示） */
   toast: ToastFn;
   focus: FocusRequest | null;
   /** 已打开 focus 指定的批注（App 收到后清掉这次请求） */
   onFocusHandled: (seq: number) => void;
+}
+
+type CreationEntryKind = 'music' | 'narration' | 'article' | 'idea';
+const CREATION_ENTRIES: ReadonlyArray<{
+  kind: CreationEntryKind;
+  title: string;
+  short: string;
+  desc: string;
+  template: string;
+}> = [
+  {
+    kind: 'music',
+    title: '歌曲 MV',
+    short: 'MV起点',
+    desc: '按原曲节拍与歌词对齐实时画面，适合代码绘制 MV 审片。',
+    template: `{
+  "schemaVersion": 1,
+  "title": "我的歌曲 MV",
+  "kind": "mv",
+  "duration": 180,
+  "fps": 30,
+  "frame": { "width": 1920, "height": 1080 },
+  "audio": { "path": "audio/song.mp3" },
+  "timeline": { "timing": "audio/audio_map.json", "cues": "audio/lyrics.json" },
+  "previews": [{ "type": "live", "id": "live", "label": "实时画面", "entry": "src/index.html" }]
+}`,
+  },
+  {
+    kind: 'narration',
+    title: '已有旁白',
+    short: '旁白起点',
+    desc: '以旁白录音为主轨，逐句对齐分镜并标出返修区域。',
+    template: `{
+  "schemaVersion": 1,
+  "title": "我的旁白短片",
+  "kind": "narration",
+  "duration": 60,
+  "fps": 24,
+  "frame": { "width": 1920, "height": 1080 },
+  "audio": { "path": "audio/voice.wav" },
+  "timeline": { "cues": "audio/cues.json" },
+  "previews": [{ "type": "video", "id": "film", "label": "成片", "path": "out/film.mp4" }]
+}`,
+  },
+  {
+    kind: 'article',
+    title: '文章改编',
+    short: '文章起点',
+    desc: '先拆解段落镜头清单，再接入实时预览页或成片 MP4 逐帧验收。',
+    template: `{
+  "schemaVersion": 1,
+  "title": "文章改编短片",
+  "kind": "narration",
+  "duration": 90,
+  "fps": 24,
+  "frame": { "width": 1920, "height": 1080 },
+  "timeline": {},
+  "previews": [{ "type": "live", "id": "draft", "label": "实时初稿", "entry": "src/index.html" }]
+}`,
+  },
+  {
+    kind: 'idea',
+    title: '一句灵感',
+    short: '灵感起点',
+    desc: '使用桌面版「VideoCut 试片室」可直接从一句灵感建工程并交办 Agent；浏览器端可通过 studio.json 接入目录。',
+    template: `{
+  "schemaVersion": 1,
+  "title": "灵感样片",
+  "kind": "mv",
+  "duration": 15,
+  "fps": 30,
+  "frame": { "width": 1920, "height": 1080 },
+  "timeline": {},
+  "previews": [{ "type": "live", "id": "sketch", "label": "实时样片", "entry": "src/index.html" }]
+}`,
+  },
+];
+
+function CreationIcon({ kind, size = 15 }: { kind: CreationEntryKind; size?: number }) {
+  if (kind === 'music') return <MusicNotes size={size} />;
+  if (kind === 'narration') return <Microphone size={size} />;
+  if (kind === 'article') return <FileText size={size} />;
+  return <Lightbulb size={size} />;
 }
 
 export function Workbench(props: Props) {
@@ -74,9 +175,15 @@ interface PendingDraft extends Draft {
   shot: Promise<CapturedShot | null>;
 }
 
-function WorkbenchInner({ project, timeline, picker, engine, toast, focus, onFocusHandled }: Props & { engine: PlaybackEngine }) {
+function WorkbenchInner({ project, projects, onSelectProject, timeline, engine, toast, focus, onFocusHandled }: Props & { engine: PlaybackEngine }) {
   const cfg = project.config;
   useEngineTick(engine);
+  const [leftCollapsed, setLeftCollapsed] = useState(false);
+  const [guideKind, setGuideKind] = useState<CreationEntryKind | null>(null);
+  const [guideCopied, setGuideCopied] = useState(false);
+  const [copiedAnnId, setCopiedAnnId] = useState<string | null>(null);
+  const copyResetTimer = useRef<number | null>(null);
+  useEffect(() => () => { if (copyResetTimer.current !== null) clearTimeout(copyResetTimer.current); }, []);
 
   // ---------- 预览来源 ----------
   const [previewId, setPreviewId] = useState(cfg.previews[0].id);
@@ -444,8 +551,12 @@ function WorkbenchInner({ project, timeline, picker, engine, toast, focus, onFoc
     } catch {
       ok = copyFallback(text);
     }
-    if (ok) toast('任务书已复制，可以直接粘贴给 AI');
-    else toast('无法写入剪贴板，请从下方预览里手动复制', 'error');
+    if (ok) {
+      setCopiedAnnId(a.id);
+      if (copyResetTimer.current !== null) clearTimeout(copyResetTimer.current);
+      copyResetTimer.current = window.setTimeout(() => setCopiedAnnId(null), 1800);
+      toast('任务书已复制，可以直接粘贴给 AI');
+    } else toast('无法写入剪贴板，请从下方预览里手动复制', 'error');
   };
 
   // ---------- 循环区间 ----------
@@ -546,56 +657,84 @@ function WorkbenchInner({ project, timeline, picker, engine, toast, focus, onFoc
     e.target.blur();
   };
 
+  const activeGuide = guideKind ? CREATION_ENTRIES.find((e) => e.kind === guideKind) ?? null : null;
+  const copyGuideTemplate = async (text: string) => {
+    let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; } catch { ok = copyFallback(text); }
+    if (ok) {
+      setGuideCopied(true);
+      window.setTimeout(() => setGuideCopied(false), 1800);
+      toast('已复制 studio.json 模板');
+    }
+  };
+
   return (
     <div className="wb">
       <header className="wb-top">
-        {picker}
-        <label>
-          预览
-          <select value={source.id} onChange={blurAfter(switchPreview)}>
-            {cfg.previews.map((p) => (
-              <option key={p.id} value={p.id}>{p.label}（{p.type === 'live' ? '实时' : '视频'}）</option>
-            ))}
-          </select>
-        </label>
-        {source.type === 'live' && source.variants && (
+        <div className="wb-top-left">
+          <div className="wb-brand">
+            <FilmSlate size={16} weight="fill" />
+            <span>VideoCut 试片室</span>
+            <span className="wb-brand-badge">广播监看</span>
+          </div>
+          <span className="wb-meta-tag">{cfg.title}</span>
+          {project.git && (
+            <span className="wb-meta-tag" title="作品当前的 git 版本">
+              {project.git.branch ?? ''} {project.git.head}{project.git.dirty ? ' *' : ''}
+            </span>
+          )}
+        </div>
+
+        <div className="wb-top-right">
           <label>
-            风格
-            <select value={variant} onChange={blurAfter(setVariant)}>
-              {source.variants.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            预览
+            <select value={source.id} onChange={blurAfter(switchPreview)}>
+              {cfg.previews.map((p) => (
+                <option key={p.id} value={p.id}>{p.label}（{p.type === 'live' ? '实时' : '视频'}）</option>
+              ))}
             </select>
           </label>
-        )}
-        {source.type === 'live' && (
-          <label>
-            画质
-            <select value={quality} onChange={blurAfter((v) => setQuality(Number(v)))}>
-              {QUALITIES.map((q) => <option key={q} value={q}>{q}p</option>)}
-            </select>
-          </label>
-        )}
-        {source.type === 'live' && (
-          <button onClick={() => void renderStill()} disabled={still?.state === 'busy'} title="用后端无头浏览器渲染当前时间的 1080p 静帧，与成片渲染环境一致">
-            {still?.state === 'busy' ? '渲染中…' : '高清静帧'}
+          {source.type === 'live' && source.variants && (
+            <label>
+              风格
+              <select value={variant} onChange={blurAfter(setVariant)}>
+                {source.variants.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+            </label>
+          )}
+          {source.type === 'live' && (
+            <label>
+              画质
+              <select value={quality} onChange={blurAfter((v) => setQuality(Number(v)))}>
+                {QUALITIES.map((q) => <option key={q} value={q}>{q}p</option>)}
+              </select>
+            </label>
+          )}
+          {source.type === 'live' && (
+            <button onClick={() => void renderStill()} disabled={still?.state === 'busy'} title="用后端无头浏览器渲染当前时间的 1080p 静帧，与成片渲染环境一致">
+              <span className="label-stack">
+                <span data-hidden={still?.state === 'busy' ? 'true' : 'false'}>高清静帧</span>
+                <span data-hidden={still?.state === 'busy' ? 'false' : 'true'}>渲染中…</span>
+              </span>
+            </button>
+          )}
+          <button className="ghost icon-btn" onClick={() => setReloadKey((k) => k + 1)} title="刷新预览（作品文件变化时会自动刷新，时间位置和循环区间不变）" aria-label="刷新预览">
+            <ArrowClockwise size={14} />
           </button>
-        )}
-        <button onClick={() => setReloadKey((k) => k + 1)} title="作品文件变化时会自动刷新；没刷新时点这里。时间位置和循环区间不变">刷新预览</button>
-        {autoReloadedAt && <span className="muted small" title="AI 改了作品文件后自动刷新">自动刷新 {autoReloadedAt}</span>}
-        {source.type === 'video' && (
-          <span className="muted small" title="浏览器解码视频时按关键帧定位，逐帧可能要按几下才动一帧">视频模式：逐帧不一定精确到帧</span>
-        )}
-        <span className="spacer" />
-        {project.git && (
-          <span className="muted small mono" title="作品当前的 git 版本">
-            {project.git.branch ?? ''} {project.git.head}{project.git.dirty ? ' *' : ''}
-          </span>
-        )}
-        {timeline.warnings.length > 0 && (
-          <button className="warn-badge" onClick={() => setShowWarn((v) => !v)} title="时间轴数据转换时的提示">
-            ⚠ {timeline.warnings.length}
+          <button className="primary" onClick={startDraft} title="在当前帧新建整帧批注 (N)">
+            <Plus size={14} weight="bold" />
+            <span>整帧批注</span>
           </button>
-        )}
-        <button onClick={() => setShowHelp((v) => !v)}>快捷键</button>
+          {timeline.warnings.length > 0 && (
+            <button className="warn-badge" onClick={() => setShowWarn((v) => !v)} title="时间轴数据转换时的提示">
+              <Warning size={13} />
+              <span className="mono">{timeline.warnings.length}</span>
+            </button>
+          )}
+          <button className="ghost icon-btn" onClick={() => setShowHelp((v) => !v)} title="快捷键说明" aria-label="快捷键说明">
+            <Keyboard size={15} />
+          </button>
+        </div>
       </header>
 
       {showWarn && (
@@ -606,23 +745,125 @@ function WorkbenchInner({ project, timeline, picker, engine, toast, focus, onFoc
       )}
       {showHelp && <HelpPanel onClose={() => setShowHelp(false)} />}
 
-      <div className="wb-main">
-        <Stage
-          engine={engine}
-          aspect={cfg.frame.width / cfg.frame.height}
-          source={source}
-          liveUrl={liveUrl}
-          videoUrl={videoUrl}
-          mediaKey={reloadKey}
-          annotations={annotations}
-          selectedId={selectedId}
-          draftRegion={draft && draft.url === (liveUrl ?? videoUrl) && draft.source.previewId === source.id &&
-            Math.abs(engine.time - draft.t) < 1 / cfg.fps ? draft.region ?? null : null}
-          captureRef={captureRef}
-          beginDraft={beginDraft}
-          onSelect={select}
-          compare={compareView}
-        />
+      <div className={'wb-body' + (leftCollapsed ? ' is-left-collapsed' : '')}>
+        {/* 左侧创作入口与试片工程栏 */}
+        <aside className="wb-left" aria-label="创作入口与试片工程">
+          <div className="wb-rail-head">
+            {!leftCollapsed && <span>创作入口</span>}
+            <button
+              type="button"
+              className="ghost icon-btn"
+              onClick={() => setLeftCollapsed((v) => !v)}
+              title={leftCollapsed ? '展开左侧创作栏' : '收折左侧创作栏'}
+              aria-label={leftCollapsed ? '展开左侧创作栏' : '收折左侧创作栏'}
+            >
+              <SidebarSimple size={15} />
+            </button>
+          </div>
+
+          <div className="wb-entries">
+            {CREATION_ENTRIES.map((entry) => (
+              <button
+                key={entry.kind}
+                type="button"
+                className="wb-entry-btn"
+                title={`${entry.title} · ${entry.desc}`}
+                onClick={() => { setGuideKind(entry.kind); setGuideCopied(false); }}
+              >
+                <CreationIcon kind={entry.kind} size={15} />
+                {!leftCollapsed && (
+                  <>
+                    <b>{entry.title}</b>
+                    <small>{entry.short}</small>
+                  </>
+                )}
+              </button>
+            ))}
+          </div>
+
+          {!leftCollapsed && (
+            <>
+              <div className="wb-rail-head">
+                <span>试片工程 ({projects.length})</span>
+              </div>
+              <div className="wb-projects">
+                {projects.map((p) => {
+                  const todo = p.counts.open + p.counts.returned;
+                  const review = p.counts.fixed;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className="wb-proj-row"
+                      disabled={!!p.configError}
+                      aria-current={p.id === project.id ? 'true' : undefined}
+                      onClick={() => onSelectProject(p.id)}
+                      title={p.configError ? `配置有误：${p.configError}` : p.title}
+                    >
+                      <div className="wb-proj-top">
+                        <FilmSlate size={13} />
+                        <b>{p.title}</b>
+                      </div>
+                      <div className="wb-proj-sub">
+                        <span>{p.configError ? '配置有误' : p.id}</span>
+                        {!p.configError && (
+                          <span className="wb-proj-badge">
+                            {todo ? `${todo}待修` : review ? `${review}待验` : '已清'}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </aside>
+
+        {/* 中央监看画布 + 多轨时间轴 */}
+        <section className="wb-center" aria-label="监看画布与多轨时间轴">
+          <div className="wb-monitor-bar">
+            <div className="wb-monitor-cluster">
+              <strong>{source.label}</strong>
+              <span className="mono">{cfg.frame.width}×{cfg.frame.height} · {cfg.fps}fps</span>
+              {autoReloadedAt && <span className="subtle small" title="AI 改了作品文件后自动刷新">自动刷新 {autoReloadedAt}</span>}
+              {source.type === 'video' && (
+                <span className="subtle small" title="浏览器解码视频时按关键帧定位，逐帧可能要按几下才动一帧">视频模式：按关键帧定位</span>
+              )}
+            </div>
+            <div className="wb-monitor-cluster">
+              {compareView ? (
+                <button type="button" className="active" onClick={exitCompare}>
+                  <SplitHorizontal size={13} />
+                  <span>退出对比</span>
+                </button>
+              ) : (
+                <span className="subtle small">在画面单击或拖框新建批注 · 空格播放 · , . 逐帧</span>
+              )}
+            </div>
+          </div>
+
+          <Stage
+            engine={engine}
+            aspect={cfg.frame.width / cfg.frame.height}
+            source={source}
+            liveUrl={liveUrl}
+            videoUrl={videoUrl}
+            mediaKey={reloadKey}
+            annotations={annotations}
+            selectedId={selectedId}
+            draftRegion={draft && draft.url === (liveUrl ?? videoUrl) && draft.source.previewId === source.id &&
+              Math.abs(engine.time - draft.t) < 1 / cfg.fps ? draft.region ?? null : null}
+            captureRef={captureRef}
+            beginDraft={beginDraft}
+            onSelect={select}
+            compare={compareView}
+          />
+
+          <TimelinePanel engine={engine} timeline={timeline} annotations={annotations} selectedId={selectedId} onSelect={select} />
+        </section>
+
+        {/* 右侧分栏批注审定器 */}
         <AnnotationPanel
           project={project}
           engine={engine}
@@ -638,11 +879,41 @@ function WorkbenchInner({ project, timeline, picker, engine, toast, focus, onFoc
           onEdit={editAnnotation}
           onStatus={changeStatus}
           onCopy={(a) => void copyTask(a)}
+          copiedId={copiedAnnId}
           taskPreview={taskPreview}
           comparingId={compareId}
           onCompare={(a) => (compareId === a.id ? exitCompare() : startCompare(a))}
         />
       </div>
+
+      {activeGuide && (
+        <div className="wb-modal-backdrop" onClick={() => setGuideKind(null)}>
+          <div className="wb-modal" role="dialog" aria-modal="true" aria-label={`新建 ${activeGuide.title}`} onClick={(e) => e.stopPropagation()}>
+            <div className="wb-modal-head">
+              <strong>接入新作 · {activeGuide.title}</strong>
+              <button type="button" className="ghost icon-btn" onClick={() => setGuideKind(null)} aria-label="关闭">
+                <X size={14} />
+              </button>
+            </div>
+            <div className="wb-modal-body">
+              <p className="muted" style={{ margin: 0 }}>{activeGuide.desc}</p>
+              <p className="subtle small" style={{ margin: 0 }}>
+                在作品目录创建 <code className="mono">studio/studio.json</code> 后使用 <code className="mono">npm run server -- --projects-root &lt;父目录&gt;</code> 加载，或启动桌面版直接点选向导新建。
+              </p>
+              <pre>{activeGuide.template}</pre>
+            </div>
+            <div className="wb-modal-foot">
+              <button type="button" onClick={() => void copyGuideTemplate(activeGuide.template)}>
+                <span className="label-stack">
+                  <span data-hidden={guideCopied ? 'true' : 'false'}><Copy size={13} />复制配置模板</span>
+                  <span data-hidden={guideCopied ? 'false' : 'true'}><Check size={13} />已复制</span>
+                </span>
+              </button>
+              <button type="button" className="primary" onClick={() => setGuideKind(null)}>知道了</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {still?.state === 'ok' && (
         <div className="lightbox" onClick={() => setStill(null)}>
@@ -654,9 +925,6 @@ function WorkbenchInner({ project, timeline, picker, engine, toast, focus, onFoc
           </div>
         </div>
       )}
-
-      <TimelinePanel engine={engine} timeline={timeline} annotations={annotations} selectedId={selectedId} onSelect={select} />
-
     </div>
   );
 }

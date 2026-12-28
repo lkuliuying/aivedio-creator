@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, protocol, session, shell, Tray } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, protocol, session, shell, Tray } from 'electron';
 import { dirname, extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { access, mkdir, readFile, stat } from 'node:fs/promises';
@@ -100,7 +100,7 @@ async function legacy(id:string){
   const ses=session.fromPartition('review-'+id);
   ses.setPermissionRequestHandler((_wc,_p,cb)=>cb(false));
   ses.webRequest.onBeforeRequest((d,cb)=>cb({cancel:!d.url.startsWith(origin+'/')&&!/^(blob:|data:)/.test(d.url)}));
-  const win=new BrowserWindow({width:1320,height:860,icon,backgroundColor:'#181918',
+  const win=new BrowserWindow({width:1320,height:860,icon,backgroundColor:'#16171a',
     webPreferences:{session:ses,contextIsolation:true,nodeIntegration:false,sandbox:true}});
   reviews.set(id,win);
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
@@ -200,13 +200,16 @@ async function asset(req:Request){
   }catch{return new Response('找不到文件',{status:404})}
 }
 async function start(){
+  nativeTheme.themeSource='dark';
   protocol.handle('videocut',asset);
   session.defaultSession.setPermissionRequestHandler((_c,_p,cb)=>cb(false));
   Menu.setApplicationMenu(null);
   await jobs.recover();
   bind();
   window=new BrowserWindow({width:1480,height:930,minWidth:940,minHeight:590,title:brand,icon,
-    backgroundColor:'#151515',show:false,webPreferences:{preload:join(import.meta.dirname,'preload.cjs'),
+    backgroundColor:'#16171a',titleBarStyle:'hidden',
+    titleBarOverlay:{color:'#1a1b1e',symbolColor:'#b4b8c0',height:40},
+    show:false,webPreferences:{preload:join(import.meta.dirname,'preload.cjs'),
       sandbox:true,contextIsolation:true,nodeIntegration:false}});
   window.on('close',e=>{
     if(quitting)return;

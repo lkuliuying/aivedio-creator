@@ -15,14 +15,14 @@ export interface TimelineCallbacks {
 }
 
 export const STATUS_COLORS: Record<AnnotationStatus, string> = {
-  open: '#f0c860',
-  fixed: '#6aa8ff',
-  returned: '#ff9a4d',
-  accepted: '#5fd08a',
-  dismissed: '#7a7f8c',
+  open: '#e5a93c',
+  fixed: '#4c8bf5',
+  returned: '#de5c5c',
+  accepted: '#3ea87c',
+  dismissed: '#6e737f',
 };
 
-const SECTION_COLORS = ['#3a4a6b', '#4a3b63', '#3b5a52', '#5a4a36', '#5a3a44', '#36505e'];
+const SECTION_COLORS = ['#262d3d', '#2b2838', '#23332f', '#342d24', '#33262d', '#243138'];
 
 const ROW = {
   ruler: { y: 0, h: 22 },
@@ -171,7 +171,7 @@ export class TimelineView {
     g.textBaseline = 'middle';
 
     for (const r of [ROW.sections, ROW.wave, ROW.cues, ROW.anns]) {
-      g.fillStyle = '#1b1d23';
+      g.fillStyle = '#181a1f';
       g.fillRect(0, r.y, this.width, r.h);
     }
     const tl = this.timeline;
@@ -221,8 +221,8 @@ export class TimelineView {
     const mid = r.y + r.h / 2;
     const env = tl.envelope;
     if (env && env.values.length) {
-      g.fillStyle = '#4b5d7a';
       const w = Math.ceil(this.width);
+      const pxNow = this.xOf(this.t);
       for (let x = 0; x < w; x++) {
         const t0 = this.tOf(x), t1 = this.tOf(x + 1);
         const i0 = Math.floor((t0 - tl.audioSpan.start) * env.rate);
@@ -231,6 +231,7 @@ export class TimelineView {
         for (let i = Math.max(0, i0); i < Math.min(env.values.length, i1); i++) if (env.values[i] > peak) peak = env.values[i];
         if (peak <= 0) continue;
         const h = Math.max(1, peak * (r.h - 6));
+        g.fillStyle = x <= pxNow ? '#4c8bf5' : '#3a404d';
         g.fillRect(x, mid - h / 2, 1, h);
       }
     }
@@ -314,9 +315,9 @@ export class TimelineView {
     if (!this.loop) return;
     const g = this.g;
     const x0 = this.xOf(this.loop.start), x1 = this.xOf(this.loop.end);
-    g.fillStyle = 'rgba(240,200,96,0.10)';
+    g.fillStyle = 'rgba(76,139,245,0.12)';
     g.fillRect(x0, 0, x1 - x0, TIMELINE_HEIGHT);
-    g.fillStyle = '#f0c860';
+    g.fillStyle = '#4c8bf5';
     g.fillRect(x0 - 1, 0, 2, ROW.ruler.h);
     g.fillRect(x1 - 1, 0, 2, ROW.ruler.h);
     g.fillRect(x0, ROW.ruler.h - 3, x1 - x0, 3);
@@ -326,13 +327,13 @@ export class TimelineView {
     const g = this.g;
     const x = Math.round(this.xOf(this.t)) + 0.5;
     if (x < -1 || x > this.width + 1) return;
-    g.strokeStyle = '#ff5a5a';
-    g.lineWidth = 1;
+    g.strokeStyle = '#f3f4f6';
+    g.lineWidth = 1.5;
     g.beginPath();
     g.moveTo(x, 0);
     g.lineTo(x, TIMELINE_HEIGHT);
     g.stroke();
-    g.fillStyle = '#ff5a5a';
+    g.fillStyle = '#f3f4f6';
     g.beginPath();
     g.moveTo(x - 5, 0);
     g.lineTo(x + 5, 0);

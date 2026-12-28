@@ -196,6 +196,8 @@ export function App() {
         <Workbench
           key={selected}
           project={loaded.project}
+          projects={projects ?? []}
+          onSelectProject={selectProject}
           timeline={loaded.timeline}
           picker={picker}
           toast={toast}

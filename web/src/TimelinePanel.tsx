@@ -1,5 +1,6 @@
-// 底部：播放控制条 + 时间轴画布。
+// 底部：播放控制条 + 多轨时间轴画布。
 import { useEffect, useRef } from 'react';
+import { Pause, Play, Repeat, SkipBack, SkipForward, SpeakerHigh, SpeakerSlash } from '@phosphor-icons/react';
 import type { Annotation } from '../../shared/annotation.ts';
 import type { TimelineData } from '../../shared/timeline.ts';
 import type { PlaybackEngine } from './engine/PlaybackEngine.ts';
@@ -56,15 +57,33 @@ export function TimelinePanel({ engine, timeline, annotations, selectedId, onSel
   return (
     <footer className="timeline-panel">
       <div className="transport">
-        <button className="play" onClick={() => engine.toggle()} title="播放 / 暂停（空格）">
-          {engine.isPlaying ? '❚❚' : '▶'}
+        <button className="icon-btn" onClick={() => engine.step(-1)} title="上一帧 (,)" aria-label="上一帧">
+          <SkipBack size={13} />
+        </button>
+        <button className="primary" onClick={() => engine.toggle()} title="播放 / 暂停（空格）">
+          <span className="label-stack">
+            <span data-hidden={engine.isPlaying ? 'true' : 'false'}>
+              <Play size={13} weight="fill" />播放
+            </span>
+            <span data-hidden={engine.isPlaying ? 'false' : 'true'}>
+              <Pause size={13} weight="fill" />暂停
+            </span>
+          </span>
+        </button>
+        <button className="icon-btn" onClick={() => engine.step(1)} title="下一帧 (.)" aria-label="下一帧">
+          <SkipForward size={13} />
         </button>
         <span className="mono timecode">
-          {fmtTime(engine.time)} <span className="muted">/ {fmtTime(engine.duration)}</span>
+          {fmtTime(engine.time)}{' '}
+          <span className="subtle">/ {fmtTime(engine.duration)} · F{String(engine.frame).padStart(3, '0')}</span>
         </span>
-        <span className="mono muted small">第 {engine.frame} 帧</span>
-        <button onClick={() => engine.setMuted(!engine.isMuted)} title="静音（M）">
-          {engine.isMuted ? '已静音' : '声音'}
+        <button
+          className="ghost icon-btn"
+          onClick={() => engine.setMuted(!engine.isMuted)}
+          title={engine.isMuted ? '取消静音（M）' : '静音（M）'}
+          aria-label={engine.isMuted ? '取消静音' : '静音'}
+        >
+          {engine.isMuted ? <SpeakerSlash size={14} /> : <SpeakerHigh size={14} />}
         </button>
         <input
           type="range"
@@ -74,16 +93,18 @@ export function TimelinePanel({ engine, timeline, annotations, selectedId, onSel
           value={engine.currentVolume}
           onChange={(e) => engine.setVolume(Number(e.target.value))}
           title="音量"
+          aria-label="音量"
         />
         {loop && (
           <span className="loop-chip">
-            循环 {fmtTime(loop.start)}–{fmtTime(loop.end)}
-            <button onClick={() => engine.clearLoop()} title="取消循环（\）">✕</button>
+            <Repeat size={12} />
+            {fmtTime(loop.start)}–{fmtTime(loop.end)}
+            <button onClick={() => engine.clearLoop()} title="取消循环（\）" aria-label="取消循环">×</button>
           </span>
         )}
         <span className="spacer" />
-        <span className="muted small">刻度：拖动搓画面，Shift+拖动选区间 · Ctrl+滚轮缩放</span>
-        <button onClick={() => viewRef.current?.fitAll()}>显示全片</button>
+        <span className="subtle small">Shift+拖动设循环 · Ctrl+滚轮缩放</span>
+        <button className="ghost" onClick={() => viewRef.current?.fitAll()}>显示全片</button>
       </div>
       <canvas ref={canvasRef} className="tl-canvas" />
     </footer>
