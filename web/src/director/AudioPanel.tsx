@@ -296,6 +296,7 @@ export function AudioPanel({ project, patch, run, update, pause }: Common & { pa
               onChange={e => set({ kind: e.currentTarget.value as TrackKind })}>
               {Object.entries(tracks).map(([id, label]) => <option value={id} key={id}>{label}</option>)}
             </select>
+            {track.muted && <span className="da-muted-tag">已静音</span>}
             <div className="da-actions">
               <IconButton title={active ? '停止试听' : '单独试听'} aria-pressed={active}
                 disabled={!!missing} onClick={() => audition(track.id)}><Headphones /></IconButton>

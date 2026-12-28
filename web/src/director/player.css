@@ -21,7 +21,7 @@
   min-height: 0;
   position: relative;
   overflow: hidden;
-  border-radius: 4px;
+  border-radius: var(--vc-r-md);
   border: 1px solid var(--vc-border-subtle);
   background: #0a0b0d;
   display: grid;
@@ -196,10 +196,10 @@
 .dp-controls {
   position: relative;
   z-index: 2;
-  padding: 6px 2px 2px;
+  padding: 8px 0 4px;
   color: var(--vc-ink-2);
   display: grid;
-  gap: 2px;
+  gap: 4px;
 }
 
 /* Timeline Scrubber */
@@ -332,7 +332,7 @@
 .dp-player .dp-tools button { min-height: 0; }
 
 .dp-info { gap: 6px; font: 11.5px var(--dp-mono); font-variant-numeric: tabular-nums; min-width: 0; }
-.dp-tc-now { color: var(--vc-ink); font-size: 13px; font-weight: 500; }
+.dp-tc-now { color: var(--vc-ink); font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .dp-tc-sep { color: var(--vc-ink-3); opacity: 0.65; }
 .dp-tc-total { color: var(--vc-ink-3); }
 .dp-frame {
@@ -341,18 +341,18 @@
   color: var(--vc-ink-2);
   background: var(--vc-elevated);
   border: 1px solid var(--vc-border-subtle);
-  padding: 1px 5px;
-  border-radius: 4px;
+  padding: 2px 6px;
+  border-radius: var(--vc-r-xs);
   margin-left: 2px;
 }
 
 .dp-compare {
-  margin-left: 6px;
+  margin-left: 8px;
   gap: 2px;
   padding: 2px;
   background: var(--vc-surface);
   border: 1px solid var(--vc-border-subtle);
-  border-radius: 4px;
+  border-radius: var(--vc-r-sm);
 }
 .dp-player .dp-compare button, .dp-player .dp-rate {
   position: relative;
@@ -365,7 +365,7 @@
   padding: 0;
   width: 26px;
   height: 24px;
-  border-radius: 4px;
+  border-radius: var(--vc-r-xs);
   display: grid;
   place-items: center;
   cursor: pointer;
@@ -393,7 +393,7 @@
 }
 .dp-slide-cmp {
   background: var(--vc-accent-soft);
-  border-radius: 4px;
+  border-radius: var(--vc-r-xs);
 }
 .dp-slide-cmp.is-b {
   background: var(--vc-cyan-soft);
@@ -410,9 +410,9 @@
 .dp-player .dp-tools .dp-toggle {
   background: var(--vc-ink);
   color: var(--vc-toggle-ink);
-  border-radius: 4px;
-  width: 31px;
-  height: 31px;
+  border-radius: var(--vc-r-sm);
+  width: 32px;
+  height: 32px;
   font-size: 15px;
   box-shadow: none;
 }

@@ -47,8 +47,12 @@ export function TeamPanel({ project: p, patch, agents: available }: Common & { a
           <div className="dd-member-head">
             <span className={'dd-dot ' + (online ? 'ok' : 'off')} title={info?.version || info?.error || (online ? '已检测到' : '未检测到')} />
             <b>{name}</b>
-            {info && !info.available && <span className="dd-pill muted">未检测到</span>}
-            {member && <IconButton title={index === 0 ? '主创 Agent' : '设为主创 Agent'} aria-pressed={index === 0}
+            {info?.available ? (
+              <span className="dd-pill ok"><Check size={11} weight="bold" aria-hidden="true" />已就绪</span>
+            ) : info ? (
+              <span className="dd-pill muted">未检测到</span>
+            ) : null}
+            {member && <IconButton className="dd-star-btn" title={index === 0 ? '主创 Agent' : '设为主创 Agent'} aria-pressed={index === 0}
               onClick={() => index > 0 && patch({ team: [member, ...p.team.filter(m => m !== member)] })}>
               <Star weight={index === 0 ? 'fill' : 'regular'} />
             </IconButton>}
@@ -164,7 +168,7 @@ export function Versions({ project: p, run, patch, version, compare, watch, pair
           <span className="dd-version-info">
             <strong>{v.label}</strong>
             <span className="dd-version-badges">
-              {isSelected && <span className="dd-pill ok">已采用</span>}
+              {isSelected && <span className="dd-pill ok"><Check size={11} weight="bold" aria-hidden="true" />已采用</span>}
               {isWatching && compare && <span className="dd-pill running">A 当前</span>}
               {isCompare && <span className="dd-pill compare-b">B 对照</span>}
               {!isSelected && !isCompare && <span className="dd-pill muted">候选</span>}
@@ -193,7 +197,7 @@ export function Versions({ project: p, run, patch, version, compare, watch, pair
         {stageOrder.map((st, idx) => (
           <div key={st} className={'dd-pipe-step' + (idx < stageIdx ? ' passed' : idx === stageIdx ? ' current' : '')}>
             <div className="dd-pipe-bar" />
-            <span>{stages[st]}</span>
+            <span>{idx < stageIdx && <Check size={11} weight="bold" aria-hidden="true" />}{stages[st]}</span>
           </div>
         ))}
       </div>

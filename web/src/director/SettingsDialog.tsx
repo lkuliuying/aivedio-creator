@@ -2,7 +2,7 @@ import './settings.css';
 import { useState } from 'react';
 import { LayoutGroup, motion } from 'motion/react';
 import {
-  ArrowClockwise, Check, FolderOpen, Keyboard, Palette, Robot, Sliders, X,
+  ArrowClockwise, Check, FolderOpen, Keyboard, Palette, Robot, X,
 } from '@phosphor-icons/react';
 import {
   AGENT_EFFORTS,
@@ -226,7 +226,7 @@ export function SettingsDialog({
 
                 <section className="fc-set-group">
                   <div className="dd-card-head">
-                    <h3><Sliders size={14} /> 动效与过渡强度</h3>
+                    <h3>动效与过渡强度</h3>
                     <small>按压反馈、滑动指示条与弹层过渡偏好</small>
                   </div>
                   <div className="fc-motion-options" role="group" aria-label="动效偏好">

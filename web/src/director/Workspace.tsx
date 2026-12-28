@@ -301,7 +301,7 @@ export function Workspace(props: Props) {
     <header className="dd-top">
       <div className="dd-breadcrumb">
         <IconButton title="返回作品库" onClick={leave}><CaretLeft weight="bold" /></IconButton>
-        <Mark />
+        <Mark size={18} />
         <button className="dd-text dd-title" onClick={() => show('info')} title={p.title + ' · 作品信息与工程设置'}>
           <b>{p.title}</b>
           <span className={'dd-stage-tag ' + p.stage}>{stages[p.stage]}</span>
@@ -348,7 +348,7 @@ export function Workspace(props: Props) {
               title={kinds[key] + ' · ' + desc}
               onClick={() => createWork(key)}
             >
-              <Icon size={15} />
+              <Icon size={14} />
               {!leftCollapsed && <>
                 <b>{kinds[key]}</b>
                 <small>{key === 'music' ? 'MV起点' : key === 'narration' ? '旁白起点' : key === 'article' ? '文章起点' : '灵感起点'}</small>
@@ -376,7 +376,7 @@ export function Workspace(props: Props) {
                 title={item.title}
               >
                 <div className="dd-left-proj-top">
-                  <Icon size={13} />
+                  <Icon size={14} />
                   <b>{item.title}</b>
                 </div>
                 <div className="dd-left-proj-sub">
@@ -394,7 +394,10 @@ export function Workspace(props: Props) {
           <b>{version?.label ?? (p.versions.length ? '查看交回版本' : '尚未生成画面')}</b>
           <CaretDown />
         </button>
-        <span className={'dd-status-chip ' + stageTone}>{stageStatus}</span>
+        <span className={'dd-status-chip ' + stageTone}>
+          {stageTone === 'approved' && <Check size={11} weight="bold" aria-hidden="true" />}
+          {stageStatus}
+        </span>
         {version?.width && version.height ? <span className="dd-current-shot">
           {version.width} × {version.height}{version.fps ? ' · ' + Number(version.fps.toFixed(2)) + ' fps' : ''}
         </span> : null}

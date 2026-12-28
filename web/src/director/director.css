@@ -5,10 +5,7 @@
   --vc-sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
   --vc-mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
 
-  /* Geometry & window chrome */
-  --vc-r-sm: 3px;
-  --vc-r-md: 5px;
-  --vc-r-lg: 7px;
+  /* Geometry & window chrome (radius tokens inherited from :root in styles.css) */
   --vc-topbar-h: 40px;
   --vc-caption-inset: max(144px, calc(100vw - env(titlebar-area-width, calc(100vw - 144px)) + 12px));
 
@@ -242,7 +239,7 @@
   font: 600 10.5px var(--vc-mono);
   color: #ffffff;
   background: var(--vc-accent-fill);
-  border-radius: 3px;
+  border-radius: var(--vc-r-xs);
   padding: 0 5px;
   line-height: 1.45;
 }
@@ -268,12 +265,12 @@
 .dd-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 1px 6px;
-  border-radius: var(--vc-r-sm);
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: var(--vc-r-xs);
   font-size: 11px;
   font-weight: 500;
-  line-height: 1.5;
+  line-height: 1.4;
   flex: none;
   border: 1px solid var(--vc-border-subtle);
   background: var(--vc-elevated);
@@ -323,7 +320,7 @@
   padding: 4px 8px;
   min-width: 0;
   min-height: 26px;
-  border-radius: 2px;
+  border-radius: var(--vc-r-xs);
 }
 @media (hover: hover) and (pointer: fine) {
   .dd .dd-tabs button[aria-pressed="false"]:hover:not(:disabled),
@@ -340,7 +337,7 @@
 .dd-slide-tab {
   background: var(--vc-overlay);
   border: 1px solid var(--vc-border);
-  border-radius: 2px;
+  border-radius: var(--vc-r-xs);
 }
 
 /* Segmented Filter Controls */
@@ -355,9 +352,9 @@
   position: relative;
   isolation: isolate;
   min-height: 24px;
-  padding: 2px 9px;
+  padding: 2px 8px;
   font-size: 12px;
-  border-radius: 2px;
+  border-radius: var(--vc-r-xs);
   background: transparent;
   border: 1px solid transparent;
   color: var(--vc-ink-2);
@@ -381,7 +378,7 @@
 .dd-slide-pill {
   background: var(--vc-overlay);
   border: 1px solid var(--vc-border);
-  border-radius: 2px;
+  border-radius: var(--vc-r-xs);
 }
 .dd-filter-pills button[aria-pressed="true"] span { color: var(--vc-ink-2); }
 
@@ -486,7 +483,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 12px 18px;
+  padding: 12px 16px;
   background: var(--vc-chrome);
   position: sticky;
   z-index: 2;
@@ -505,13 +502,13 @@
 }
 .dd-dialog > header .dd-icon { margin-right: -4px; }
 .dd-dialog .dd-form {
-  padding: 16px 18px 18px;
+  padding: 16px;
   min-width: 0;
   margin: 0;
   border: 0;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 .dd .dd-form label {
   display: flex;
@@ -603,7 +600,7 @@
 
 /* Task Center (Flat Scannable Log Rows — No 3px Left Stripes) */
 .dd-task-toolbar {
-  padding: 10px 18px;
+  padding: 12px 16px;
   border-bottom: 1px solid var(--vc-border-subtle);
   background: var(--vc-canvas);
 }
@@ -611,7 +608,7 @@
   display: grid;
 }
 .dd-task-card {
-  padding: 13px 18px;
+  padding: 12px 16px;
   display: grid;
   gap: 8px;
   border-bottom: 1px solid var(--vc-border-subtle);
@@ -666,7 +663,7 @@
 .dd-shelf {
   width: min(1400px, 94%);
   margin: 0 auto;
-  padding: 20px 0 40px;
+  padding: 24px 0 48px;
 }
 .dd-shelf.empty {
   width: min(1040px, 92%);
@@ -674,8 +671,8 @@
 }
 
 .dd .dd-library-title {
-  padding-bottom: 14px;
-  margin-bottom: 18px;
+  padding-bottom: 16px;
+  margin-bottom: 16px;
   border-bottom: 1px solid var(--vc-border-subtle);
   gap: 8px;
   flex-wrap: wrap;
@@ -710,7 +707,7 @@
 /* Empty Project Manager Start Panel (No marketing hero, no gradients) */
 .dd-empty-desk {
   display: grid;
-  gap: 20px;
+  gap: 24px;
 }
 .dd-empty-lead {
   display: flex;
@@ -718,20 +715,20 @@
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
-  padding: 16px 18px;
+  padding: 24px;
   background: var(--vc-surface);
   border: 1px solid var(--vc-border-subtle);
-  border-radius: var(--vc-r-md);
+  border-radius: var(--vc-r-lg);
 }
 .dd-empty-copy { display: grid; gap: 4px; }
 .dd-empty-copy h2 { font-size: 15px; color: var(--vc-ink); font-weight: 600; }
 .dd-empty-copy p { font-size: 12.5px; color: var(--vc-ink-2); line-height: 1.55; }
 .dd-empty-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
-.dd .dd-section-title { margin: 4px 0 10px; }
+.dd .dd-section-title { margin: 4px 0 12px; }
 .dd-section-title h2 {
   display: flex;
-  gap: 7px;
+  gap: 8px;
   align-items: center;
   font-weight: 600;
   font-size: 12.5px;
@@ -743,10 +740,10 @@
 .dd-starts {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  gap: 12px;
 }
 .dd-starts button {
-  padding: 14px 15px;
+  padding: 16px;
   background: var(--vc-surface);
   border-radius: var(--vc-r-md);
   border: 1px solid var(--vc-border-subtle);
@@ -782,7 +779,7 @@
   color: var(--vc-ink);
 }
 .dd-start-head svg { color: var(--vc-ink-2); font-size: 16px; transition: color var(--dur-hover) ease; }
-.dd-start-head b { font-size: 13px; color: var(--vc-ink); }
+.dd-start-head b { font-size: 13px; font-weight: 500; color: var(--vc-ink); }
 .dd-starts small { font-size: 12px; color: var(--vc-ink-3); line-height: 1.5; }
 
 .dd-empty-foot {
@@ -801,7 +798,7 @@
 .dd-tiles {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(clamp(236px, 21vw, 308px), 1fr));
-  gap: 20px 16px;
+  gap: 24px 16px;
 }
 .dd button.dd-tile {
   background: none;
@@ -887,12 +884,12 @@
   background: rgba(12, 13, 18, 0.86);
   border: 1px solid rgba(255, 255, 255, 0.12);
   color: #d6dce6;
-  border-radius: var(--vc-r-sm);
-  padding: 1px 6px;
-  line-height: 1.5;
+  border-radius: var(--vc-r-xs);
+  padding: 2px 6px;
+  line-height: 1.4;
 }
-.dd-cover time { right: 6px; bottom: 6px; color: #f4f6fa; }
-.dd-badge { left: 6px; top: 6px; display: inline-flex; align-items: center; gap: 5px; }
+.dd-cover time { right: 8px; bottom: 8px; color: #f4f6fa; }
+.dd-badge { left: 8px; top: 8px; display: inline-flex; align-items: center; gap: 4px; }
 .dd-badge.working { color: #a6bcfb; border-color: rgba(124, 152, 248, 0.52); }
 .dd-badge.pending { color: #7adce8; border-color: rgba(122, 220, 232, 0.48); }
 .dd-badge.approved { color: #7be0b4; border-color: rgba(123, 224, 180, 0.45); }

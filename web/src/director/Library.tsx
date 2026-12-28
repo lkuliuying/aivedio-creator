@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { LayoutGroup } from 'motion/react';
 import {
   ArrowRight, Check, ClockCounterClockwise, FileText, FilmStrip, FolderOpen, Lightbulb,
-  MagnifyingGlass, Microphone, MusicNotes, Play, Plus, SpeakerHigh, Waveform, X,
+  MagnifyingGlass, Microphone, MusicNotes, Play, Plus, SpeakerHigh, WarningCircle, Waveform, X,
 } from '@phosphor-icons/react';
 import { BRAND_EN, BRAND_ZH } from '../../../shared/brand.ts';
 import type { Kind, Project } from '../../../shared/desktop.ts';
@@ -158,6 +158,8 @@ function Tile({ project: p, open }: { project: Project; open: () => void }) {
       {!!v?.duration && <time>{time(v.duration).slice(0, -3)}</time>}
       <span className={'dd-badge ' + tone}>
         {working && <span className="dd-live-dot" aria-hidden="true" />}
+        {tone === 'approved' && <Check size={11} weight="bold" aria-hidden="true" />}
+        {tone === 'missing' && <WarningCircle size={11} weight="fill" aria-hidden="true" />}
         {status}
       </span>
     </span>

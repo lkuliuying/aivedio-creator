@@ -142,7 +142,7 @@ const CREATION_ENTRIES: ReadonlyArray<{
   },
 ];
 
-function CreationIcon({ kind, size = 15 }: { kind: CreationEntryKind; size?: number }) {
+function CreationIcon({ kind, size = 14 }: { kind: CreationEntryKind; size?: number }) {
   if (kind === 'music') return <MusicNotes size={size} />;
   if (kind === 'narration') return <Microphone size={size} />;
   if (kind === 'article') return <FileText size={size} />;
@@ -677,7 +677,7 @@ function WorkbenchInner({ project, projects, onSelectProject, timeline, engine, 
       <header className="wb-top">
         <div className="wb-top-left">
           <div className="wb-brand">
-            <BrandMark size={17} />
+            <BrandMark size={18} />
             <span>{BRAND_DISPLAY}</span>
             <span className="wb-brand-badge">广播监看</span>
           </div>
@@ -723,7 +723,7 @@ function WorkbenchInner({ project, projects, onSelectProject, timeline, engine, 
             </button>
           )}
           <button className="ghost icon-btn" onClick={() => setReloadKey((k) => k + 1)} title="刷新预览（作品文件变化时会自动刷新，时间位置和循环区间不变）" aria-label="刷新预览">
-            <ArrowClockwise size={14} />
+            <ArrowClockwise size={16} />
           </button>
           <button className="primary" onClick={startDraft} title="在当前帧新建整帧批注 (N)">
             <Plus size={14} weight="bold" />
@@ -731,12 +731,12 @@ function WorkbenchInner({ project, projects, onSelectProject, timeline, engine, 
           </button>
           {timeline.warnings.length > 0 && (
             <button className="warn-badge" onClick={() => setShowWarn((v) => !v)} title="时间轴数据转换时的提示">
-              <Warning size={13} />
+              <Warning size={14} />
               <span className="mono">{timeline.warnings.length}</span>
             </button>
           )}
           <button className="ghost icon-btn" onClick={() => setShowHelp((v) => !v)} title="快捷键说明" aria-label="快捷键说明">
-            <Keyboard size={15} />
+            <Keyboard size={16} />
           </button>
         </div>
       </header>
@@ -771,7 +771,7 @@ function WorkbenchInner({ project, projects, onSelectProject, timeline, engine, 
               title={leftCollapsed ? '展开左侧创作栏' : '收折左侧创作栏'}
               aria-label={leftCollapsed ? '展开左侧创作栏' : '收折左侧创作栏'}
             >
-              <SidebarSimple size={15} />
+              <SidebarSimple size={16} />
             </button>
           </div>
 
@@ -784,7 +784,7 @@ function WorkbenchInner({ project, projects, onSelectProject, timeline, engine, 
                 title={`${entry.title} · ${entry.desc}`}
                 onClick={() => { setGuideKind(entry.kind); setGuideCopied(false); }}
               >
-                <CreationIcon kind={entry.kind} size={15} />
+                <CreationIcon kind={entry.kind} size={14} />
                 {!leftCollapsed && (
                   <>
                     <b>{entry.title}</b>
@@ -815,7 +815,7 @@ function WorkbenchInner({ project, projects, onSelectProject, timeline, engine, 
                       title={p.configError ? `配置有误：${p.configError}` : p.title}
                     >
                       <div className="wb-proj-top">
-                        <FilmSlate size={13} />
+                        <FilmSlate size={14} />
                         <b>{p.title}</b>
                       </div>
                       <div className="wb-proj-sub">
@@ -848,7 +848,7 @@ function WorkbenchInner({ project, projects, onSelectProject, timeline, engine, 
             <div className="wb-monitor-cluster">
               {compareView ? (
                 <button type="button" className="active" onClick={exitCompare}>
-                  <SplitHorizontal size={13} />
+                  <SplitHorizontal size={14} />
                   <span>退出对比</span>
                 </button>
               ) : (
@@ -925,7 +925,7 @@ function WorkbenchInner({ project, projects, onSelectProject, timeline, engine, 
               <div className="wb-modal-head">
                 <strong>接入新作 · {activeGuide.title}</strong>
                 <button type="button" className="ghost icon-btn" onClick={() => setGuideKind(null)} aria-label="关闭">
-                  <X size={14} />
+                  <X size={16} />
                 </button>
               </div>
               <div className="wb-modal-body">
@@ -938,8 +938,8 @@ function WorkbenchInner({ project, projects, onSelectProject, timeline, engine, 
               <div className="wb-modal-foot">
                 <button type="button" onClick={() => void copyGuideTemplate(activeGuide.template)}>
                   <span className="label-stack">
-                    <span data-hidden={guideCopied ? 'true' : 'false'}><Copy size={13} />复制配置模板</span>
-                    <span data-hidden={guideCopied ? 'false' : 'true'}><Check size={13} />已复制</span>
+                    <span data-hidden={guideCopied ? 'true' : 'false'}><Copy size={14} />复制配置模板</span>
+                    <span data-hidden={guideCopied ? 'false' : 'true'}><Check size={14} />已复制</span>
                   </span>
                 </button>
                 <button type="button" className="primary" onClick={() => setGuideKind(null)}>知道了</button>
