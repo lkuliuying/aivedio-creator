@@ -2,7 +2,7 @@
 // AI（Claude Code、Codex）通过 MCP 读批注、渲染静帧、把批注标为已改。
 //
 // 进程：server/mcp.ts，由 AI 的命令行按需启动（stdio），把工具调用转成对本地服务的 HTTP 请求。
-//   node F:/Program/videocut/Software/server/mcp.ts --actor ai:claude [--url http://127.0.0.1:8790]
+//   node <repo>/server/mcp.ts --actor ai:claude [--url http://127.0.0.1:8790]
 // - --actor 必填，必须是 ai:<名字>（符合 api.ts 的 ACTOR_HEADER_PATTERN）；不合法时向标准错误写原因并以退出码 2 退出。
 // - 后端地址：--url，否则环境变量 STUDIO_URL，否则 http://127.0.0.1:8790。不依赖当前目录。
 // - 每个 HTTP 请求都带 X-Studio-Actor: <actor>。
@@ -60,7 +60,7 @@ export const MCP_INSTRUCTIONS = [
 /** 固定的提示文字 */
 export const MCP_TEXT = {
   serverDown: (url: string) =>
-    `工作台没有启动（连不上 ${url}）。请告诉用户在 F:/Program/videocut/Software 运行 npm run server（或双击启动文件），启动后再重试。`,
+    `工作台没有启动（连不上 ${url}）。请告诉用户在工作台仓库根目录运行 npm run server（或直接启动桌面版），启动后再重试。`,
   conflict: (currentRev: unknown) =>
     `批注已被修改（当前 rev 为 ${String(currentRev)}）。请先用 studio_get_annotation 重新读取，看清最新状态和历史再决定，不要直接用新 rev 重试。`,
   inlineSkipped: (path: string) => `图片太大，没有内联。原图在：${path}（可以用读文件的工具查看）`,

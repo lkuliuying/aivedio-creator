@@ -56,7 +56,7 @@ test('画面位置附像素范围', () => {
 
 const project: ProjectDetail = {
   id: 'nerverforget',
-  rootDir: 'F:/Program/videocut/nerverforget',
+  rootDir: '/workspace/works/nerverforget',
   filesBase: '/files/nerverforget/',
   config: {
     schemaVersion: 1,
@@ -115,7 +115,7 @@ test('任务书：实时模式、框批注', () => {
   assert.match(s, /段落：副歌1（花海奔跑）/);
   assert.match(s, /当时歌词：「去往梦的远方」（演唱：纳西妲）/);
   assert.match(s, /画面位置：框选区域，在画面左侧/);
-  assert.match(s, /截图：F:\/Program\/videocut\/nerverforget\/studio\/shots\/a_k3f9x2-before.webp/);
+  assert.match(s, /截图：\/workspace\/works\/nerverforget\/studio\/shots\/a_k3f9x2-before.webp/);
   assert.match(s, /3\. 改完渲染这个时间点前后各 2 秒/);
   assert.doesNotMatch(s, /上次处理与打回/);
 });

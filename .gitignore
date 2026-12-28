@@ -10,3 +10,5 @@ tmp/
 /local/works/
 # 原型的音视频片段和缩略图仅保留在本地
 /docs/prototype-v[123]/media/
+# 本地规划草稿
+/docs/plans/

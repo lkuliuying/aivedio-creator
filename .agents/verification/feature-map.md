@@ -1,4 +1,4 @@
-# Feature Map (VideoCut Studio · Electron + React 19 + Node TS Server + MCP)
+# Feature Map (FrameCraft 帧匠 · Electron + React 19 + Node TS Server + MCP)
 
 > Single source of truth for AGY / Codex autonomous UI, MCP, and preview verification.
 

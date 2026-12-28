@@ -1,12 +1,12 @@
-# VideoCut 试片室 · Windows x64 试用版
+# FrameCraft 帧匠 · Windows x64 试用版
 
 版本 0.1.0。适合先在本机试用导演工作区和短片制作。三种 Agent 的真实协作、完整声音制作和安装生命周期仍在验收范围内。
 
 ## 第一次打开
 
-- **免安装**　双击仓库根目录的 `打开桌面版.cmd`，或直接运行 `release\win-unpacked\VideoCut.exe`。移动时保留整个 `win-unpacked` 目录。命令脚本在找不到已打包程序时会尝试启动源码开发版。
-- **安装到当前用户**　使用 `release\VideoCut-Setup-0.1.0-x64.exe`。此构建未签名，没有向外部平台发布。系统可能显示未知发布者。安装和免安装两种方式选一种即可。
-- **从浏览器版继续**　原有 `打开试片室.cmd` 仍用于本机森林试演。桌面版不需要手动开服务或浏览器。已打包文件和试用媒体保存在本机的 `release`，不随 Git 源码分发。
+- **免安装**　双击仓库根目录的 `打开桌面版.cmd`，或直接运行 `release\win-unpacked\FrameCraft.exe`。移动时保留整个 `win-unpacked` 目录。命令脚本在找不到已打包程序时会尝试启动源码开发版。
+- **安装到当前用户**　使用 `release\FrameCraft-Setup-0.1.0-x64.exe`。此构建未签名，没有向外部平台发布。系统可能显示未知发布者。安装和免安装两种方式选一种即可。
+- **从浏览器版继续**　原有浏览器审片工作台仍可通过 `npm run server:demo` 或 `npm run server` 启动。桌面版不需要手动开服务或浏览器。已打包文件和试用媒体保存在本机的 `release`，不随 Git 源码分发。
 
 首次建议在作品库点「打开示例」，等待《雾海来信》绘制完毕。内置演示、审片和导出都可以在没有 AI 客户端的情况下使用。
 
@@ -78,7 +78,7 @@ npm run desktop:package
 不发制作任务的 CLI 状态检查用 `node tools/desktop-agents.ts`。以下桌面操作测试使用临时作品库。可选设置 `VIDEOCUT_MUSIC_TEST` 为短音频的绝对路径，附加测试文章和音乐的本地制作稿导出。
 
 ```powershell
-$env:VIDEOCUT_PACKAGED = (Resolve-Path 'release/win-unpacked/VideoCut.exe').Path
+$env:VIDEOCUT_PACKAGED = (Resolve-Path 'release/win-unpacked/FrameCraft.exe').Path
 node tools/smoke-desktop.mjs
 ```
 
@@ -93,7 +93,7 @@ node tools/smoke-desktop.mjs
 | 安装包 | 通过 NSIS 外层和内部解压校验。中文带空格目录运行，应用、资源包和两个媒体程序与免安装版哈希一致。用同一临时作品库重启后保留批注、采用关系和混音，实测混音撤销与卷帘对比。未在干净机器执行安装、升级、卸载、真实通知点击或多 DPI 全矩阵测试 |
 | Agent | Codex 实际完成两段测试短片。文章交片格式已加约束，尚未重新在线验证。Claude Code、Antigravity 的真实派单与三方多轮合作仍待实测 |
 
-本机安装包 SHA-256 为 `5ABFB3856C882D89DA217DFF45A0C9672B2CE4D641E948DF46888260B397B037`。重新构建会生成新的哈希。
+本机安装包 SHA-256 为 `1F40F9C543EA646B4383A7EB1608613E2966E38A4BF02C07F9065CC65214FFA0`。重新构建会生成新的哈希。
 
 ### 下一轮验收顺序
 

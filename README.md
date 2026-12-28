@@ -4,7 +4,7 @@
 
 在作品库选择歌曲 MV、已有旁白、文章改编或一句灵感，也可以打开旧作。三个视图共享播放位置和批注。向本机 Agent 交办后，在工作区逐版审片、混音、采用并导出。采用和写回原工程分开操作。
 
-已构建的工作区可双击 `打开桌面版.cmd` 或 `release/win-unpacked/VideoCut.exe`。源码开发用 `npm ci` 后执行 `npm run desktop`。第一次试用建议点「打开示例」，无需登录 Agent。
+已构建的工作区可双击 `打开桌面版.cmd` 或 `release/win-unpacked/FrameCraft.exe`。源码开发用 `npm ci` 后执行 `npm run desktop`。第一次试用建议点「打开示例」，无需登录 Agent。
 
 [桌面版使用、构建与验证记录](docs/Windows桌面版.md) · [本地制作稿示例](fixtures/director/)
 
@@ -107,7 +107,7 @@ npm run server -- --projects-root "D:\Videos"
 
 **手动交接**时，选中批注，点击「复制为任务书」，把内容粘贴给能访问作品源码的编程助手。你也可以通过 MCP 让助手直接读取批注和改前截图。
 
-**接入 MCP** 需要 Node.js 24.2 或更高版本，以及已安装的 Claude Code 或 Codex CLI。在工作台仓库根目录运行一次 `npm run 接入`。它会在已安装客户端的用户级配置中注册名为 `studio` 的服务。只想检查配置时，运行 `npm run 接入 -- --check`。
+**接入 MCP** 需要 Node.js 24.2 或更高版本，以及已安装的 Claude Code 或 Codex CLI。在工作台仓库根目录运行一次 `npm run mcp:connect`。它会在已安装客户端的用户级配置中注册名为 `studio` 的服务。只想检查配置时，运行 `npm run mcp:connect -- --check`。
 
 重启客户端并保持工作台后端运行。在**作品目录**里打开编程助手，可以直接发给它下面这段话。
 
@@ -119,7 +119,7 @@ npm run server -- --projects-root "D:\Videos"
 
 对于已准备好原版和 A、B 两个方案的镜头，试片室支持在同一条原声下并排播放、拖动分界线对照、标记想保留的动作，以及接收新版本。助手通过 `studio_get_rehearsal` 读取当前请求，通过 `studio_deliver_take` 交回新片，最终由创作者验收。
 
-仓库根目录的 `打开试片室.cmd` 专用于已配置好的 Windows 本机森林试演，依赖 `local/works/forest/` 和构建后的前端。公开仓库未附带该作品、试演记录和早期原型的 `media/` 素材。首次体验请用上面的内置演示。试演流程见[林间避雨案例](docs/round-a/README.md)。
+本机森林试演依赖 `local/works/forest/` 和构建后的前端，可通过 `node tools/round-a/open.ts` 启动。公开仓库未附带该作品和试演记录。首次体验请用上面的内置演示。试演流程见[林间避雨案例](docs/round-a/README.md)。
 
 ## 开发与测试
 

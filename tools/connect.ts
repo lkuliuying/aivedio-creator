@@ -1,9 +1,9 @@
 // 一次把工作台接到 Claude Code 和 Codex（docs/p2/接入.md 第 2 节）。
 //
-//   npm run 接入               注册两个 AI（已经接好的跳过）
-//   npm run 接入 -- --check    只检查，不改任何配置
-//   npm run 接入 -- --force    已有一个不一样的 studio 时，换成工作台的
-//   npm run 接入 -- --remove   从两个 AI 里去掉 studio
+//   npm run mcp:connect               注册两个 AI（已经接好的跳过）
+//   npm run mcp:connect -- --check    只检查，不改任何配置
+//   npm run mcp:connect -- --force    已有一个不一样的 studio 时，换成工作台的
+//   npm run mcp:connect -- --remove   从两个 AI 里去掉 studio
 //
 // 改的是两个 AI 的用户级配置，只动名为 studio 的那一项。
 import { spawnSync } from 'node:child_process';
@@ -129,8 +129,8 @@ function handle(agent: Agent, mode: 'add' | 'check' | 'remove', force: boolean):
 
   if (mode === 'check') {
     if (cur.state === 'ok') say('已接好。');
-    else if (cur.state === 'none') say('还没接入，运行 npm run 接入。');
-    else say(`有一个不一样的 ${NAME}（${cur.detail}）。要换成工作台的，运行 npm run 接入 -- --force。`);
+    else if (cur.state === 'none') say('还没接入，运行 npm run mcp:connect。');
+    else say(`有一个不一样的 ${NAME}（${cur.detail}）。要换成工作台的，运行 npm run mcp:connect -- --force。`);
     return cur.state === 'ok';
   }
 
@@ -145,7 +145,7 @@ function handle(agent: Agent, mode: 'add' | 'check' | 'remove', force: boolean):
   if (cur.state === 'ok') { say('已接好，跳过。'); return true; }
   if (cur.state === 'other') {
     if (!force) {
-      say(`已经有一个不一样的 ${NAME}（${cur.detail}），没有动它。确认要换成工作台的，运行 npm run 接入 -- --force。`);
+      say(`已经有一个不一样的 ${NAME}（${cur.detail}），没有动它。确认要换成工作台的，运行 npm run mcp:connect -- --force。`);
       return false;
     }
     if (!cur.removable) { say(`这个 ${NAME} 不是用户级配置（${cur.detail}），没法自动替换，请手动处理。`); return false; }

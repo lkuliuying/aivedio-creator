@@ -258,7 +258,7 @@ components:
 # FrameCraft 帧匠 项目视觉与交互总纲（多主题精密工作台）
 
 > **来源**：`VoltAgent/awesome-design-md` (`linear.app/DESIGN.md`) + FrameCraft 帧匠桌面端本地适配（原 VideoCut 试片室）。
-> **适用对象**：AGY（Gemini）与 Codex 在修改 `F:\Program\videocut\Software\web/` 任何页面、样式、组件与动效时，均须以本文件为视觉唯一真值源。
+> **适用对象**：AGY（Gemini）与 Codex 在修改 `web/` 任何页面、样式、组件与动效时，均须以本文件为视觉唯一真值源。
 
 ## FrameCraft 帧匠 本地覆盖约定（高优先级）
 1. **三套主题 & 恒定深色监看幕布**：默认主题升级为通透中性的 **石墨工作室（`studio-slate`）**（`--vc-canvas: #1e222a` / `--vc-surface: #292f3b`），并内置 **清朗浅色（`daylight`）** 与 **深邃暗房（`darkroom`）** 供用户随时在设置中心切换。无论哪套主题，视频画面监看幕布 `--vc-matte` 均保持深中性暗色，**禁止**大面积霓虹发光或干扰影片色彩判断的彩色阴影。

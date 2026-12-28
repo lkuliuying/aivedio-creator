@@ -1,18 +1,18 @@
 {
-  "name": "videocut-studio",
+  "name": "framecraft-studio",
   "private": true,
   "version": "0.1.0",
   "main": "desktop/dist/main.mjs",
-  "author": "VideoCut",
+  "author": "FrameCraft",
   "license": "MIT",
   "type": "module",
-  "description": "代码绘制视频工作台（本地自用）",
+  "description": "FrameCraft 帧匠 — AI 导演与代码绘制视频工作台",
   "engines": {
     "node": ">=24"
   },
   "scripts": {
     "server": "node server/main.ts",
-    "接入": "node tools/connect.ts",
+    "mcp:connect": "node tools/connect.ts",
     "server:demo": "node --env-file-if-exists=.env server/main.ts --projects-root fixtures",
     "web": "vite --config web/vite.config.ts",
     "web:build": "vite build --config web/vite.config.ts",

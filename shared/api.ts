@@ -81,7 +81,7 @@ export interface ProjectSummary {
 export interface ProjectDetail {
   id: string;
   config: StudioConfig;
-  /** 作品在本机磁盘的绝对路径，正斜杠，例如 "F:/Program/videocut/nerverforget"。用于生成任务书 */
+  /** 作品在本机磁盘的绝对路径，正斜杠，例如 "D:/Videos/MyFilm"。用于生成任务书 */
   rootDir: string;
   /** 作品文件的网址前缀，始终以 / 开头和结尾，例如 "/files/nerverforget/"。拼接规则见下方“作品文件” */
   filesBase: string;

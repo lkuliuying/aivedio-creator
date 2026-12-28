@@ -1,17 +1,17 @@
-<#
+﻿<#
 .SYNOPSIS
-  Read-only pre-flight verification doctor for VideoCut Studio (Electron + React 19 + Vite + Node TS Server).
+  Read-only pre-flight verification doctor for FrameCraft 帧匠 (Electron + React 19 + Vite + Node TS Server).
   Never kills running user processes.
 #>
 param(
     [int]$WebPort = 5173,
-    [int]$ServerPort = 3210
+    [int]$ServerPort = 8790
 )
 
 $ErrorActionPreference = "Continue"
 $ok = $true
 
-Write-Output "=== VideoCut Studio Verification Doctor (Electron + React + Node) ==="
+Write-Output "=== FrameCraft 帧匠 Verification Doctor (Electron + React + Node) ==="
 Write-Output "Repo: $(Get-Location)"
 Write-Output "Git HEAD: $(git rev-parse --short HEAD 2>$null)"
 
