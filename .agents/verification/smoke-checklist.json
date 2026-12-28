@@ -1,0 +1,17 @@
+{
+  "project": "VideoCut-Studio",
+  "stack": "electron+react+vite+node-ts",
+  "doctor": "pwsh -File .agents/verification/doctor.ps1",
+  "mechanical_checks": [
+    "npm run typecheck",
+    "npm test",
+    "npm run desktop:build"
+  ],
+  "viewports": ["1280x800", "1920x1080"],
+  "invariants": [
+    "zero_console_and_page_errors",
+    "mcp_render_still_returns_real_image_payload",
+    "no_main_thread_deadloop_in_preview",
+    "user_mcp_config_untouched"
+  ]
+}
