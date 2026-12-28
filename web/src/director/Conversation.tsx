@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import {
-  ArrowRight, ArrowUpLeft, ChatCircle, ClockCounterClockwise, PushPin, ShootingStar, Trash, X,
+  ArrowRight, ArrowUpLeft, ChatCircle, ClockCounterClockwise, Note, PushPin, Trash, X,
 } from '@phosphor-icons/react';
 import type { AgentId, Job, Mark, Project, Shot, Version } from '../../../shared/desktop.ts';
 import { agents, jobLabel, running, sessionFor, states } from './model.ts';
@@ -53,7 +53,7 @@ export function Conversation({
       </div>
 
       {!jobs.length && <div className="dd-intent">
-        <div className="dd-intent-head"><ShootingStar size={15} weight="fill" />创作简报</div>
+        <div className="dd-intent-head"><Note size={14} />创作简报</div>
         {p.brief ? <p>{p.brief}</p> : <p>{version
           ? '播放时按 D 键在画面框出需要修改的区域，或直接告诉团队你想保留的动作与节奏。'
           : '先和团队讨论故事方向与美术风格，也可以直接交办第一版样片。'}</p>}
@@ -68,7 +68,13 @@ export function Conversation({
       {jobs.map(j => {
         const candidate = p.versions.find(v => v.id === j.versionId || v.jobId === j.id);
         return <article className="dd-message" key={j.id}>
-          <p className="dd-request">{j.prompt}</p>
+          <div className="dd-request-wrap">
+            <div className="dd-request-meta">
+              <span>导演要求</span>
+              <time>{when(j.created)}</time>
+            </div>
+            <p className="dd-request">{j.prompt}</p>
+          </div>
           <div className={'dd-dispatch ' + j.status}>
             <div className="dd-between">
               <strong>{jobLabel(j)}</strong>

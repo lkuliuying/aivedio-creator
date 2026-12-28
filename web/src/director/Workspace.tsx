@@ -4,10 +4,11 @@ import {
   ArrowsOutSimple, CaretDown, CaretLeft, ChatTeardropText, Check, Export, FilmSlate,
   SidebarSimple, SlidersHorizontal, SquaresFour, UsersThree, WarningCircle,
 } from '@phosphor-icons/react';
-import type { AgentInfo, Job, Mark as Annotation, Version } from '../../../shared/desktop.ts';
+import type { AgentInfo, Job, Kind, Mark as Annotation, Project, Version } from '../../../shared/desktop.ts';
 import { AudioPanel } from './AudioPanel.tsx';
 import { Conversation, type Draft, type Pending } from './Conversation.tsx';
-import { adopt, currentShot, selected, sessionFor, stages, type Common } from './model.ts';
+import { choices, icons, starts } from './Library.tsx';
+import { adopt, currentShot, kinds, running, selected, sessionFor, stages, type Common } from './model.ts';
 import { Player, type PlayerHandle } from './Player.tsx';
 import { ExportDialog, ProjectDialog, SyncDialog, TeamPanel, Versions } from './Production.tsx';
 import { Shots } from './Shots.tsx';
@@ -29,14 +30,18 @@ const panels = {
 type Panel = keyof typeof panels;
 type View = keyof typeof layouts;
 type Props = Common & {
+  projects: Project[];
+  selectProject: (p: Project) => void;
+  createWork: (kind: Kind) => void;
   tools: ReactNode; agents: AgentInfo[]; focus?: Job; leave: () => void; tasks: () => void;
 };
 
 export function Workspace(props: Props) {
-  const { project: p, agents, focus, patch, run, leave, tools, tasks } = props;
+  const { project: p, projects, selectProject, createWork, agents, focus, patch, run, leave, tools, tasks } = props;
   const [view, setView] = useState<View>('desk');
   const [tab, select] = useState<Panel>('chat');
   const [hidden, hide] = useState(false);
+  const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [idle, setIdle] = useState(false);
   const [modal, show] = useState<'info' | 'sync' | 'export'>();
   const [watchId, setWatch] = useState<string>();
@@ -179,7 +184,7 @@ export function Workspace(props: Props) {
   const stageStatus = compare ? 'A/B 同声对照' : version ? (isMaster ? '已采用 · ' + stages[p.stage] : '预览中') : stages[p.stage];
   const stageTone = compare ? 'compare' : version && !isMaster ? 'preview' : p.stage === 'approved' ? 'approved' : 'master';
 
-  return <div className={'dd-work ' + view + (hidden && !board ? ' folded' : '') + (cinema && idle ? ' idle' : '')}>
+  return <div className={'dd-work ' + view + (hidden && !board ? ' folded' : '') + (leftCollapsed && view === 'desk' ? ' left-folded' : '') + (cinema && idle ? ' idle' : '')}>
     <header className="dd-top">
       <div className="dd-breadcrumb">
         <IconButton title="返回作品库" onClick={leave}><CaretLeft weight="bold" /></IconButton>
@@ -199,13 +204,75 @@ export function Workspace(props: Props) {
       })}</nav>
       <div className="dd-actions">
         {tools}
-        <button className="dd-export" onClick={() => { player.current?.pause(); show('export'); }}>
+        <button className="dd-export" title="导出成片" aria-label="导出" onClick={() => { player.current?.pause(); show('export'); }}>
           <Export weight="bold" /><span>导出</span>
         </button>
       </div>
     </header>
 
     <main className="dd-desk">
+      <aside className="dd-left" aria-label="左侧创作入口与试片工程">
+        <div className="dd-left-head">
+          {!leftCollapsed && <span>创作入口</span>}
+          <IconButton
+            title={leftCollapsed ? '展开左侧创作栏' : '收折左侧创作栏'}
+            onClick={() => setLeftCollapsed(v => !v)}
+          >
+            <SidebarSimple />
+          </IconButton>
+        </div>
+
+        <div className="dd-left-entries">
+          {choices.map(key => {
+            const [Icon, , , desc] = starts[key];
+            return <button
+              key={key}
+              type="button"
+              className="dd-left-entry"
+              title={kinds[key] + ' · ' + desc}
+              onClick={() => createWork(key)}
+            >
+              <Icon size={15} />
+              {!leftCollapsed && <>
+                <b>{kinds[key]}</b>
+                <small>{key === 'music' ? 'MV起点' : key === 'narration' ? '旁白起点' : key === 'article' ? '文章起点' : '灵感起点'}</small>
+              </>}
+            </button>;
+          })}
+        </div>
+
+        {!leftCollapsed && <>
+          <div className="dd-left-head">
+            <span>试片工程 ({projects.length})</span>
+          </div>
+          <div className="dd-left-projects">
+            {projects.map(item => {
+              const Icon = icons[item.kind][0];
+              const pending = item.versions.filter(v => v.jobId && v.created > (selected(item)?.created ?? 0)).length;
+              const working = item.jobs.some(running);
+              const badge = item.missing?.length ? '缺素材' : working ? '制作中' : pending ? `${pending}待审` : stages[item.stage];
+              return <button
+                key={item.id}
+                type="button"
+                className="dd-left-proj"
+                aria-current={item.id === p.id ? 'true' : undefined}
+                onClick={() => { if (item.id !== p.id) selectProject(item); }}
+                title={item.title}
+              >
+                <div className="dd-left-proj-top">
+                  <Icon size={13} />
+                  <b>{item.title}</b>
+                </div>
+                <div className="dd-left-proj-sub">
+                  <span>{kinds[item.kind]}</span>
+                  <em>{badge}</em>
+                </div>
+              </button>;
+            })}
+          </div>
+        </>}
+      </aside>
+
       <div className="dd-version-line">
         <button className="dd-text dd-version-trigger" onClick={() => panel('versions')} title="查看和比较版本">
           <b>{version?.label ?? (p.versions.length ? '查看交回版本' : '尚未生成画面')}</b>

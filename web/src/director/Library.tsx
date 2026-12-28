@@ -7,21 +7,21 @@ import {
 import type { Kind, Project } from '../../../shared/desktop.ts';
 import { basename, kinds, running, selected, stages } from './model.ts';
 import type { Run } from './model.ts';
-import { Dialog, IconButton, Mark, ScreeningRoomArt, time, when } from './ui.tsx';
+import { Dialog, IconButton, Mark, time, when } from './ui.tsx';
 
 const studio = window.studio!;
-const starts = {
-  music: [MusicNotes, '选择一首歌', '想讲什么故事？也可以贴入歌词或写下你听到的情绪。', '导入原曲，按节拍与情绪编排 MV 画面'],
-  narration: [Microphone, '选择一段旁白录音', '写下旁白的背景、画面想法或逐字稿。', '保留原始配音，由团队设计同步视觉叙事'],
-  article: [FileText, '文章原文', '粘贴文章或故事，接下来和团队一起改编成剧本。', '粘贴文字稿，拆解镜头语言并试拍样片'],
-  idea: [Lightbulb, '创作灵感', '例如，一盏总在深夜亮起的小灯，等到了它的第一位房客。', '一句话起稿，与 AI 班底从零推演短片'],
+export const starts = {
+  music: [MusicNotes, '选择一首歌', '想讲什么故事？也可以贴入歌词或写下你听到的情绪。', '导入原曲，按节拍与段落编排画面'],
+  narration: [Microphone, '选择一段旁白录音', '写下旁白的背景、画面想法或逐字稿。', '以原配音为主轨，同步编排分镜'],
+  article: [FileText, '文章原文', '粘贴文章或故事，接下来和团队一起改编成剧本。', '拆解文字稿为镜头清单并试拍样片'],
+  idea: [Lightbulb, '创作灵感', '例如，一盏总在深夜亮起的小灯，等到了它的第一位房客。', '从简要构想建立空白工程'],
 } as const;
-type Start = keyof typeof starts;
-const choices = Object.keys(starts) as Start[];
-const icons = { ...starts, linked: [FolderOpen], video: [FilmStrip] };
+export type Start = keyof typeof starts;
+export const choices = Object.keys(starts) as Start[];
+export const icons = { ...starts, linked: [FolderOpen], video: [FilmStrip] };
 type VaultFilter = 'all' | 'active' | 'approved';
 
-function Create({ initial, open, close, run }: {
+export function Create({ initial, open, close, run }: {
   initial: Kind; open: (p: Project) => void; close: () => void; run: Run;
 }) {
   const [kind, choose] = useState<Kind>(initial);
@@ -74,7 +74,7 @@ function Create({ initial, open, close, run }: {
         </div>
 
         {needsFile && <button type="button" className="dd-picker" onClick={pick}>
-          {audio ? <Waveform size={24} /> : <FolderOpen size={24} />}
+          {audio ? <Waveform size={22} /> : <FolderOpen size={22} />}
           <span>
             <b>{file ? basename(file) : link ? '选择工程目录' : audio ? info?.[1] : '选择视频文件'}</b>
             <small title={file}>{file || (link ? '选择包含 studio/studio.json 的文件夹' : audio ? '原始录音将作为作品主音轨' : '导入本地视频，开始逐帧审片与混音')}</small>
@@ -129,8 +129,7 @@ function Tile({ project: p, open }: { project: Project; open: () => void }) {
     <span className={'dd-cover ' + p.kind}>
       {cover ? <img src={studio.media(p.id, cover)} alt="" /> :
         v?.path ? <video muted preload="metadata" src={studio.media(p.id, v.path) + '#t=0.2'} /> :
-        <span className="dd-cover-type"><Icon weight="light" size={40} /></span>}
-      <span className="dd-play"><Play weight="fill" size={18} /></span>
+        <span className="dd-cover-type"><Icon weight="regular" size={30} /></span>}
       {!!v?.duration && <time>{time(v.duration).slice(0, -3)}</time>}
       <span className={'dd-badge ' + tone}>
         {working && <span className="dd-live-dot" aria-hidden="true" />}
@@ -190,8 +189,8 @@ export function Library({ projects, tools, open, run }: {
     if (p) open(p);
   };
 
-  const sample = <button disabled={busy} className="dd-text dd-sample-trigger" onClick={openSample}>
-    <Play weight="fill" />{busy ? '准备示例…' : '打开示例'}
+  const sample = <button disabled={busy} className="dd-text" onClick={openSample}>
+    <Play weight="fill" />{busy ? '准备示例…' : '载入示例'}
   </button>;
 
   return <>
@@ -204,7 +203,7 @@ export function Library({ projects, tools, open, run }: {
         <div className="dd-library-title">
           <div className="dd-library-heading">
             <h1>作品库</h1>
-            {!empty && <small>{projects.length} 部作品</small>}
+            {!empty && <small>{projects.length} 个工程</small>}
           </div>
           {!empty && <div className="dd-search">
             <MagnifyingGlass />
@@ -212,58 +211,48 @@ export function Library({ projects, tools, open, run }: {
               value={search} onChange={e => setSearch(e.target.value)} />
             {search && <IconButton title="清空搜索" onClick={() => setSearch('')}><X /></IconButton>}
           </div>}
-          {!empty && <button onClick={() => setCreate('linked')}><FolderOpen />打开已有作品</button>}
-          {!empty && <button className="dd-primary" onClick={() => setCreate('idea')}><Plus weight="bold" />新建作品</button>}
+          {!empty && sample}
+          <button onClick={() => setCreate('linked')}><FolderOpen />打开已有工程</button>
+          <button className="dd-primary" onClick={() => setCreate('idea')}><Plus weight="bold" />新建作品</button>
         </div>
 
-        {empty ? <>
-          <section className="dd-hero">
-            <ScreeningRoomArt />
-            <div className="dd-hero-content">
-              <span className="dd-eyebrow">Screening Room · AI Film Desk</span>
-              <h2>从一个想法，到一部片。</h2>
-              <p>你是导演，AI 是制作班底。在这里构思分镜、逐帧审片、框选批注、对照版本与混音定稿。</p>
-              <div className="dd-hero-actions">
-                <button className="dd-primary" onClick={() => setCreate('idea')}><Plus weight="bold" />新建作品</button>
-                <button onClick={() => setCreate('linked')}><FolderOpen />打开已有作品</button>
-                {sample}
-              </div>
+        {empty ? <div className="dd-empty-desk">
+          <section className="dd-empty-lead">
+            <div className="dd-empty-copy">
+              <h2>当前工作区尚无工程</h2>
+              <p>从下方任一起点创建工程，打开本地已有目录，或直接载入内置示例查看完整审片与混音流程。</p>
+            </div>
+            <div className="dd-empty-actions">
+              <button disabled={busy} onClick={openSample}><Play weight="fill" />{busy ? '准备示例…' : '打开示例工程'}</button>
             </div>
           </section>
-          <div className="dd-section-title"><h2>选择创作起点</h2><small>四类入口均支持代码绘制画面与混合素材</small></div>
-          <div className="dd-starts">
-            {choices.map(key => {
-              const [Icon, , , desc] = starts[key];
-              return <button key={key} onClick={() => setCreate(key)}>
-                <div className="dd-start-top">
-                  <span className="dd-start-icon"><Icon size={20} weight="duotone" /></span>
-                  <ArrowRight className="dd-start-arrow" />
-                </div>
-                <div className="dd-start-copy">
-                  <b>{kinds[key]}</b>
+
+          <div>
+            <div className="dd-section-title">
+              <h2>选择创作起点</h2>
+              <small>支持代码实时绘制画面与本地音视频混合</small>
+            </div>
+            <div className="dd-starts">
+              {choices.map(key => {
+                const [Icon, , , desc] = starts[key];
+                return <button key={key} onClick={() => setCreate(key)}>
+                  <span className="dd-start-head"><Icon weight="regular" /><b>{kinds[key]}</b></span>
                   <small>{desc}</small>
-                </div>
-              </button>;
-            })}
-          </div>
-        </> : <>
-          <div className="dd-quick-bar" aria-label="快捷创作入口">
-            <span className="dd-quick-label">快速开始</span>
-            {choices.map(key => {
-              const [Icon] = starts[key];
-              return <button key={key} className="dd-quick-chip" onClick={() => setCreate(key)}>
-                <Icon weight="duotone" />{kinds[key]}
-              </button>;
-            })}
-            {sample}
+                </button>;
+              })}
+            </div>
           </div>
 
+          <div className="dd-empty-foot">
+            <span>本地工作区与原工程目录相互隔离，采用与导出不会自动覆写源工程文件。</span>
+          </div>
+        </div> : <>
           <div className="dd-section-title">
             <h2><ClockCounterClockwise />{search ? '搜索结果' : '最近更新'}</h2>
             <div className="dd-filter-pills" role="group" aria-label="按阶段筛选作品">
               {([
                 ['all', '全部', projects.length],
-                ['active', '制作与审片中', activeCount],
+                ['active', '进行中', activeCount],
                 ['approved', '已定稿', approvedCount],
               ] as const).map(([key, label, count]) => (
                 <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}>

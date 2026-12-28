@@ -153,7 +153,7 @@ export function Versions({ project: p, run, patch, version, compare, watch, pair
             <span className="dd-version-badges">
               {isSelected && <span className="dd-pill ok">已采用</span>}
               {isWatching && compare && <span className="dd-pill running">A 当前</span>}
-              {isCompare && <span className="dd-pill" style={{ color: 'var(--vc-cyan)', background: 'var(--vc-cyan-soft)', borderColor: 'rgba(92,168,232,0.3)' }}>B 对照</span>}
+              {isCompare && <span className="dd-pill compare-b">B 对照</span>}
               {!isSelected && !isCompare && <span className="dd-pill muted">候选</span>}
               <small>{when(v.created)}</small>
             </span>

@@ -2,10 +2,10 @@ import './director.css';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowClockwise, ArrowUpRight, ChatTeardropText, Check, ClockCounterClockwise, Export,
-  FilmSlate, FolderOpen, GearSix, Play, Sparkle, WarningCircle, X,
+  FilmSlate, FilmStrip, FolderOpen, GearSix, Play, WarningCircle, X,
 } from '@phosphor-icons/react';
-import type { AgentInfo, Job, Project } from '../../../shared/desktop.ts';
-import { Library } from './Library.tsx';
+import type { AgentInfo, Job, Kind, Project } from '../../../shared/desktop.ts';
+import { Create, Library } from './Library.tsx';
 import { Workspace } from './Workspace.tsx';
 import { Dialog, IconButton, Mark, when } from './ui.tsx';
 import { jobLabel, mergeProjects, message, running, states } from './model.ts';
@@ -33,7 +33,7 @@ function jobIcon(type: Job['type']) {
   if (type === 'export') return <Export />;
   if (type === 'preview') return <FilmSlate />;
   if (type === 'chat') return <ChatTeardropText />;
-  return <Sparkle />;
+  return <FilmStrip />;
 }
 
 export default function Director() {
@@ -42,6 +42,7 @@ export default function Director() {
   const [focus, setFocus] = useState<Job>();
   const [agents, setAgents] = useState<AgentInfo[]>([]);
   const [modal, show] = useState<'tasks' | 'settings'>();
+  const [createKind, setCreateKind] = useState<Kind>();
   const [taskFilter, setTaskFilter] = useState<TaskFilter>('all');
   const [film, screen] = useState<{ p: Project; job: Job }>();
   const [error, setError] = useState('');
@@ -130,9 +131,12 @@ export default function Director() {
   return <div className="dd">
     {!projects ? <div className="dd-loading"><Mark /><span>正在进入试片室…</span></div> : !project ?
       <Library projects={projects} run={run} tools={tools} open={open} /> :
-      <Workspace key={project.id} project={project} run={run} tools={tools} agents={agents} focus={focus}
+      <Workspace key={project.id} project={project} projects={projects} selectProject={p => open(p)}
+        createWork={kind => setCreateKind(kind)} run={run} tools={tools} agents={agents} focus={focus}
         leave={() => { setCurrent(undefined); setFocus(undefined); }} tasks={() => show('tasks')}
         update={update} patch={fields => update(() => studio.patch(project.id, fields))} />}
+
+    {createKind && <Create initial={createKind} open={p => { setCreateKind(undefined); open(p); }} close={() => setCreateKind(undefined)} run={run} />}
 
     {modal === 'settings' && <Dialog title="设置" subtitle="本机 Agent、快捷键与存储路径" wide close={close}>
       <div className="dd-form dd-settings">
