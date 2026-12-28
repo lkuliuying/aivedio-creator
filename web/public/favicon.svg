@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2c3342"/>
+      <stop offset="100%" stop-color="#191d26"/>
+    </linearGradient>
+    <linearGradient id="frame" x1="150" y1="150" x2="365" y2="365" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7c98f8"/>
+      <stop offset="100%" stop-color="#4b68d1"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.03"/>
+    </linearGradient>
+  </defs>
+  <rect x="24" y="24" width="464" height="464" rx="108" fill="url(#bg)"/>
+  <rect x="25.5" y="25.5" width="461" height="461" rx="106.5" stroke="url(#rim)" stroke-width="3"/>
+  <!-- 16:9 precision viewfinder corners -->
+  <path
+    d="M96 184V144A28 28 0 0 1 124 116H172M340 116H388A28 28 0 0 1 416 144V184M416 328V368A28 28 0 0 1 388 396H340M172 396H124A28 28 0 0 1 96 368V328"
+    stroke="#eef2fa"
+    stroke-width="26"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <!-- Chamfered crafted cinema frame -->
+  <path d="M180 168H364L332 344H148L180 168Z" fill="url(#frame)"/>
+  <!-- Precision playback notch -->
+  <path d="M228 214L298 256L228 298V214Z" fill="#f7f9ff" fill-opacity="0.96"/>
+</svg>

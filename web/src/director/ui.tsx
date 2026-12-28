@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { X } from '@phosphor-icons/react';
+import { BrandMark } from '../components/BrandMark.tsx';
 import { DIALOG_EXIT_MS, DIALOG_EXIT_REDUCED_MS, prefersReducedMotion } from '../lib/motion.ts';
 
 const DialogCloseContext = createContext<(() => void) | null>(null);
@@ -18,13 +19,9 @@ export function DialogCloseButton({ onClick, type = 'button', ...props }: Button
   />;
 }
 
-/** Monochrome geometric film-gate mark for VideoCut 试片室. */
-export function Mark() {
-  return <svg aria-hidden="true" width="18" height="16" viewBox="0 0 24 20" fill="none" className="dd-mark">
-    <path d="M2 3h4.8L12 13.4 17.2 3H22L13.3 18.5h-2.6L2 3Z" fill="currentColor"/>
-    <rect x="2" y="1" width="3.5" height="1.2" fill="currentColor" opacity=".45"/>
-    <rect x="18.5" y="1" width="3.5" height="1.2" fill="currentColor" opacity=".45"/>
-  </svg>;
+/** Unified FrameCraft 帧匠 geometric emblem. */
+export function Mark({ size = 18 }: { size?: number }) {
+  return <BrandMark size={size} className="dd-mark" />;
 }
 
 type IconProps = ButtonHTMLAttributes<HTMLButtonElement> & { title: string };

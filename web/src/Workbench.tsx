@@ -18,6 +18,8 @@ import {
   Warning,
   X,
 } from '@phosphor-icons/react';
+import { BRAND_DISPLAY } from '../../shared/brand.ts';
+import { BrandMark } from './components/BrandMark.tsx';
 import { BACKDROP_VARIANTS, MODAL_VARIANTS, POPOVER_VARIANTS } from './lib/motion.ts';
 import type { Annotation, AnnotationEditInput, AnnotationStatus, Region } from '../../shared/annotation.ts';
 import type { ProjectDetail, ProjectSummary, StillResult } from '../../shared/api.ts';
@@ -126,7 +128,7 @@ const CREATION_ENTRIES: ReadonlyArray<{
     kind: 'idea',
     title: '一句灵感',
     short: '灵感起点',
-    desc: '使用桌面版「VideoCut 试片室」可直接从一句灵感建工程并交办 Agent；浏览器端可通过 studio.json 接入目录。',
+    desc: `使用桌面版「${BRAND_DISPLAY}」可直接从一句灵感建工程并交办 Agent；浏览器端可通过 studio.json 接入目录。`,
     template: `{
   "schemaVersion": 1,
   "title": "灵感样片",
@@ -675,8 +677,8 @@ function WorkbenchInner({ project, projects, onSelectProject, timeline, engine, 
       <header className="wb-top">
         <div className="wb-top-left">
           <div className="wb-brand">
-            <FilmSlate size={16} weight="fill" />
-            <span>VideoCut 试片室</span>
+            <BrandMark size={17} />
+            <span>{BRAND_DISPLAY}</span>
             <span className="wb-brand-badge">广播监看</span>
           </div>
           <span className="wb-meta-tag">{cfg.title}</span>

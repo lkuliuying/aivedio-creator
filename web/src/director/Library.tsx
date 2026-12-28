@@ -5,6 +5,7 @@ import {
   ArrowRight, Check, ClockCounterClockwise, FileText, FilmStrip, FolderOpen, Lightbulb,
   MagnifyingGlass, Microphone, MusicNotes, Play, Plus, SpeakerHigh, Waveform, X,
 } from '@phosphor-icons/react';
+import { BRAND_EN, BRAND_ZH } from '../../../shared/brand.ts';
 import type { Kind, Project } from '../../../shared/desktop.ts';
 import { SlideThumb } from '../lib/motionUi.tsx';
 import { basename, kinds, running, selected, stages } from './model.ts';
@@ -23,13 +24,14 @@ export const choices = Object.keys(starts) as Start[];
 export const icons = { ...starts, linked: [FolderOpen], video: [FilmStrip] };
 type VaultFilter = 'all' | 'active' | 'approved';
 
-export function Create({ initial, open, close, run }: {
-  initial: Kind; open: (p: Project) => void; close: () => void; run: Run;
+export function Create({ initial, worksRoot, open, close, run }: {
+  initial: Kind; worksRoot?: string; open: (p: Project) => void; close: () => void; run: Run;
 }) {
   const [kind, choose] = useState<Kind>(initial);
   const [title, rename] = useState('');
   const [brief, write] = useState('');
   const [source, setSource] = useState<Partial<Record<Kind, string>>>({});
+  const [saveDir, setSaveDir] = useState<string>();
   const [copy, setCopy] = useState(false);
   const [busy, lock] = useState(false);
   const file = source[kind];
@@ -38,11 +40,19 @@ export function Create({ initial, open, close, run }: {
   const audio = kind === 'music' || kind === 'narration';
   const needsFile = importing || audio;
   const titleHint = link ? '使用工程中的作品名称' : file ? basename(file).replace(/\.[^.]+$/, '') : brief.trim().split(/[。\n！？]/)[0].slice(0, 18);
+  const folderLabel = (title.trim() || (link && file ? basename(file) : titleHint) || '未命名作品')
+    .replace(/[\\/:*?"<>|]/g, ' ').trim();
+  const baseRoot = saveDir || worksRoot || '';
+  const savePreview = baseRoot ? `${baseRoot.replace(/[\\/]+$/, '')}\\${folderLabel}` : folderLabel;
   const info = importing ? null : starts[kind as Start];
 
   async function pick() {
     const path = await run(() => studio.pick(link ? 'folder' : audio ? 'audio' : 'video'));
     if (path) setSource({ ...source, [kind]: path });
+  }
+  async function pickSaveDir() {
+    const dir = await run(() => studio.pickFolder('选择作品保存位置', baseRoot || undefined));
+    if (dir) setSaveDir(dir);
   }
   const valid = (needsFile ? !!file : !!brief.trim()) && !!(title.trim() || titleHint);
   async function create() {
@@ -54,6 +64,7 @@ export function Create({ initial, open, close, run }: {
       file,
       brief: brief.trim(),
       copy: link && copy,
+      ...(saveDir ? { saveDir } : {}),
     }));
     lock(false);
     if (p) open(p);
@@ -61,7 +72,7 @@ export function Create({ initial, open, close, run }: {
 
   return <Dialog
     title={importing ? '打开已有作品' : '新建作品'}
-    subtitle={importing ? '接入已有审片工程或本地成片文件' : '选择创作起点，建立新的试片室工程'}
+    subtitle={importing ? '接入已有审片工程或本地成片文件' : `选择创作起点，建立新的${BRAND_ZH}工程`}
     close={close}
     busy={busy}>
     <form onSubmit={e => { e.preventDefault(); void create(); }}>
@@ -104,6 +115,15 @@ export function Create({ initial, open, close, run }: {
         <label>作品名称
           <input value={title} onChange={e => rename(e.target.value)} placeholder={titleHint || '可根据内容自动填写'} maxLength={100} />
         </label>
+
+        {(worksRoot || saveDir) && <div className="fc-save-row">
+          <span>保存位置</span>
+          <div className="fc-save-picker">
+            <span className="fc-save-path" title={savePreview}>{savePreview}</span>
+            {saveDir && <button type="button" className="dd-text" onClick={() => setSaveDir(undefined)}>默认</button>}
+            <button type="button" onClick={() => void pickSaveDir()}>更改</button>
+          </div>
+        </div>}
       </fieldset>
       <footer>
         <button type="button" className="dd-text" style={{ marginRight: 'auto' }} disabled={busy}
@@ -156,8 +176,8 @@ function Tile({ project: p, open }: { project: Project; open: () => void }) {
   </button>;
 }
 
-export function Library({ projects, tools, open, run }: {
-  projects: Project[]; tools: ReactNode; open: (p: Project) => void; run: Run;
+export function Library({ projects, worksRoot, tools, open, run }: {
+  projects: Project[]; worksRoot?: string; tools: ReactNode; open: (p: Project) => void; run: Run;
 }) {
   const [create, setCreate] = useState<Kind>();
   const [search, setSearch] = useState('');
@@ -200,7 +220,7 @@ export function Library({ projects, tools, open, run }: {
 
   return <>
     <header className="dd-top dd-lobby-top">
-      <div className="dd-brand"><Mark />VideoCut <span>试片室</span></div>
+      <div className="dd-brand"><Mark />{BRAND_EN} <span>{BRAND_ZH}</span></div>
       <div className="dd-actions">{tools}</div>
     </header>
     <main className="dd-library">
@@ -276,6 +296,6 @@ export function Library({ projects, tools, open, run }: {
         </>}
       </div>
     </main>
-    {create && <Create initial={create} open={open} close={() => setCreate(undefined)} run={run} />}
+    {create && <Create initial={create} worksRoot={worksRoot} open={open} close={() => setCreate(undefined)} run={run} />}
   </>;
 }

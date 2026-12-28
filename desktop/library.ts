@@ -15,6 +15,39 @@ const kinds = ['music','narration','article','idea','linked','video'];
 const allowed = new Set<string>([
   'title','brief','tracks','selected','team','autonomy','grants','position','marks','shots','stage',
 ] satisfies (keyof ProjectPatch)[]);
+const RESERVED_WIN_NAME = /^(?:con|prn|aux|nul|(?:com|lpt)[1-9¹²³])(?:\..*)?$/i;
+
+/** Sanitize a project title into a readable, Windows-safe folder name. */
+export function sanitizeFolderName(title: string): string {
+  const cleaned = title
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[. ]+$/g, '')
+    .slice(0, 64)
+    .replace(/[. ]+$/g, '');
+  if (!cleaned) return '未命名作品';
+  if (RESERVED_WIN_NAME.test(cleaned)) return ('work-' + cleaned).slice(0, 64);
+  return cleaned;
+}
+
+export type LibraryOptions = {
+  legacyRoots?: string[];
+  externalWorks?: string[];
+};
+
+function normKey(path: string): string {
+  const resolved = resolve(path);
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+function isProjectShape(value: unknown): value is Project {
+  if (!value || typeof value !== 'object') return false;
+  const p = value as Record<string, unknown>;
+  return typeof p.id === 'string' && projectId.test(p.id)
+    && typeof p.updated === 'number' && Number.isFinite(p.updated)
+    && Array.isArray(p.assets) && Array.isArray(p.versions) && Array.isArray(p.jobs);
+}
 
 // IPC 输入的类型来自窗口，不能允许经由 patch 改写工程地址、制作记录或版本文件。
 function applyPatch(p: Project, values: ProjectPatch) {
@@ -137,38 +170,135 @@ function snapshotSelected(p: Project) {
   }
 }
 
-/** 每个作品的 project.json 同时是索引项与草稿。只在完整导入后发布，按作品串行更新。 */
+/** 每个作品的 project.json 同时是索引项与草稿。支持默认库、历史兼容库与自定义外部目录。 */
 export class Library {
-  readonly root: string;
-  constructor(root: string) { this.root = resolve(root); }
+  root: string;
+  private legacyRoots: string[];
+  private externalWorks: string[];
+  private dirs = new Map<string, string>();
+
+  constructor(root: string, options: LibraryOptions = {}) {
+    this.root = resolve(root);
+    this.legacyRoots = (options.legacyRoots ?? []).map(p => resolve(p));
+    this.externalWorks = (options.externalWorks ?? []).map(p => resolve(p));
+  }
+
+  setWorksRoot(root: string) {
+    this.root = resolve(root);
+  }
+
+  setLegacyRoots(dirs: string[]) {
+    this.legacyRoots = dirs.map(p => resolve(p));
+  }
+
+  setExternalWorks(dirs: string[]) {
+    this.externalWorks = dirs.map(p => resolve(p));
+  }
 
   dir(id: string) {
     if (!projectId.test(id)) throw Error('无效的作品编号');
-    return join(this.root, id);
+    return this.dirs.get(id) ?? join(this.root, id);
+  }
+
+  private async candidateDirs(): Promise<string[]> {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    const push = (dir: string) => {
+      const resolved = resolve(dir);
+      const key = normKey(resolved);
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(resolved);
+    };
+    const roots = [this.root, ...this.legacyRoots];
+    for (const root of roots) {
+      try {
+        if (!await exists(root)) continue;
+        const entries = await readdir(root, { withFileTypes: true });
+        for (const entry of entries) {
+          if (entry.isDirectory()) push(join(root, entry.name));
+        }
+      } catch (error) {
+        console.warn('无法访问作品目录', root, error);
+      }
+    }
+    for (const ext of this.externalWorks) {
+      push(ext);
+    }
+    return out;
+  }
+
+  private async scanIndex(): Promise<Map<string, { project: Project; dir: string }>> {
+    const byId = new Map<string, { project: Project; dir: string }>();
+    for (const candidate of await this.candidateDirs()) {
+      try {
+        const dirInfo = await lstat(candidate).catch(e => {
+          if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+          throw e;
+        });
+        if (!dirInfo?.isDirectory()) continue;
+        const meta = await checked(candidate, 'project.json');
+        const metaInfo = await lstat(meta).catch(e => {
+          if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+          throw e;
+        });
+        if (!metaInfo?.isFile()) continue;
+        const raw: unknown = JSON.parse(await readFile(meta, 'utf8'));
+        if (!isProjectShape(raw)) continue;
+        const prev = byId.get(raw.id);
+        if (prev) {
+          if (prev.project.updated > raw.updated) continue;
+          if (prev.project.updated === raw.updated && normKey(prev.dir) <= normKey(candidate)) continue;
+        }
+        byId.set(raw.id, { project: raw, dir: candidate });
+      } catch (error) {
+        console.warn('无法读取作品', candidate, error);
+      }
+    }
+    for (const [id, item] of byId) {
+      this.dirs.set(id, item.dir);
+    }
+    return byId;
+  }
+
+  private async locateDir(id: string): Promise<string> {
+    if (!projectId.test(id)) throw Error('无效的作品编号');
+    const byId = await this.scanIndex();
+    const hit = byId.get(id);
+    if (hit) return hit.dir;
+    const fallback = this.dirs.get(id) ?? join(this.root, id);
+    return fallback;
   }
 
   async list(): Promise<Project[]> {
-    await mkdir(this.root, {recursive:true});
-    const entries = await readdir(this.root, {withFileTypes:true});
-    const projects: Project[] = [];
-    for (const entry of entries) {
-      if (!entry.isDirectory() || !projectId.test(entry.name)) continue;
-      try { projects.push(await this.get(entry.name)); }
-      catch (error) { console.warn('无法读取作品', entry.name, error); }
+    try {
+      await mkdir(this.root, { recursive: true });
+    } catch (error) {
+      console.warn('无法创建默认作品目录', this.root, error);
     }
-    return projects.sort((a,b) => b.updated - a.updated);
+    const byId = await this.scanIndex();
+    const results: Project[] = [];
+    for (const { project, dir } of byId.values()) {
+      try {
+        snapshotSelected(project);
+        results.push(await this.status(project, dir));
+      } catch (error) {
+        console.warn('无法读取作品', dir, error);
+      }
+    }
+    return results.sort((a, b) => b.updated - a.updated);
   }
 
-  private async record(id: string): Promise<Project> {
-    this.dir(id);
-    const path = await checked(this.root, id + '/project.json');
-    const p: Project = JSON.parse(await readFile(path,'utf8'));
-    if (p.id !== id) throw Error('作品编号不一致');
-    snapshotSelected(p);
-    return p;
+  private async record(id: string): Promise<{ project: Project; dir: string }> {
+    const dir = await this.locateDir(id);
+    const path = await checked(dir, 'project.json');
+    const raw: unknown = JSON.parse(await readFile(path, 'utf8'));
+    if (!isProjectShape(raw) || raw.id !== id) throw Error('作品编号不一致');
+    snapshotSelected(raw);
+    return { project: raw, dir };
   }
 
-  private async status(p: Project): Promise<Project> {
+  private async status(p: Project, dir: string): Promise<Project> {
     const missing: string[] = [];
     const refs = new Set([...p.assets, ...p.versions].map(a => a.path));
     if (p.legacy) refs.add('source/' + configPath);
@@ -179,48 +309,83 @@ export class Library {
       if (disconnected && ref.startsWith('source/')) continue;
       try {
         const path = ref.startsWith('source/') && p.source
-          ? await checked(p.source, ref.slice(7)) : await checked(this.dir(p.id), ref);
+          ? await checked(p.source, ref.slice(7)) : await checked(dir, ref);
         if (!(await lstat(path)).isFile()) missing.push(ref);
       } catch { missing.push(ref); }
     }
     if (missing.length) p.missing = missing;
+    else delete p.missing;
+    p.location = dir;
     return p;
   }
 
-  async get(id: string): Promise<Project> { return this.status(await this.record(id)); }
-
-  private async save(p: Project) {
-    delete p.missing;
-    snapshotSelected(p);
-    await atomicWrite(join(this.dir(p.id), 'project.json'), JSON.stringify(p, null, 2));
-    return this.status(p);
+  async get(id: string): Promise<Project> {
+    const { project, dir } = await this.record(id);
+    return this.status(project, dir);
   }
 
-  private async folder(file: string) {
+  private async save(p: Project, dir: string) {
+    delete p.missing;
+    delete p.location;
+    snapshotSelected(p);
+    await atomicWrite(join(dir, 'project.json'), JSON.stringify(p, null, 2));
+    return this.status(p, dir);
+  }
+
+  private async validParent(saveDir: string) {
+    if (!isAbsolute(saveDir)) throw Error('请选择有效的本机保存目录');
+    const target = resolve(saveDir);
+    await mkdir(target, { recursive: true });
+    const real = await realpath(target);
+    if (!(await lstat(real)).isDirectory()) throw Error('保存位置不是文件夹');
+    return real;
+  }
+
+  private async reserveProjectDir(parent: string, titleHint: string): Promise<string> {
+    const base = sanitizeFolderName(titleHint);
+    for (let i = 1; i <= 500; i++) {
+      const name = i === 1 ? base : `${base}-${i}`;
+      const candidate = join(parent, name);
+      try {
+        await mkdir(candidate);
+        return candidate;
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+      }
+    }
+    throw Error('目标目录下同名作品过多，请更换保存位置或作品名称');
+  }
+
+  private async folder(file: string, targetDir?: string) {
     if (!isAbsolute(file)) throw Error('请选择原工程文件夹');
     const source = await validSource(await realpath(file));
     const library = await realpath(this.root);
     if (inside(source, library) || inside(library, source)) throw Error('原工程和作品库不能互相包含');
+    if (targetDir) {
+      const realTarget = await realpath(targetDir);
+      if (inside(source, realTarget) || inside(realTarget, source)) throw Error('原工程和作品目录不能互相包含');
+    }
     return source;
   }
 
   async create(input: CreateInput): Promise<Project> {
-    const {kind, file} = input;
+    const { kind, file, saveDir } = input;
     if (!kinds.includes(kind)) throw Error('不支持的作品类型');
     if (!file && !['idea','article'].includes(kind)) throw Error('请选择素材或工程目录');
     const now = Date.now();
     const p: Project = {id:randomUUID(), title:input.title.trim(), kind, brief:input.brief ?? '',
       created:now, updated:now, stage:'idea', assets:[], versions:[], tracks:[], jobs:[], marks:[], position:0,
       shots:[], team:[{agent:'codex',role:'主创'}], grants:[], autonomy:'key'};
-    await mkdir(this.root, {recursive:true});
-    const dir = this.dir(p.id);
-    await mkdir(dir);
+    const parent = saveDir ? await this.validParent(saveDir) : await this.validParent(this.root);
+    const titleHint = p.title || (kind === 'linked' && file ? basename(file) : file ? basename(file, extname(file)) : p.brief.trim().split(/[。\n！？]/)[0]);
+    const dir = await this.reserveProjectDir(parent, titleHint);
+    this.dirs.set(p.id, dir);
     try {
       if (kind === 'linked' && file) {
-        const source = await this.folder(file);
+        const source = await this.folder(file, dir);
         if (input.copy) {
-          await copyTree(source, join(dir,'source'));
-          p.source = await realpath(join(dir,'source'));
+          await copyTree(source, join(dir, 'source'));
+          p.source = await realpath(join(dir, 'source'));
         } else p.source = source;
         await readLegacy(p, p.source);
       } else if (file) {
@@ -230,23 +395,25 @@ export class Library {
         if ((kind === 'music' || kind === 'narration') && asset.type !== 'audio') throw Error('请选择录音或歌曲');
         if (asset.type === 'video') p.selected = video(p, asset, asset.name, info).id;
         if (asset.type === 'audio') p.tracks.push(track(asset, 'original'));
-        p.title ||= basename(file,extname(file));
+        p.title ||= basename(file, extname(file));
       }
       applyPatch(p, {});
-      return await this.save(p);
+      return await this.save(p, dir);
     } catch (error) {
-      // dir 由上面的排他 mkdir 为本次导入创建，只移除未发布的库内副本。
-      await rm(dir, {recursive:true, force:true});
+      this.dirs.delete(p.id);
+      // dir 由排他 mkdir 为本次导入创建，只移除未发布的本次副本。
+      await rm(dir, { recursive: true, force: true });
       throw error;
     }
   }
 
   async update(id: string, fn: (p: Project) => void | Promise<void>): Promise<Project> {
-    return serialized(this.dir(id), async () => {
-      const p = await this.record(id);
+    if (!projectId.test(id)) throw Error('无效的作品编号');
+    return serialized('library-project:' + id, async () => {
+      const { project: p, dir } = await this.record(id);
       await fn(p);
       p.updated = Math.max(Date.now(), p.updated + 1);
-      return this.save(p);
+      return this.save(p, dir);
     });
   }
 
@@ -255,20 +422,21 @@ export class Library {
   }
 
   async addAsset(id: string, source: string): Promise<Asset> {
-    await this.record(id);
-    const {asset} = await importFile(this.dir(id), source);
+    const { dir } = await this.record(id);
+    const { asset } = await importFile(dir, source);
     await this.update(id, p => {
       p.assets.push(asset);
-      if (asset.type === 'audio') p.tracks = appendTrack(p,track(asset, 'music'));
+      if (asset.type === 'audio') p.tracks = appendTrack(p, track(asset, 'music'));
     });
     return asset;
   }
 
   async relink(id: string, dir: string) {
     return this.update(id, async p => {
-      if (!p.source || inside(await realpath(this.dir(id)), p.source)) throw Error('仅关联的工程可以重新定位');
-      const source = await this.folder(dir);
-      const config = await readConfig(await checked(source,configPath));
+      const workDir = await this.locateDir(id);
+      if (!p.source || inside(await realpath(workDir), p.source)) throw Error('仅关联的工程可以重新定位');
+      const source = await this.folder(dir, workDir);
+      const config = await readConfig(await checked(source, configPath));
       const paths = new Set(config.previews.map(v => v.type === 'live' ? v.page : v.path));
       if (config.audio) paths.add(config.audio.path);
       const refs = p.assets.filter(a => a.path.startsWith('source/')).map(a => a.path.slice(7));
@@ -279,24 +447,25 @@ export class Library {
   }
 
   async resolve(id: string, ref: string) {
-    const p = await this.record(id);
+    const { project: p, dir } = await this.record(id);
     let file: string;
     if (ref.startsWith('source/')) {
       if (!p.source || !p.assets.some(a => a.path === ref)) throw Error('未登记的工程素材');
       file = await checked(await validSource(p.source), ref.slice(7));
     } else {
       if (!/^(media|jobs)\//.test(ref)) throw Error('未登记的作品文件');
-      file = await checked(this.dir(id), ref);
+      file = await checked(dir, ref);
     }
     if (!(await lstat(file)).isFile()) throw Error('找不到媒体文件');
     return file;
   }
 
   async legacyDir(id: string) {
-    return serialized(this.dir(id), async () => {
-      const p = await this.record(id);
+    if (!projectId.test(id)) throw Error('无效的作品编号');
+    return serialized('library-project:' + id, async () => {
+      const { project: p, dir } = await this.record(id);
       if (!p.legacy || !p.source) throw Error('此作品没有兼容审片配置');
-      const dest = await checked(this.dir(id),'legacy/' + id);
+      const dest = await checked(dir, 'legacy/' + id);
       if (await exists(dest)) return realpath(dest);
       const stage = join(dirname(dest), randomUUID());
       await copyTree(await validSource(p.source), stage);
@@ -306,47 +475,48 @@ export class Library {
   }
 
   async prepare(id: string, jobId: string): Promise<string> {
-    const p = await this.record(id);
-    const dir = this.dir(id);
+    const { project: p, dir } = await this.record(id);
     const task = await checked(dir, 'jobs/' + segment(jobId));
-    const work = join(task,'work');
-    await mkdir(task, {recursive:true});
+    const work = join(task, 'work');
+    await mkdir(task, { recursive: true });
     await mkdir(work);
     const job = p.jobs.find(j => j.id === jobId);
     const base = p.versions.find(v => v.id === (job ? job.base : p.selected));
     if (base?.jobId) {
-      const parent = await checked(dir,'jobs/' + segment(base.jobId));
-      await copyTree(await checked(parent,'work'), work, true);
-      if (p.source) await atomicWrite(join(task,'baseline.json'), JSON.stringify(await parentBaseline(dir,p.source,parent)));
+      const parent = await checked(dir, 'jobs/' + segment(base.jobId));
+      await copyTree(await checked(parent, 'work'), work, true);
+      if (p.source) await atomicWrite(join(task, 'baseline.json'), JSON.stringify(await parentBaseline(dir, p.source, parent)));
     } else if (p.source) {
       await copyTree(await validSource(p.source), work, true);
-      await atomicWrite(join(task,'baseline.json'), JSON.stringify(await manifest(work)));
+      await atomicWrite(join(task, 'baseline.json'), JSON.stringify(await manifest(work)));
     }
     // 独立素材总是取库内原件，避免上一轮对工作副本的修改替换创作者的输入。
     for (const asset of p.assets) {
       if (!asset.path.startsWith('media/')) continue;
-      const dest = await checked(work,asset.path);
-      await mkdir(dirname(dest), {recursive:true});
-      await copyFile(await checked(dir,asset.path), dest);
+      const dest = await checked(work, asset.path);
+      await mkdir(dirname(dest), { recursive: true });
+      await copyFile(await checked(dir, asset.path), dest);
     }
     return work;
   }
 
   async sync(id: string, versionId: string, apply: boolean): Promise<SyncPlan> {
-    return serialized(this.dir(id), async () => {
-      const p = await this.record(id);
+    if (!projectId.test(id)) throw Error('无效的作品编号');
+    return serialized('library-project:' + id, async () => {
+      const { project: p, dir } = await this.record(id);
       const v = p.versions.find(v => v.id === versionId);
       if (!p.source || !v?.jobId || p.selected !== versionId) throw Error('只能手动写回已采用的工程版本');
-      const task = await checked(this.dir(id), 'jobs/' + segment(v.jobId));
-      return syncSource(this.dir(id), p.source, task, apply === true);
+      const task = await checked(dir, 'jobs/' + segment(v.jobId));
+      return syncSource(dir, p.source, task, apply === true);
     });
   }
 
   async restore(id: string) {
-    return serialized(this.dir(id), async () => {
-      const p = await this.record(id);
+    if (!projectId.test(id)) throw Error('无效的作品编号');
+    return serialized('library-project:' + id, async () => {
+      const { project: p, dir } = await this.record(id);
       if (!p.source) throw Error('此作品没有原工程');
-      await restoreSource(this.dir(id), p.source);
+      await restoreSource(dir, p.source);
     });
   }
 }

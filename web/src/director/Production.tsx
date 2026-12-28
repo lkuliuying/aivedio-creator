@@ -222,7 +222,8 @@ export function ProjectDialog({ project: p, close, patch, run, sync, update }: C
         <span className="dd-help">工作区工程目录</span>
         <button onClick={() => run(() => studio.reveal(p.id))}><FolderOpen />打开工作目录</button>
       </div>
-      {p.source && <p className="dd-path" title={p.source}>{p.source}</p>}
+      {p.location && <p className="dd-path" title={p.location}>{p.location}</p>}
+      {p.source && p.source !== p.location && <p className="dd-path" title={'关联原工程：' + p.source}>原工程：{p.source}</p>}
       {!!p.missing?.length && <div className="dd-sync">
         <b className="dd-warning">缺失的素材或引用（{p.missing.length}）</b>
         {p.missing.map(ref => <code key={ref}>{ref}</code>)}

@@ -1,5 +1,16 @@
 /** The renderer only receives relative media references, never filesystem handles. */
 export type AgentId = 'codex'|'claude'|'agy';
+export type ThemeId = 'studio-slate'|'daylight'|'darkroom';
+export type MotionMode = 'system'|'standard'|'reduced';
+export type ReasoningEffort = 'default'|'none'|'low'|'medium'|'high'|'xhigh'|'max';
+export type AgentDefaults = { model?: string; effort?: ReasoningEffort };
+export type AppSettings = {
+  theme: ThemeId;
+  motion: MotionMode;
+  worksRoot: string;
+  externalWorks: string[];
+  agentDefaults: Partial<Record<AgentId, AgentDefaults>>;
+};
 export type AgentInfo = {id: AgentId; name: string; available: boolean; version?: string; error?: string};
 export type Kind = 'music'|'narration'|'article'|'idea'|'linked'|'video';
 export type Role = { agent: AgentId; role: string };
@@ -16,7 +27,7 @@ export type Job = {id:string; type:'chat'|'make'|'export'|'preview'; agent?:Agen
 export type Grant = {service:string; category:string};
 export type Project = {
   id:string; title:string; kind:Kind; brief:string; created:number; updated:number;
-  source?:string; missing?:string[]; live?:string; legacy?:boolean;
+  source?:string; location?:string; missing?:string[]; live?:string; legacy?:boolean;
   assets:Asset[]; tracks:Track[]; versions:Version[]; selected?:string; jobs:Job[]; marks:Mark[];
   team:Role[]; autonomy:'ask'|'key'|'auto'; grants:Grant[];
   position:number; shots:Shot[]; stage:'idea'|'sample'|'film'|'approved';
@@ -30,7 +41,7 @@ export function appendTrack(p:Project, added:Track):Track[] {
   if (!source || added.assetId === source.id) return [added];
   return [{id:crypto.randomUUID(),assetId:source.id,kind:'original',gain:1,muted:false,start:0},added];
 }
-export type CreateInput = {title:string; kind:Kind; brief?:string; file?:string; copy?:boolean};
+export type CreateInput = {title:string; kind:Kind; brief?:string; file?:string; copy?:boolean; saveDir?:string};
 export type SyncPlan = {files:string[]; conflicts:string[]; backup?:string};
 export type TaskInput = {type:'chat'|'make'; prompt:string; agent:AgentId; time?:number; end?:number; versionId?:string; session?:string};
 export type OutputOptions = {width?:number; height?:number; fps?:number};
@@ -39,7 +50,11 @@ export type StudioApi = {
   list():Promise<Project[]>;
   sample():Promise<Project>;
   agents():Promise<AgentInfo[]>;
+  settings():Promise<AppSettings>;
+  updateSettings(patch:Partial<AppSettings>):Promise<AppSettings>;
   pick(kind:'folder'|'audio'|'media'|'video'):Promise<string|null>;
+  pickFolder(title?:string, defaultPath?:string):Promise<string|null>;
+  openPath(target:string):Promise<void>;
   create(input:CreateInput):Promise<Project>;
   relink(id:string):Promise<Project>;
   patch(id:string,values:ProjectPatch):Promise<Project>;

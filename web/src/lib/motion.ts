@@ -114,8 +114,13 @@ export const MODAL_VARIANTS = {
 export const DIALOG_EXIT_MS = 160;
 export const DIALOG_EXIT_REDUCED_MS = 80;
 
-/** Safely detect prefers-reduced-motion across browser and Node test environments. */
+/** Safely detect reduced-motion preference (respects app data-motion override and OS media query). */
 export function prefersReducedMotion(): boolean {
+  if (typeof document !== 'undefined') {
+    const mode = document.documentElement?.dataset?.motion;
+    if (mode === 'reduced') return true;
+    if (mode === 'standard') return false;
+  }
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
     return false;
   }

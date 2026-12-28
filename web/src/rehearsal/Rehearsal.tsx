@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { actions, direction, effective, type Action, type Decision, type Focus, type Trial } from '../../../shared/rehearsal.ts';
 import { UI_EASE_OUT } from '../lib/motion.ts';
+import { BRAND_EN } from '../../../shared/brand.ts';
+import { BrandMark } from '../components/BrandMark.tsx';
 import { fmtTime2 } from '../lib/time.ts';
 import { Player, type PlayerHandle } from './Player.tsx';
 import './rehearsal.css';
@@ -145,7 +147,7 @@ function Room({trial:t,picker,url,setTrial,error,setError}:{
   const isAfter = candidate?.id===active;
   return <div className="rr">
     <header className="rr-top">
-      <div className="rr-brand"><svg viewBox="0 0 24 21" width="23"><path fill="#efca8a" d="M0 1h6l6 11L18 1h6L12 21z"/><path fill="#fff1d6" d="M8 1h6l-3 6z"/></svg>VideoCut</div>
+      <div className="rr-brand"><BrandMark size={20} />{BRAND_EN}</div>
       {picker}
       <nav>{(['watch','write','history'] as const).map((v,i)=>
         <button key={v} aria-pressed={side===v} onClick={()=>{hide(false);setSide(v);}}>

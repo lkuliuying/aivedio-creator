@@ -1,0 +1,316 @@
+/* Settings Center · Two-column categorized layout */
+.fc-settings-shell {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  min-height: 410px;
+  max-height: calc(100vh - 200px);
+  background: var(--vc-surface);
+}
+.dd-dialog.wide:has(.fc-settings-shell) {
+  width: min(796px, 94vw);
+}
+
+.fc-settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px 10px;
+  background: var(--vc-chrome);
+  border-right: 1px solid var(--vc-border-subtle);
+}
+.dd .fc-settings-nav button {
+  position: relative;
+  isolation: isolate;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 7px 10px;
+  min-height: 34px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--vc-ink-2);
+  font-size: 12.5px;
+  border-radius: var(--vc-r-sm);
+}
+@media (hover: hover) and (pointer: fine) {
+  .dd .fc-settings-nav button[aria-pressed="false"]:hover:not(:disabled) {
+    background: var(--vc-elevated);
+    border-color: transparent;
+    color: var(--vc-ink);
+  }
+}
+.dd .fc-settings-nav button[aria-pressed="true"] {
+  background: transparent;
+  border-color: transparent;
+  color: var(--vc-ink);
+}
+.fc-settings-nav-pill {
+  background: var(--vc-overlay);
+  border: 1px solid var(--vc-border);
+  border-radius: var(--vc-r-sm);
+}
+
+.fc-settings-body {
+  overflow: auto;
+  scrollbar-gutter: stable;
+  padding: 18px 20px;
+  min-width: 0;
+}
+.fc-settings-pane {
+  display: grid;
+  gap: 16px;
+}
+.fc-set-group {
+  display: grid;
+  gap: 11px;
+}
+.fc-set-group h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Visual Theme Preview Cards */
+.fc-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.dd button.fc-theme-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 8px;
+  background: var(--vc-canvas);
+  border: 1px solid var(--vc-border-subtle);
+  border-radius: var(--vc-r-md);
+  text-align: left;
+  white-space: normal;
+  min-height: 0;
+}
+.dd button.fc-theme-card:active:not(:disabled) { transform: scale(0.985); }
+@media (hover: hover) and (pointer: fine) {
+  .dd button.fc-theme-card:hover:not(:disabled) {
+    background: var(--vc-elevated);
+    border-color: var(--vc-border-strong);
+  }
+}
+.dd button.fc-theme-card[aria-pressed="true"] {
+  background: var(--vc-accent-soft);
+  border-color: var(--vc-accent);
+}
+
+.fc-theme-swatch {
+  display: grid;
+  grid-template-rows: 13px minmax(0, 1fr);
+  height: 62px;
+  border-radius: 4px;
+  border: 1px solid;
+  overflow: hidden;
+}
+.fc-sw-bar {
+  display: flex;
+  align-items: center;
+  padding: 0 5px;
+  border-bottom: 1px solid;
+}
+.fc-sw-bar i {
+  width: 14px;
+  height: 4px;
+  border-radius: 2px;
+}
+.fc-sw-body {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) 22px;
+  gap: 3px;
+  padding: 4px;
+}
+.fc-sw-side {
+  border-radius: 2px;
+  border: 1px solid;
+}
+.fc-sw-stage {
+  border-radius: 2px;
+  display: grid;
+  place-items: center;
+}
+.fc-sw-stage b {
+  width: 16px;
+  height: 9px;
+  border-radius: 1px;
+}
+.fc-theme-meta {
+  display: grid;
+  gap: 2px;
+}
+.fc-theme-meta b {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: var(--vc-ink);
+}
+.fc-theme-meta b svg { color: var(--vc-accent-bright); }
+.fc-theme-meta small { font-size: 11px; color: var(--vc-ink-3); line-height: 1.4; }
+
+/* Motion Mode Cards */
+.fc-motion-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.dd .fc-motion-options button {
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  white-space: normal;
+  padding: 9px 10px;
+  gap: 3px;
+  background: var(--vc-canvas);
+  border-color: var(--vc-border-subtle);
+}
+.dd .fc-motion-options button b { font-size: 12.5px; color: var(--vc-ink); }
+.dd .fc-motion-options button small { font-size: 11px; color: var(--vc-ink-3); line-height: 1.45; }
+.dd .fc-motion-options button[aria-pressed="true"] {
+  background: var(--vc-accent-soft);
+  border-color: var(--vc-accent-border);
+}
+.dd .fc-motion-options button[aria-pressed="true"] b { color: var(--vc-accent-bright); }
+
+/* Storage Path Box */
+.fc-path-box {
+  font-family: var(--vc-mono);
+  font-size: 12px;
+  color: var(--vc-ink);
+  background: var(--vc-canvas);
+  border: 1px solid var(--vc-border);
+  border-radius: var(--vc-r-sm);
+  padding: 9px 12px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.fc-dir-guide {
+  display: grid;
+  border: 1px solid var(--vc-border-subtle);
+  border-radius: var(--vc-r-sm);
+  background: var(--vc-canvas);
+  overflow: hidden;
+}
+.fc-dir-guide > div {
+  display: grid;
+  grid-template-columns: 118px minmax(0, 1fr);
+  gap: 10px;
+  align-items: baseline;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--vc-border-subtle);
+  font-size: 12px;
+}
+.fc-dir-guide > div:last-child { border-bottom: 0; }
+.fc-dir-guide code { color: var(--vc-accent-bright); }
+.fc-dir-guide span { color: var(--vc-ink-2); }
+
+/* Agent Cards */
+.fc-agent-cards {
+  display: grid;
+  gap: 10px;
+}
+.fc-agent-card {
+  display: grid;
+  gap: 10px;
+  padding: 12px 13px;
+  background: var(--vc-canvas);
+  border: 1px solid var(--vc-border-subtle);
+  border-radius: var(--vc-r-md);
+}
+.fc-agent-prefs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 128px;
+  gap: 8px;
+}
+.fc-agent-prefs label {
+  display: grid;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--vc-ink-2);
+}
+.fc-agent-prefs input,
+.fc-agent-prefs select {
+  padding: 5px 8px;
+  font-size: 12px;
+  background: var(--vc-surface);
+}
+
+/* Shortcuts Cards */
+.fc-shortcut-groups {
+  display: grid;
+  gap: 10px;
+}
+.fc-shortcut-card {
+  padding: 11px 13px;
+  background: var(--vc-canvas);
+  border: 1px solid var(--vc-border-subtle);
+  border-radius: var(--vc-r-md);
+  display: grid;
+  gap: 3px;
+}
+.fc-shortcut-card h4 {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--vc-ink-3);
+  margin-bottom: 4px;
+}
+.fc-shortcut-card .dd-key-item:last-child { border-bottom: 0; }
+
+/* Save Location Row inside Create Dialog */
+.fc-save-row {
+  display: grid;
+  gap: 5px;
+}
+.fc-save-row > span {
+  color: var(--vc-ink-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+.fc-save-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  background: var(--vc-canvas);
+  border: 1px solid var(--vc-border);
+  border-radius: var(--vc-r-sm);
+}
+.fc-save-path {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--vc-mono);
+  font-size: 11.5px;
+  color: var(--vc-ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: text;
+}
+.dd .fc-save-picker button {
+  min-height: 24px;
+  padding: 2px 8px;
+  font-size: 11.5px;
+}
+
+@media (max-width: 680px) {
+  .fc-settings-shell {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .fc-settings-nav {
+    flex-direction: row;
+    overflow-x: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--vc-border-subtle);
+  }
+  .fc-theme-grid,
+  .fc-motion-options,
+  .fc-agent-prefs {
+    grid-template-columns: 1fr;
+  }
+}

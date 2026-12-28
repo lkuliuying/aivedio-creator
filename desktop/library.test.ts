@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { exists } from '../server/storage.ts';
 import type { ProjectPatch } from '../shared/desktop.ts';
-import { Library } from './library.ts';
+import { Library, sanitizeFolderName } from './library.ts';
 import { ffmpeg } from './media.ts';
 
 // 所有写回、撤销与断链验证都只针对测试中创建的临时副本。
@@ -52,7 +52,7 @@ test('草稿、授权和进度按作品持久化；并发保存不会丢失任�
   assert.equal(first.position,1.5);
   assert.equal(first.grants[0].service,'图片工具');
   assert.deepEqual(second.grants,[]);
-  for (const field of ['source','id','jobs','versions','assets','live','updated','__proto__']) {
+  for (const field of ['source','location','id','jobs','versions','assets','live','updated','__proto__']) {
     await assert.rejects(lib.patch(a.id,{[field]:'x'} as ProjectPatch), /保留字段/);
   }
   await assert.rejects(lib.patch(a.id,{selected:'abc'}),/版本/);
@@ -273,4 +273,118 @@ test('拒绝越界路径和 Windows 目录联接；工作副本排除凭据、�
   await symlink(outside,join(file,'unsafe'),'junction');
   await assert.rejects(lib.sync(id,'A',true),/联接/);
   assert.equal(await exists(join(outside,'a.js')),false);
+});
+
+test('readable folder names, duplicate suffixes, custom saveDir, and legacy UUID scan', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'fc-library-multi-'));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
+  const worksRoot = join(root, 'works');
+  const legacyRoot = join(root, 'legacy-works');
+  const customParent = join(root, 'custom-parent');
+  const lib = new Library(worksRoot, { legacyRoots: [legacyRoot] });
+
+  assert.equal(sanitizeFolderName('雾海:来信* / ?'), '雾海 来信');
+  assert.equal(sanitizeFolderName('CON'), 'work-CON');
+  assert.equal(sanitizeFolderName('CON.txt'), 'work-CON.txt');
+  assert.equal(sanitizeFolderName('COM¹'), 'work-COM¹');
+  assert.equal(sanitizeFolderName('...   '), '未命名作品');
+
+  const first = await lib.create({ title: '雾海来信', kind: 'idea', brief: '第一版' });
+  const second = await lib.create({ title: '雾海来信', kind: 'idea', brief: '第二版' });
+  assert.ok(first.location?.endsWith('雾海来信'));
+  assert.ok(second.location?.endsWith('雾海来信-2'));
+
+  const external = await lib.create({ title: '外部作品', kind: 'idea', brief: '自定义目录', saveDir: customParent });
+  assert.ok(external.location?.startsWith(await realpath(customParent)));
+  assert.ok(external.location?.endsWith('外部作品'));
+
+  // Simulate legacy UUID project directory from previous app name
+  const legacyId = '11111111-2222-4333-8444-555555555555';
+  const legacyDir = join(legacyRoot, legacyId);
+  await mkdir(legacyDir, { recursive: true });
+  await writeFile(join(legacyDir, 'project.json'), JSON.stringify({
+    id: legacyId,
+    title: '历史旧作',
+    kind: 'idea',
+    brief: '迁移前保存的作品',
+    created: 1,
+    updated: 1,
+    stage: 'idea',
+    assets: [],
+    versions: [],
+    tracks: [],
+    jobs: [],
+    marks: [],
+    position: 0,
+    shots: [],
+    team: [{ agent: 'codex', role: '主创' }],
+    grants: [],
+    autonomy: 'key',
+  }));
+
+  const restarted = new Library(worksRoot, {
+    legacyRoots: [legacyRoot],
+    externalWorks: [external.location!],
+  });
+  const list = await restarted.list();
+  const ids = new Set(list.map(p => p.id));
+  assert.ok(ids.has(first.id));
+  assert.ok(ids.has(second.id));
+  assert.ok(ids.has(external.id));
+  assert.ok(ids.has(legacyId));
+  assert.equal((await restarted.get(legacyId)).title, '历史旧作');
+  await assert.rejects(restarted.patch(external.id, { location: 'C:\\hack' } as ProjectPatch), /保留字段/);
+});
+
+test('malformed project metadata, unavailable roots, and symlinked project dirs do not break listing', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'videocut-resilience-'));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
+  const brokenDefaultRoot = join(root, 'not-a-dir');
+  await writeFile(brokenDefaultRoot, 'occupying default root path');
+  const healthyRoot = join(root, 'healthy');
+  const healthyLib = new Library(healthyRoot);
+  const healthy = await healthyLib.create({ title: '正常作品', kind: 'idea', brief: '应正常读取' });
+
+  // Malformed project missing required arrays (assets/versions/jobs)
+  const malformedId = '22222222-2222-4333-8444-555555555555';
+  const malformedDir = join(healthyRoot, '损坏作品');
+  await mkdir(malformedDir, { recursive: true });
+  await writeFile(join(malformedDir, 'project.json'), JSON.stringify({
+    id: malformedId,
+    title: '缺少数组',
+    updated: 999,
+  }));
+
+  // Directory junction pretending to be a project dir
+  const realTarget = join(root, 'real-external');
+  const linkedId = '33333333-2222-4333-8444-555555555555';
+  await mkdir(realTarget, { recursive: true });
+  await writeFile(join(realTarget, 'project.json'), JSON.stringify({
+    id: linkedId,
+    title: '联接作品',
+    kind: 'idea',
+    brief: '不应读取',
+    created: 1,
+    updated: 2,
+    stage: 'idea',
+    assets: [],
+    versions: [],
+    tracks: [],
+    jobs: [],
+    marks: [],
+    position: 0,
+    shots: [],
+    team: [{ agent: 'codex', role: '主创' }],
+    grants: [],
+    autonomy: 'key',
+  }));
+  const junctionDir = join(healthyRoot, '联接目录');
+  await symlink(realTarget, junctionDir, 'junction');
+
+  const resilient = new Library(brokenDefaultRoot, {
+    legacyRoots: [healthyRoot, join(root, 'missing-root')],
+    externalWorks: [junctionDir, join(root, 'missing-ext')],
+  });
+  const list = await resilient.list();
+  assert.deepEqual(list.map(p => p.id), [healthy.id]);
 });

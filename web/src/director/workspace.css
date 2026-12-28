@@ -917,7 +917,7 @@
   gap: 7px;
 }
 .dd-member:last-child { border-bottom: 0; }
-.dd-member.joined { background: rgba(255, 255, 255, 0.015); }
+.dd-member.joined { background: var(--vc-row-tint); }
 .dd-member-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .dd-member-head b { font-size: 12.5px; margin-right: auto; }
 .dd-member-role {
@@ -1134,6 +1134,13 @@
   .dd .dd-feed-title { margin-bottom: 8px; }
   .dd-work.board .dd-input textarea { height: 40px; }
 }
+
+:root[data-motion="reduced"] .dd button.dd-left-entry:active:not(:disabled),
+:root[data-motion="reduced"] .dd button.dd-left-proj:active:not(:disabled),
+:root[data-motion="reduced"] .dd-strip button.dd-shot-btn:active:not(:disabled),
+:root[data-motion="reduced"] .dd button.dd-version-button:active:not(:disabled),
+:root[data-motion="reduced"] .dd button.dd-shot-edit:active:not(:disabled),
+:root[data-motion="reduced"] .dd button.dd-mark-del:active:not(:disabled) { transform: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .dd button.dd-left-entry:active:not(:disabled),
