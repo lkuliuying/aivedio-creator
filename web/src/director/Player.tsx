@@ -26,6 +26,7 @@ export type PlayerHandle = {
   duration(): number;
   mark(): void;
   range(): [number, number] | undefined;
+  snapshot(): Promise<{ data: Uint8Array; name: string; time: number } | null>;
 };
 type PendingMark = Omit<Mark, 'id' | 'text'>;
 type Props = {
@@ -259,10 +260,38 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
       engine.setLoop(shot?.start ?? 0, shot?.end ?? duration);
     }
   }
+  async function snapshot(): Promise<{ data: Uint8Array; name: string; time: number } | null> {
+    const video = primary.current;
+    if (!video || !version || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+      notify('等待画面帧就绪后再截取');
+      return null;
+    }
+    const maxW = 1920;
+    const scale = video.videoWidth > maxW ? maxW / video.videoWidth : 1;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+    canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    try {
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
+      if (!blob) return null;
+      const data = new Uint8Array(await blob.arrayBuffer());
+      const at = engine.time;
+      const mins = String(Math.floor(at / 60)).padStart(2, '0');
+      const secs = (at % 60).toFixed(2).padStart(5, '0');
+      return { data, name: `frame-${mins}-${secs}.png`, time: at };
+    } catch {
+      notify('无法截取当前画面帧');
+      return null;
+    }
+  }
   function step(delta: number) { seek(engine.time + delta / fps); }
   useImperativeHandle(ref, () => ({
     seek, pause: () => engine.pause(), time: () => engine.time, duration: () => duration, mark,
     range: () => engine.loopRange ? [engine.loopRange.start, engine.loopRange.end] : undefined,
+    snapshot,
   }));
 
   const keydown = useEffectEvent((event: KeyboardEvent) => {

@@ -2,9 +2,19 @@ import './settings.css';
 import { useState } from 'react';
 import { LayoutGroup, motion } from 'motion/react';
 import {
-  ArrowClockwise, Check, FolderOpen, Keyboard, Palette, Robot, Sliders,
+  ArrowClockwise, Check, FolderOpen, Keyboard, Palette, Robot, Sliders, X,
 } from '@phosphor-icons/react';
-import type { AgentId, AgentInfo, AppSettings, MotionMode, Project, ReasoningEffort, ThemeId } from '../../../shared/desktop.ts';
+import {
+  AGENT_EFFORTS,
+  EFFORT_LABELS,
+  type AgentId,
+  type AgentInfo,
+  type AppSettings,
+  type MotionMode,
+  type Project,
+  type ReasoningEffort,
+  type ThemeId,
+} from '../../../shared/desktop.ts';
 import { PANEL_VARIANTS } from '../lib/motion.ts';
 import { SlideThumb } from '../lib/motionUi.tsx';
 import { Dialog, DialogCloseButton } from './ui.tsx';
@@ -51,22 +61,6 @@ const MOTION_MODES: ReadonlyArray<{ id: MotionMode; label: string; desc: string 
   { id: 'standard', label: '标准', desc: '完整保留滑轨、按压与弹层过渡' },
   { id: 'reduced', label: '减弱动效', desc: '移除位移与缩放，仅留柔和淡换' },
 ];
-
-const EFFORT_LABELS: Record<ReasoningEffort, string> = {
-  default: 'CLI 默认',
-  none: '关闭思考',
-  low: '低',
-  medium: '中',
-  high: '高',
-  xhigh: '极高',
-  max: '最大',
-};
-
-const AGENT_EFFORTS: Record<AgentId, ReasoningEffort[]> = {
-  codex: ['default', 'low', 'medium', 'high', 'xhigh'],
-  claude: ['default', 'low', 'medium', 'high', 'xhigh', 'max'],
-  agy: ['default', 'none', 'low', 'medium', 'high', 'xhigh', 'max'],
-};
 
 const SHORTCUT_GROUPS: ReadonlyArray<{ title: string; items: ReadonlyArray<readonly [string, string]> }> = [
   {
@@ -289,7 +283,7 @@ export function SettingsDialog({
                     <div><code>project.json</code><span>作品配置、分镜表、音轨混音与完整 Agent 对话记录</span></div>
                     <div><code>media/</code><span>导入的音视频、图片素材与封面缩略图</span></div>
                     <div><code>jobs/</code><span>各版本的制作副本、渲染成片与原始回复</span></div>
-                    <div><code>discussions/</code><span>与各 Agent 对话的工作目录与附件（Batch 2 扩展多模态）</span></div>
+                    <div><code>discussions/</code><span>与各 Agent 对话的工作目录与多模态参考附件</span></div>
                   </div>
                 </section>
               </>
@@ -311,7 +305,16 @@ export function SettingsDialog({
                   {agents.map((a) => {
                     const saved = settings.agentDefaults[a.id] ?? {};
                     const draftModel = modelDrafts[a.id] ?? saved.model ?? '';
-                    const efforts = AGENT_EFFORTS[a.id];
+                    const modelOptions = a.models ?? [];
+                    const effectiveModelId = draftModel.trim() || a.defaultModel || '';
+                    const matchedModel = modelOptions.find((m) => m.id === effectiveModelId);
+                    const efforts: readonly ReasoningEffort[] = matchedModel?.efforts?.length
+                      ? ['default', ...matchedModel.efforts.filter((e) => e !== 'default')]
+                      : AGENT_EFFORTS[a.id];
+                    const listId = `fc-models-${a.id}`;
+                    const placeholder = a.defaultModel
+                      ? `CLI 默认（${a.defaultModel}）`
+                      : (checking ? '正在检测模型…' : '留空使用 CLI 默认，或手动输入');
                     return (
                       <div className="fc-agent-card" key={a.id}>
                         <div className="dd-between">
@@ -329,25 +332,66 @@ export function SettingsDialog({
                         <div className="fc-agent-prefs">
                           <label>
                             <span>默认模型</span>
-                            <input
-                              type="text"
-                              value={draftModel}
-                              placeholder="留空则使用 CLI 默认模型"
-                              maxLength={100}
-                              onChange={(e) => setModelDrafts((prev) => ({ ...prev, [a.id]: e.target.value }))}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur();
-                              }}
-                              onBlur={() => {
-                                const trimmed = draftModel.trim();
-                                if (trimmed !== (saved.model ?? '')) void updateAgentDefault(a.id, { model: trimmed });
-                              }}
-                            />
+                            <div className="fc-model-wrap">
+                              <input
+                                type="text"
+                                list={listId}
+                                value={draftModel}
+                                placeholder={placeholder}
+                                maxLength={100}
+                                onChange={(e) => setModelDrafts((prev) => ({ ...prev, [a.id]: e.target.value }))}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur();
+                                }}
+                                onBlur={() => {
+                                  const trimmed = draftModel.trim();
+                                  if (trimmed !== (saved.model ?? '')) {
+                                    const nextId = trimmed || a.defaultModel || '';
+                                    const nextMatched = modelOptions.find((m) => m.id === nextId);
+                                    const nextEfforts: readonly ReasoningEffort[] = nextMatched?.efforts?.length
+                                      ? ['default', ...nextMatched.efforts.filter((e) => e !== 'default')]
+                                      : AGENT_EFFORTS[a.id];
+                                    const curEffort = saved.effort ?? 'default';
+                                    void updateAgentDefault(a.id, nextEfforts.includes(curEffort)
+                                      ? { model: trimmed }
+                                      : { model: trimmed, effort: 'default' });
+                                  }
+                                }}
+                              />
+                              {draftModel && (
+                                <button
+                                  type="button"
+                                  className="fc-model-clear"
+                                  aria-label={`清空 ${a.name} 默认模型`}
+                                  title="清空以查看全部模型或恢复 CLI 默认"
+                                  onClick={() => {
+                                    setModelDrafts((prev) => ({ ...prev, [a.id]: '' }));
+                                    const nextMatched = a.defaultModel
+                                      ? modelOptions.find((m) => m.id === a.defaultModel)
+                                      : undefined;
+                                    const nextEfforts: readonly ReasoningEffort[] = nextMatched?.efforts?.length
+                                      ? ['default', ...nextMatched.efforts.filter((e) => e !== 'default')]
+                                      : AGENT_EFFORTS[a.id];
+                                    const curEffort = saved.effort ?? 'default';
+                                    void updateAgentDefault(a.id, nextEfforts.includes(curEffort)
+                                      ? { model: '' }
+                                      : { model: '', effort: 'default' });
+                                  }}
+                                >
+                                  <X size={12} weight="bold" />
+                                </button>
+                              )}
+                            </div>
+                            <datalist id={listId}>
+                              {modelOptions.map((opt) => (
+                                <option key={opt.id} value={opt.id}>{opt.label || opt.id}</option>
+                              ))}
+                            </datalist>
                           </label>
                           <label>
                             <span>思考强度</span>
                             <select
-                              value={saved.effort ?? 'default'}
+                              value={efforts.includes(saved.effort ?? 'default') ? (saved.effort ?? 'default') : 'default'}
                               onChange={(e) => void updateAgentDefault(a.id, { effort: e.target.value as ReasoningEffort })}
                             >
                               {efforts.map((level) => (
@@ -361,7 +405,7 @@ export function SettingsDialog({
                   })}
                 </div>
                 <p className="dd-help">
-                  默认模型与思考强度已持久化保存；下一批（Batch 2）将接通对话输入栏实时覆盖、CLI 动态模型列表与多模态附件传参。应用仅复用你的订阅登录，不会修改全局 Agent 配置。
+                  默认模型与思考强度将自动应用于对话与交办（也可在对话栏临时覆盖单轮参数）。具体可用模型以你当前订阅账号为准；应用仅复用你的订阅登录，不会修改全局 Agent 配置。
                 </p>
               </section>
             )}

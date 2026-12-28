@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { copyFile, cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -9,6 +9,8 @@ import type { Job } from '../shared/desktop.ts';
 import { Jobs } from './jobs.ts';
 import { Library } from './library.ts';
 import { ffmpeg, probe } from './media.ts';
+import { formatChatMarkdown, stageAttachmentFromBytes } from './attachments.ts';
+import { manifest } from './library-files.ts';
 
 type Runner = NonNullable<ConstructorParameters<typeof Jobs>[3]>;
 type Renderer = ConstructorParameters<typeof Jobs>[1];
@@ -394,4 +396,100 @@ test('采用混音预览后，继续返修仍能用基准版本的绘制入口�
   assert.equal(frames.length,2);
   assert.match(frames[0],/#133377/);
   assert.match(frames[1],/#227799/);
+});
+
+test('inherits defaults, overrides model/effort, copies attachments safely, excludes from sync manifest, and exports markdown', async t => {
+  const calls: Parameters<Runner>[0][] = [];
+  const root = await mkdtemp(join(tmpdir(), 'videocut-batch2-'));
+  const lib = new Library(join(root, 'library'));
+  const jobs = new Jobs(lib, {
+    draw: async () => assert.fail('不应绘制画面'),
+    projectScene: async () => assert.fail('不应读取画面入口'),
+  }, { changed() {}, notify() {} }, async input => {
+    calls.push(input);
+    return { text: '收到参考图与文案。', session: randomUUID() };
+  }, async () => ({ codex: { model: 'gpt-5', effort: 'medium' } }));
+  t.after(async () => {
+    jobs.stop();
+    await until(() => !jobs.count, '任务未退出');
+    await rm(root, { recursive: true, force: true, maxRetries: 3 });
+  });
+
+  const { id } = await lib.create({ kind: 'idea', title: '海岸来信', brief: '黄昏灯塔' });
+  const workDir = lib.dir(id);
+  const imgAtt = await stageAttachmentFromBytes(workDir, {
+    name: '参考帧.png',
+    mime: 'image/png',
+    data: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+  });
+  const txtAtt = await stageAttachmentFromBytes(workDir, {
+    name: '歌词.lrc',
+    data: Buffer.from('[00:01.00] 潮汐渐远', 'utf8'),
+  });
+
+  // Path traversal attachment must be rejected
+  await assert.rejects(
+    jobs.start(id, {
+      task: {
+        type: 'chat',
+        agent: 'codex',
+        prompt: '越界测试',
+        attachments: [{ ...imgAtt, path: 'discussions/attachments/../../project.json' }],
+      },
+    }),
+    /路径无效或越界/,
+  );
+
+  // First chat inherits default model/effort and copies attachments
+  await jobs.start(id, {
+    task: { type: 'chat', agent: 'codex', prompt: '参考这两个文件', attachments: [imgAtt, txtAtt] },
+  });
+  await until(() => !jobs.count, '任务未退出');
+  assert.equal(calls[0].model, 'gpt-5');
+  assert.equal(calls[0].effort, 'medium');
+  assert.equal(calls[0].images?.length, 1);
+  assert.match(calls[0].prompt, /attachments\/.*\.png/);
+  assert.match(calls[0].prompt, /参考帧\.png/);
+  assert.match(calls[0].prompt, /歌词\.lrc/);
+  assert.equal((await manifest(calls[0].cwd))['attachments/' + imgAtt.path.split('/').pop()], undefined);
+
+  // Second chat resumes first session: keeps same cwd for native CLI resume compatibility
+  const firstSession = (await lib.get(id)).jobs[0].session!;
+  await jobs.start(id, {
+    task: { type: 'chat', agent: 'codex', session: firstSession, prompt: '继续讨论', model: 'gpt-5-codex', effort: 'high' },
+  });
+  await until(() => !jobs.count, '任务未退出');
+  assert.equal(calls[1].model, 'gpt-5-codex');
+  assert.equal(calls[1].effort, 'high');
+  assert.equal(calls[1].cwd, calls[0].cwd);
+
+  // Third chat starts fresh: must get an isolated cwd without previous session attachments
+  await jobs.start(id, {
+    task: { type: 'chat', agent: 'codex', prompt: '全新对话' },
+  });
+  await until(() => !jobs.count, '任务未退出');
+  assert.notEqual(calls[2].cwd, calls[0].cwd);
+  assert.ok(!(await readdir(calls[2].cwd)).includes('attachments'));
+
+  const updated = await lib.get(id);
+  const md = formatChatMarkdown(updated);
+  assert.match(md, /# 海岸来信 · 对话与制作记录/);
+  assert.match(md, /gpt-5/);
+  assert.match(md, /gpt-5-codex/);
+  assert.match(md, /参考帧\.png/);
+  assert.match(md, /收到参考图与文案。/);
+
+  // Verify symlink/junction at discussions/claude blocks attachment write outside project
+  const outsideDir = join(root, 'outside');
+  await mkdir(outsideDir, { recursive: true });
+  await mkdir(join(workDir, 'discussions'), { recursive: true });
+  await symlink(outsideDir, join(workDir, 'discussions', 'claude'), 'junction');
+  await jobs.start(id, {
+    task: { type: 'chat', agent: 'claude', prompt: '联接逃逸测试', attachments: [txtAtt] },
+  });
+  await until(() => !jobs.count, '任务未退出');
+  const escapedJob = (await lib.get(id)).jobs.at(-1)!;
+  assert.equal(escapedJob.status, 'error');
+  assert.match(escapedJob.message ?? '', /目录联接|符号链接/);
+  assert.deepEqual(await readdir(outsideDir), []);
 });

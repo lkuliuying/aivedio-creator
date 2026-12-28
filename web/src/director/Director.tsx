@@ -50,6 +50,7 @@ export default function Director() {
   const [notice, notify] = useState('');
   const [checking, check] = useState(false);
   const generation = useRef(0);
+  const detectSeq = useRef(0);
   const project = projects?.find(p => p.id === current);
   const jobs = (projects ?? []).flatMap(p => p.jobs.map(job => ({ p, job }))).sort((a, b) => b.job.created - a.job.created);
   const active = jobs.filter(({ job }) => running(job)).length;
@@ -76,8 +77,10 @@ export default function Director() {
     return all;
   }, [run]);
   const detect = useCallback(async () => {
+    const seq = ++detectSeq.current;
     check(true);
     const list = await run(() => studio.agents());
+    if (detectSeq.current !== seq) return;
     if (list) setAgents(list);
     check(false);
   }, [run]);
@@ -184,8 +187,9 @@ export default function Director() {
   return <MotionConfig reducedMotion={motionMode}><div className="dd">
     {!projects ? <div className="dd-loading"><Mark size={20} /><span>正在进入{BRAND_ZH}工作台…</span></div> : !project ?
       <Library projects={projects} worksRoot={settings.worksRoot} run={run} tools={tools} open={open} /> :
-      <Workspace key={project.id} project={project} projects={projects} selectProject={p => open(p)}
-        createWork={kind => setCreateKind(kind)} run={run} tools={tools} agents={agents} focus={focus}
+      <Workspace key={project.id} project={project} projects={projects} settings={settings} selectProject={p => open(p)}
+        createWork={kind => setCreateKind(kind)} run={run} tools={tools} agents={agents} checkingAgents={checking} focus={focus}
+        onNotice={notify}
         leave={() => { setCurrent(undefined); setFocus(undefined); }} tasks={() => show('tasks')}
         update={update} patch={fields => update(() => studio.patch(project.id, fields))} />}
 

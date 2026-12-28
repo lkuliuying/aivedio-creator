@@ -1,4 +1,4 @@
-import type { Project, Shot, TaskInput } from '../shared/desktop.ts';
+import type { AttachmentType, Project, Shot, TaskInput } from '../shared/desktop.ts';
 
 const startingPoints = {
   music:'先分析歌曲的节拍、段落和歌词，围绕原声设计 MV，切镜不要改变既定歌曲时长。',
@@ -8,7 +8,14 @@ const startingPoints = {
   linked:'基于当前工程修改指定部分，保留其他镜头、原声和共享绘制逻辑。',
   video:'以导入的视频为基础，按导演意图制作新版本。',
 };
-export function brief(p:Project,task:TaskInput){
+const attachmentTypeNames: Record<AttachmentType, string> = {
+  image: '图片', audio: '音频', video: '视频', text: '文本',
+};
+export function brief(
+  p: Project,
+  task: TaskInput,
+  attachments?: Array<{ name: string; relPath: string; type: AttachmentType }>,
+){
   const base=p.versions.find(v=>v.id===(task.versionId??p.selected));
   const role=p.team.find(a=>a.agent===task.agent)?.role||'制作';
   const previous=p.jobs.filter(j=>j.reply&&j.status==='done').slice(-6).map(j=>({agent:j.agent,prompt:j.prompt,reply:j.reply!.slice(0,2000)}));
@@ -17,10 +24,16 @@ export function brief(p:Project,task:TaskInput){
     时刻:task.time,出点:task.end,镜头:base?.id===p.selected?p.shots:base?.shots??p.shots,选中版本:base?.label,画面时长:base?.duration,
     批注:p.marks.filter(m=>m.versionId===base?.id),素材:p.assets.map(a=>({名称:a.name,相对路径:a.path.replace(/^source\//,''),时长:a.duration,类别:a.type})),
   };
+  const attachmentSection = attachments?.length ? [
+    '用户本轮附带参考文件（仅读取当前工作目录内的这些相对路径，不要访问目录外路径）：',
+    ...attachments.map(a => `- ${a.relPath}（原名：${a.name}，类型：${attachmentTypeNames[a.type] ?? a.type}）`),
+    ...(task.agent === 'codex' && attachments.some(a => a.type === 'image') ? ['其中图片附件已同步直接传入本轮视觉上下文。'] : []),
+  ].join('\n') : '';
   const message=[
     '你是试片室的影视创作者。'+startingPoints[p.kind],
     '只处理当前任务。禁止联网调用其他服务、上传文件、外部工具、付费调用或访问工作目录以外的内容。不能替导演验收。未听到的音频和未看到的画面要如实说明。',
     JSON.stringify(context),
+    ...(attachmentSection ? [attachmentSection] : []),
     '导演要求：'+task.prompt,
   ];
   if(task.type==='chat') return [...message,'用中文回答，提出明确的创作方案和关键取舍。不要修改文件。'].join('\n');

@@ -5,13 +5,15 @@ import { access, lstat, mkdir, readFile, realpath, stat } from 'node:fs/promises
 import { BRAND_APP_ID, BRAND_DISPLAY, BRAND_EN, BRAND_ZH, LEGACY_USER_DATA_NAME } from '../shared/brand.ts';
 import { streamMedia } from './stream.ts';
 import { createStudioServer } from '../server/server.ts';
-import { Library } from './library.ts';
+import { Library, sanitizeFolderName } from './library.ts';
 import { Jobs } from './jobs.ts';
 import { detectAgents } from './agents.ts';
+import { ATTACHMENT_FILTERS, formatChatMarkdown, importAttachmentFromFile, stageAttachmentFromBytes } from './attachments.ts';
+import { atomicWrite } from '../server/storage.ts';
 import { draw, projectScene, inside } from './render.ts';
 import { poster } from './media.ts';
 import { SettingsStore } from './settings.ts';
-import type { AppSettings, Project, StudioApi, ThemeId } from '../shared/desktop.ts';
+import { MAX_ATTACHMENTS, type AppSettings, type AttachmentRef, type Project, type StagedAttachmentInput, type StudioApi, type ThemeId } from '../shared/desktop.ts';
 
 const brand = BRAND_DISPLAY;
 const THEME_CHROME: Record<ThemeId, { background: string; overlay: string; symbol: string; source: 'dark' | 'light' }> = {
@@ -104,7 +106,7 @@ const jobs=new Jobs(library,{draw,projectScene},{
       n.on('click',()=>open(id,jobId));n.show();
     }else tray?.displayBalloon({title,content:body,icon:iconPng});
   }
-});
+},undefined,async ()=>(await settingsStore.load()).agentDefaults);
 const video=['mp4','m4v','mov','webm','mkv','avi'];
 const audio=['mp3','wav','flac','m4a','aac','ogg','opus','wma'];
 const media=[...video,...audio,'jpg','jpeg','png','webp','gif','avif','bmp'];
@@ -268,6 +270,38 @@ function bind(){
       const path=jobId?p.jobs.find(j=>j.id===jobId)?.output:undefined;
       if(path)shell.showItemInFolder(path);
       else {const err=await shell.openPath(library.dir(id));if(err)throw new Error(err)}
+    },
+    async pickAttachments(id:string):Promise<AttachmentRef[]>{
+      await library.get(id);
+      const {filePaths}=await dialog.showOpenDialog(window,{
+        title:'选择参考附件（最多 '+MAX_ATTACHMENTS+' 个）',
+        properties:['openFile','multiSelections'],
+        filters:ATTACHMENT_FILTERS,
+      });
+      if(!filePaths.length)return [];
+      const dir=library.dir(id);
+      const imported:AttachmentRef[]=[];
+      for(const file of filePaths.slice(0,MAX_ATTACHMENTS)){
+        imported.push(await importAttachmentFromFile(dir,file));
+      }
+      return imported;
+    },
+    async stageAttachment(id:string,input:StagedAttachmentInput):Promise<AttachmentRef>{
+      await library.get(id);
+      return stageAttachmentFromBytes(library.dir(id),input);
+    },
+    async exportChat(id:string):Promise<boolean>{
+      const p=await library.get(id);
+      const markdown=formatChatMarkdown(p);
+      const target=await dialog.showSaveDialog(window,{
+        title:'导出对话与制作记录',
+        defaultPath:join(app.getPath('documents'),sanitizeFolderName(p.title)+'-对话记录.md'),
+        filters:[{name:'Markdown 文档',extensions:['md']}],
+      });
+      if(!target.filePath)return false;
+      if(extname(target.filePath).toLowerCase()!=='.md')throw new Error('请选择 .md 文件名');
+      await atomicWrite(target.filePath,markdown);
+      return true;
     },
   };
   for(const [name,action] of Object.entries(actions)){

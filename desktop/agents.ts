@@ -2,10 +2,18 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { statSync } from 'node:fs';
 import { mkdtemp, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, isAbsolute, join } from 'node:path';
+import { delimiter, isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
-import type { AgentId, AgentInfo } from '../shared/desktop.ts';
+import {
+  AGENT_EFFORTS,
+  MODEL_NAME_RE,
+  type AgentId,
+  type AgentInfo,
+  type AgentModelOption,
+  type ReasoningEffort,
+} from '../shared/desktop.ts';
+import { inside } from './library-files.ts';
 
 const names: Record<AgentId, string> = { codex: 'Codex', claude: 'Claude Code', agy: 'Antigravity' };
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -17,6 +25,9 @@ export type AgentOptions = {
   mode: 'chat' | 'make';
   prompt: string;
   session?: string;
+  model?: string;
+  effort?: ReasoningEffort;
+  images?: string[];
   signal: AbortSignal;
   onProgress: (message: string) => void;
 };
@@ -111,14 +122,31 @@ const deliverySchema = record({
   draw: { type: 'string', description: '完整可执行的 Canvas 绘制函数体。已交回文件时填空字符串。' },
 });
 
-function invocation({ agent, mode, session, prompt }: AgentOptions, schema?: string) {
+function invocation({ agent, cwd, mode, session, prompt, model, effort, images }: AgentOptions, schema?: string) {
   if (session !== undefined && !uuid.test(session)) throw new Error('无法识别会话编号，请发起新会话。');
   if (!prompt.trim()) throw new Error('请填写创作要求。');
+  const trimmedModel = model?.trim() || '';
+  if (trimmedModel && !MODEL_NAME_RE.test(trimmedModel)) throw new Error('模型名称格式无效，请检查后重试。');
+  const activeEffort = effort && effort !== 'default' ? effort : undefined;
+  if (activeEffort && !AGENT_EFFORTS[agent].includes(activeEffort)) {
+    throw new Error(names[agent] + ' 不支持所选思考强度：' + activeEffort);
+  }
   const make = mode === 'make';
   if (agent === 'codex') {
     const args = ['exec', '--json', '--skip-git-repo-check', '--ignore-user-config',
       '--sandbox', make ? 'workspace-write' : 'read-only', '--disable', 'shell_tool',
       '-c', 'web_search="disabled"', '-c', 'sandbox_workspace_write.network_access=false'];
+    if (trimmedModel) args.push('-m', trimmedModel);
+    if (activeEffort) args.push('-c', `model_reasoning_effort="${activeEffort}"`);
+    if (images?.length) {
+      const root = resolve(cwd);
+      for (const img of images) {
+        if (!img || img.includes('\0') || !isAbsolute(img) || !inside(root, resolve(img))) {
+          throw new Error('图片附件必须位于当前任务工作目录内。');
+        }
+        args.push('--image=' + resolve(img));
+      }
+    }
     if (schema) args.push('--output-schema', schema);
     if (session) args.push('resume', session);
     args.push('-');
@@ -129,6 +157,8 @@ function invocation({ agent, mode, session, prompt }: AgentOptions, schema?: str
       '--strict-mcp-config', '--disable-slash-commands', '--no-chrome',
       '--permission-mode', make ? 'acceptEdits' : 'plan',
       '--tools', make ? 'Read,Glob,Grep,Edit,Write' : 'Read,Glob,Grep'];
+    if (trimmedModel) args.push('--model', trimmedModel);
+    if (activeEffort) args.push('--effort', activeEffort);
     if (session) args.push('--resume', session);
     return { args, input: prompt };
   }
@@ -137,6 +167,8 @@ function invocation({ agent, mode, session, prompt }: AgentOptions, schema?: str
   if (!make) deny.push('write_file(*)');
   const args = ['--input-format', 'stream-json', '--output-format', 'stream-json', '--disable-slash-commands', '--no-server',
     '--mode', make ? 'accept-edits' : 'plan', '--settings', JSON.stringify({ permissions: { deny } })];
+  if (trimmedModel) args.push('--model', trimmedModel);
+  if (activeEffort) args.push('--effort', activeEffort);
   if (session) args.push('--conversation', session);
   return { args, input: JSON.stringify({ event: 'user', message: { content: prompt } }) + '\n' };
 }
@@ -301,6 +333,191 @@ function execute(command: Command, options: AgentOptions, schema?: string): Prom
   });
 }
 
+function filterEfforts(agent: AgentId, raw: unknown): ReasoningEffort[] {
+  if (!Array.isArray(raw)) return [];
+  const allowed = AGENT_EFFORTS[agent];
+  const seen = new Set<ReasoningEffort>();
+  const out: ReasoningEffort[] = [];
+  for (const item of raw) {
+    const value = typeof item === 'string'
+      ? item
+      : typeof object(item).reasoningEffort === 'string'
+        ? String(object(item).reasoningEffort)
+        : '';
+    if (!value || value === 'default' || !allowed.includes(value as ReasoningEffort)) continue;
+    const effort = value as ReasoningEffort;
+    if (seen.has(effort)) continue;
+    seen.add(effort);
+    out.push(effort);
+  }
+  return out;
+}
+
+type ModelProbeResult = { models: AgentModelOption[]; defaultModel?: string };
+
+// Read-only app-server model/list query (zero token consumption).
+async function readCodexModels(command: Command): Promise<ModelProbeResult> {
+  const child = spawn(command.file, [...command.prefix ?? [], 'app-server', '--stdio'], {
+    cwd: tmpdir(), env: environment(command), windowsHide: true, detached: process.platform !== 'win32',
+    stdio: ['pipe', 'pipe', 'ignore'],
+  });
+  const lines = createInterface({ input: child.stdout });
+  const close = () => { lines.close(); stop(child); };
+  const timeout = setTimeout(close, 8000);
+  child.on('error', () => lines.close());
+  child.stdin.on('error', () => lines.close());
+  const send = (payload: Event) => child.stdin.write(JSON.stringify(payload) + '\n');
+  try {
+    send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'videocut', title: 'FrameCraft', version: '1.0' }, capabilities: {} } });
+    for await (const raw of lines) {
+      let event: Event;
+      try { event = object(JSON.parse(raw)); } catch { continue; }
+      if (event.id === 1 && event.result) {
+        send({ method: 'initialized' });
+        send({ id: 2, method: 'model/list', params: {} });
+      } else if (event.id === 2) {
+        const data = object(event.result).data;
+        if (!Array.isArray(data)) return { models: [] };
+        const models: AgentModelOption[] = [];
+        const seen = new Set<string>();
+        let defaultModel: string | undefined;
+        for (const rawItem of data) {
+          const item = object(rawItem);
+          if (item.hidden === true) continue;
+          const id = String(item.id || item.model || '').trim();
+          if (!id || !MODEL_NAME_RE.test(id) || seen.has(id)) continue;
+          seen.add(id);
+          const label = typeof item.displayName === 'string' && item.displayName.trim()
+            ? item.displayName.trim().slice(0, 80)
+            : undefined;
+          const efforts = filterEfforts('codex', item.supportedReasoningEfforts);
+          const isDefault = item.isDefault === true;
+          if (isDefault && !defaultModel) defaultModel = id;
+          models.push({
+            id,
+            ...(label ? { label } : {}),
+            ...(isDefault ? { isDefault: true } : {}),
+            ...(efforts.length ? { efforts } : {}),
+          });
+          if (models.length >= 50) break;
+        }
+        return { models, defaultModel };
+      } else if (event.error) break;
+    }
+  } catch { /* older CLI may not expose model/list */ }
+  finally {
+    clearTimeout(timeout);
+    close();
+  }
+  return { models: [] };
+}
+
+// Read-only stream-json control_request initialize query (zero user messages, zero token consumption).
+async function readClaudeModels(command: Command): Promise<ModelProbeResult> {
+  const child = spawn(
+    command.file,
+    [...command.prefix ?? [], '--print', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json',
+      '--restricted', '--strict-mcp-config', '--no-chrome'],
+    { cwd: tmpdir(), env: environment(command), windowsHide: true, detached: process.platform !== 'win32',
+      stdio: ['pipe', 'pipe', 'ignore'] },
+  );
+  const lines = createInterface({ input: child.stdout });
+  const close = () => { lines.close(); stop(child); };
+  const timeout = setTimeout(close, 10000);
+  child.on('error', () => lines.close());
+  child.stdin.on('error', () => lines.close());
+  try {
+    child.stdin.write(JSON.stringify({ type: 'control_request', request_id: 'init_1', request: { subtype: 'initialize' } }) + '\n');
+    for await (const raw of lines) {
+      let event: Event;
+      try { event = object(JSON.parse(raw)); } catch { continue; }
+      const response = object(event.response);
+      if (event.type !== 'control_response' || response.request_id !== 'init_1') continue;
+      const list = object(response.response).models;
+      if (!Array.isArray(list)) return { models: [] };
+      let defaultModel: string | undefined;
+      for (const rawItem of list) {
+        const item = object(rawItem);
+        const resolved = typeof item.resolvedModel === 'string' ? item.resolvedModel.trim() : '';
+        if (item.value === 'default' && resolved && MODEL_NAME_RE.test(resolved)) {
+          defaultModel = resolved;
+          break;
+        }
+      }
+      const models: AgentModelOption[] = [];
+      const seen = new Set<string>();
+      for (const rawItem of list) {
+        const item = object(rawItem);
+        const value = typeof item.value === 'string' ? item.value.trim() : '';
+        if (value === 'default') continue;
+        const resolved = typeof item.resolvedModel === 'string' ? item.resolvedModel.trim() : '';
+        const id = resolved && MODEL_NAME_RE.test(resolved) ? resolved : value;
+        if (!id || !MODEL_NAME_RE.test(id) || seen.has(id)) continue;
+        seen.add(id);
+        const displayName = typeof item.displayName === 'string' ? item.displayName.trim() : '';
+        const label = displayName && value && value !== id
+          ? `${displayName} (${value})`.slice(0, 80)
+          : displayName
+            ? displayName.slice(0, 80)
+            : undefined;
+        const efforts = filterEfforts('claude', item.supportedEffortLevels);
+        const isDefault = Boolean(defaultModel && defaultModel === id);
+        models.push({
+          id,
+          ...(label ? { label } : {}),
+          ...(isDefault ? { isDefault: true } : {}),
+          ...(efforts.length ? { efforts } : {}),
+        });
+        if (models.length >= 50) break;
+      }
+      return { models, defaultModel };
+    }
+  } catch { /* older CLI may not expose control_request initialize */ }
+  finally {
+    clearTimeout(timeout);
+    close();
+  }
+  return { models: [] };
+}
+
+function readAgyModels(command: Command): Promise<ModelProbeResult> {
+  return new Promise(resolve => {
+    const child = spawn(command.file, [...command.prefix ?? [], 'models'], {
+      cwd: tmpdir(), env: environment(command), windowsHide: true, detached: process.platform !== 'win32',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    let output = '';
+    let settled = false;
+    const finish = (models: AgentModelOption[]) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      resolve({ models });
+    };
+    const timeout = setTimeout(() => { stop(child); finish([]); }, 20000);
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      if (output.length < 128 * 1024) output += chunk.slice(0, 128 * 1024 - output.length);
+    });
+    child.once('error', () => finish([]));
+    child.once('close', code => finish(code === 0 ? parseAgyModels(output) : []));
+  });
+}
+
+function parseAgyModels(output: string): AgentModelOption[] {
+  const models: AgentModelOption[] = [];
+  const seen = new Set<string>();
+  for (const raw of output.split(/\r?\n/)) {
+    const match = raw.trim().match(/^([a-zA-Z0-9][a-zA-Z0-9._:/-]{0,99})\t(.+)$/);
+    if (!match) continue;
+    const [, id, label] = match;
+    if (!MODEL_NAME_RE.test(id) || seen.has(id)) continue;
+    seen.add(id);
+    models.push({ id, label: label.trim().slice(0, 80) });
+    if (models.length >= 50) break;
+  }
+  return models;
+}
+
 /** 注入本地替身使协议测试无需账号，也不会误用真实命令。 */
 export function createAgentBridge(find = locateAgent) {
   async function detectAgents(): Promise<AgentInfo[]> {
@@ -312,7 +529,22 @@ export function createAgentBridge(find = locateAgent) {
           windowsHide: true, env: environment(command), timeout: 8000, maxBuffer: 64 * 1024,
         });
         const version = stdout.trim().split(/\r?\n/)[0].slice(0, 100);
-        if (version) return { id, name, available: true, version };
+        if (version) {
+          let probe: ModelProbeResult = { models: [] };
+          try {
+            if (id === 'codex') probe = await readCodexModels(command);
+            else if (id === 'claude') probe = await readClaudeModels(command);
+            else if (id === 'agy') probe = await readAgyModels(command);
+          } catch { /* model probe failure is non-fatal */ }
+          return {
+            id,
+            name,
+            available: true,
+            version,
+            ...(probe.models.length ? { models: probe.models } : {}),
+            ...(probe.defaultModel ? { defaultModel: probe.defaultModel } : {}),
+          };
+        }
       } catch { /* 不向 UI 传递进程参数或日志 */ }
       return { id, name, available: false, error: '未找到可用的 ' + name + '，请检查安装及 PATH。' };
     }));

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rmdir } from 'node:fs/promises';
+import { mkdtemp, rm, rmdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -217,4 +217,127 @@ test('Codex 只使用当前订阅，不误判未超限、有余额或独立审�
   assert.deepEqual(updates, []);
   assert.equal((await fake(script, null).runAgent(input)).text, answer);
   assert.match(updates[0], /无法读取用量/);
+});
+
+test('passes model, effort, and image flags safely across codex/claude/agy and probes agy models', async t => {
+  const cwd = await mkdtemp(join(tmpdir(), '帧匠 模型 测试 '));
+  const img = join(cwd, 'ref 1.png');
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await writeFile(img, Buffer.from([137, 80, 78, 71]));
+
+  const codexBridge = fake(`
+    assert.equal(valueOf('-m'), 'gpt-6.3-astra');
+    assert.ok(args.includes('model_reasoning_effort="ultra"'));
+    assert.ok(args.includes('--image=' + ${JSON.stringify(img)}));
+    assert.deepEqual(args.slice(-3), ['resume', session, '-']);
+    emit({type:'thread.started',thread_id:session});
+    emit({type:'item.completed',item:{type:'agent_message',text:answer}});
+    emit({type:'turn.completed'});
+  `);
+  await codexBridge.runAgent({
+    ...opts, cwd, mode: 'chat', session, model: 'gpt-6.3-astra', effort: 'ultra', images: [img],
+  });
+
+  const claudeBridge = fake(`
+    assert.equal(valueOf('--model'), 'claude-sonnet-5-5');
+    assert.equal(valueOf('--effort'), 'max');
+    emit({type:'system',subtype:'init',session_id:session});
+    emit({type:'result',subtype:'success',is_error:false,result:answer});
+  `);
+  await claudeBridge.runAgent({
+    ...opts, cwd, agent: 'claude', mode: 'chat', model: 'claude-sonnet-5-5', effort: 'max',
+  });
+
+  const agyBridge = fake(`
+    assert.equal(valueOf('--model'), 'gemini-4-neon-high');
+    assert.equal(valueOf('--effort'), 'none');
+    emit({event:'init',conversation_id:session});
+    emit({event:'result',result:{status:'SUCCESS',conversation_id:session,response:answer}});
+  `);
+  await agyBridge.runAgent({
+    ...opts, cwd, agent: 'agy', mode: 'chat', model: 'gemini-4-neon-high', effort: 'none',
+  });
+
+  await assert.rejects(
+    codexBridge.runAgent({ ...opts, cwd, model: '--inject' }),
+    /模型名称格式无效/,
+  );
+  await assert.rejects(
+    codexBridge.runAgent({ ...opts, cwd, effort: 'none' }),
+    /不支持所选思考强度/,
+  );
+  await assert.rejects(
+    codexBridge.runAgent({ ...opts, cwd, images: [join(tmpdir(), 'outside.png')] }),
+    /工作目录内/,
+  );
+
+  // Test detectAgents probing Codex app-server model/list, Claude control_request initialize, and agy models
+  const probeBridge = createAgentBridge(id => ({
+    file: process.execPath,
+    prefix: ['-e', `
+      const rl = require('node:readline');
+      const args = process.argv.slice(1);
+      if (args.includes('--version')) { console.log('${id} 1.2.3'); process.exit(0); }
+      if ('${id}' === 'codex' && args.includes('app-server')) {
+        rl.createInterface({ input: process.stdin }).on('line', raw => {
+          const msg = JSON.parse(raw);
+          if (msg.method === 'initialize') console.log(JSON.stringify({ id: msg.id, result: {} }));
+          else if (msg.method === 'model/list') console.log(JSON.stringify({
+            id: msg.id,
+            result: {
+              data: [
+                { id: 'gpt-6.3-astra', displayName: 'GPT-6.3-Astra', hidden: false, isDefault: true, supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'ultra' }, { reasoningEffort: 'persistent' }] },
+                { id: 'gpt-hidden', displayName: 'Hidden', hidden: true, supportedReasoningEfforts: [] },
+                { id: '--bad-id', displayName: 'Bad', hidden: false, supportedReasoningEfforts: [] },
+              ],
+            },
+          }));
+        });
+      } else if ('${id}' === 'claude' && args.includes('--input-format')) {
+        rl.createInterface({ input: process.stdin }).on('line', raw => {
+          const msg = JSON.parse(raw);
+          if (msg.type === 'control_request' && msg.request?.subtype === 'initialize') {
+            console.log(JSON.stringify({
+              type: 'control_response',
+              response: {
+                request_id: msg.request_id,
+                response: {
+                  models: [
+                    { value: 'default', resolvedModel: 'claude-opus-5-5', displayName: 'Default' },
+                    { value: 'opus', resolvedModel: 'claude-opus-5-5', displayName: 'Opus', supportedEffortLevels: ['low', 'medium', 'high', 'max'] },
+                    { value: 'sonnet', resolvedModel: 'claude-sonnet-5-5', displayName: 'Sonnet', supportedEffortLevels: ['low', 'medium', 'high'] },
+                  ],
+                },
+              },
+            }));
+          }
+        });
+      } else if ('${id}' === 'agy' && args.includes('models')) {
+        console.log('Fetching available models...');
+        console.log('gemini-4-neon-high\\tGemini Neon (High)');
+        console.log('--bad-flag\\tIgnored');
+        console.log('claude-sonnet-5-5-low\\tClaude Sonnet 5.5 (Low)');
+        process.exit(0);
+      } else {
+        process.exit(1);
+      }
+    `, '--'],
+  }));
+  const detected = await probeBridge.detectAgents();
+  const codexInfo = detected.find(a => a.id === 'codex')!;
+  const claudeInfo = detected.find(a => a.id === 'claude')!;
+  const agyInfo = detected.find(a => a.id === 'agy')!;
+  assert.equal(codexInfo.defaultModel, 'gpt-6.3-astra');
+  assert.deepEqual(codexInfo.models, [
+    { id: 'gpt-6.3-astra', label: 'GPT-6.3-Astra', isDefault: true, efforts: ['low', 'ultra', 'persistent'] },
+  ]);
+  assert.equal(claudeInfo.defaultModel, 'claude-opus-5-5');
+  assert.deepEqual(claudeInfo.models, [
+    { id: 'claude-opus-5-5', label: 'Opus (opus)', isDefault: true, efforts: ['low', 'medium', 'high', 'max'] },
+    { id: 'claude-sonnet-5-5', label: 'Sonnet (sonnet)', efforts: ['low', 'medium', 'high'] },
+  ]);
+  assert.deepEqual(agyInfo.models, [
+    { id: 'gemini-4-neon-high', label: 'Gemini Neon (High)' },
+    { id: 'claude-sonnet-5-5-low', label: 'Claude Sonnet 5.5 (Low)' },
+  ]);
 });

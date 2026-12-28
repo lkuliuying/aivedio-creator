@@ -453,7 +453,7 @@ export class Library {
       if (!p.source || !p.assets.some(a => a.path === ref)) throw Error('未登记的工程素材');
       file = await checked(await validSource(p.source), ref.slice(7));
     } else {
-      if (!/^(media|jobs)\//.test(ref)) throw Error('未登记的作品文件');
+      if (!/^(?:media|jobs|discussions\/attachments)\//.test(ref)) throw Error('未登记的作品文件');
       file = await checked(dir, ref);
     }
     if (!(await lstat(file)).isFile()) throw Error('找不到媒体文件');

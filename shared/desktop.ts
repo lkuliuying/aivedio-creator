@@ -2,7 +2,23 @@
 export type AgentId = 'codex'|'claude'|'agy';
 export type ThemeId = 'studio-slate'|'daylight'|'darkroom';
 export type MotionMode = 'system'|'standard'|'reduced';
-export type ReasoningEffort = 'default'|'none'|'low'|'medium'|'high'|'xhigh'|'max';
+export type ReasoningEffort = 'default'|'none'|'low'|'medium'|'high'|'xhigh'|'max'|'ultra'|'persistent';
+export type AttachmentType = 'image'|'audio'|'video'|'text';
+export type AttachmentRef = {
+  id: string;
+  name: string;
+  path: string;
+  type: AttachmentType;
+  size: number;
+  mime?: string;
+};
+export type StagedAttachmentInput = { name: string; mime?: string; data: Uint8Array };
+export type AgentModelOption = {
+  id: string;
+  label?: string;
+  isDefault?: boolean;
+  efforts?: ReasoningEffort[];
+};
 export type AgentDefaults = { model?: string; effort?: ReasoningEffort };
 export type AppSettings = {
   theme: ThemeId;
@@ -11,7 +27,44 @@ export type AppSettings = {
   externalWorks: string[];
   agentDefaults: Partial<Record<AgentId, AgentDefaults>>;
 };
-export type AgentInfo = {id: AgentId; name: string; available: boolean; version?: string; error?: string};
+export const MODEL_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,99}$/;
+export const MAX_ATTACHMENTS = 6;
+export const ATTACHMENT_LIMITS: Record<AttachmentType, { exts: readonly string[]; maxBytes: number; label: string }> = {
+  image: { exts: ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif', '.bmp'], maxBytes: 20 * 1024 * 1024, label: '图片' },
+  audio: { exts: ['.mp3', '.wav', '.flac', '.m4a'], maxBytes: 100 * 1024 * 1024, label: '音频' },
+  video: { exts: ['.mp4', '.mov', '.webm'], maxBytes: 100 * 1024 * 1024, label: '视频' },
+  text: { exts: ['.txt', '.md', '.json', '.srt', '.lrc', '.vtt', '.csv'], maxBytes: 5 * 1024 * 1024, label: '文本' },
+};
+export const EFFORT_LABELS: Record<ReasoningEffort, string> = {
+  default: 'CLI 默认',
+  none: '关闭思考',
+  low: '低',
+  medium: '中',
+  high: '高',
+  xhigh: '极高',
+  max: '最大',
+  ultra: '超强',
+  persistent: '持久',
+};
+export const AGENT_EFFORTS: Record<AgentId, readonly ReasoningEffort[]> = {
+  codex: ['default', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'],
+  claude: ['default', 'low', 'medium', 'high', 'xhigh', 'max'],
+  agy: ['default', 'none', 'low', 'medium', 'high', 'xhigh', 'max'],
+};
+export const AGENT_MODEL_PRESETS: Record<AgentId, readonly AgentModelOption[]> = {
+  codex: [],
+  claude: [],
+  agy: [],
+};
+export type AgentInfo = {
+  id: AgentId;
+  name: string;
+  available: boolean;
+  version?: string;
+  error?: string;
+  models?: AgentModelOption[];
+  defaultModel?: string;
+};
 export type Kind = 'music'|'narration'|'article'|'idea'|'linked'|'video';
 export type Role = { agent: AgentId; role: string };
 export type TrackKind = 'original'|'voice'|'music'|'ambience'|'effect';
@@ -23,7 +76,8 @@ export type Version = {id:string; label:string; path:string; jobId?:string; pare
 export type Mark = {id:string; versionId:string; time:number; text:string; end?:number; rect?:{x:number;y:number;w:number;h:number}};
 export type Job = {id:string; type:'chat'|'make'|'export'|'preview'; agent?:AgentId; prompt:string;
   status:'queued'|'running'|'done'|'error'|'cancelled'|'interrupted'|'waiting';
-  created:number; message?:string; reply?:string; versionId?:string; output?:string; session?:string; base?:string};
+  created:number; message?:string; reply?:string; versionId?:string; output?:string; session?:string; base?:string;
+  model?:string; effort?:ReasoningEffort; attachments?:AttachmentRef[]};
 export type Grant = {service:string; category:string};
 export type Project = {
   id:string; title:string; kind:Kind; brief:string; created:number; updated:number;
@@ -43,7 +97,11 @@ export function appendTrack(p:Project, added:Track):Track[] {
 }
 export type CreateInput = {title:string; kind:Kind; brief?:string; file?:string; copy?:boolean; saveDir?:string};
 export type SyncPlan = {files:string[]; conflicts:string[]; backup?:string};
-export type TaskInput = {type:'chat'|'make'; prompt:string; agent:AgentId; time?:number; end?:number; versionId?:string; session?:string};
+export type TaskInput = {
+  type:'chat'|'make'; prompt:string; agent:AgentId;
+  time?:number; end?:number; versionId?:string; session?:string;
+  model?:string; effort?:ReasoningEffort; attachments?:AttachmentRef[];
+};
 export type OutputOptions = {width?:number; height?:number; fps?:number};
 export type LocalSound = {kind:'voice'|'ambience'|'effect';text:string;duration?:number};
 export type StudioApi = {
@@ -54,6 +112,9 @@ export type StudioApi = {
   updateSettings(patch:Partial<AppSettings>):Promise<AppSettings>;
   pick(kind:'folder'|'audio'|'media'|'video'):Promise<string|null>;
   pickFolder(title?:string, defaultPath?:string):Promise<string|null>;
+  pickAttachments(id:string):Promise<AttachmentRef[]>;
+  stageAttachment(id:string, input:StagedAttachmentInput):Promise<AttachmentRef>;
+  exportChat(id:string):Promise<boolean>;
   openPath(target:string):Promise<void>;
   create(input:CreateInput):Promise<Project>;
   relink(id:string):Promise<Project>;

@@ -5,7 +5,7 @@ import {
   ArrowsOutSimple, CaretDown, CaretLeft, ChatTeardropText, Check, Export, FilmSlate,
   SidebarSimple, SlidersHorizontal, SquaresFour, UsersThree, WarningCircle,
 } from '@phosphor-icons/react';
-import type { AgentInfo, Job, Kind, Mark as Annotation, Project, Version } from '../../../shared/desktop.ts';
+import { ATTACHMENT_LIMITS, MAX_ATTACHMENTS, type AgentInfo, type AppSettings, type AttachmentRef, type AttachmentType, type Job, type Kind, type Mark as Annotation, type Project, type Version } from '../../../shared/desktop.ts';
 import { INLINE_REVEAL_VARIANTS, PANEL_VARIANTS } from '../lib/motion.ts';
 import { SlideThumb, TabUnderline } from '../lib/motionUi.tsx';
 import { AudioPanel } from './AudioPanel.tsx';
@@ -32,15 +32,40 @@ const panels = {
 } as const;
 type Panel = keyof typeof panels;
 type View = keyof typeof layouts;
+const MIME_EXT_FALLBACK: Record<string, string> = {
+  'image/png': '.png',
+  'image/jpeg': '.jpg',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+};
+function validateFileBeforeRead(file: File): string | null {
+  const name = file.name || 'clipboard.png';
+  const dot = name.lastIndexOf('.');
+  let ext = dot >= 0 ? name.slice(dot).toLowerCase() : '';
+  if (!ext && file.type) ext = MIME_EXT_FALLBACK[file.type.split(';')[0].trim().toLowerCase()] ?? '';
+  for (const [type, spec] of Object.entries(ATTACHMENT_LIMITS) as [AttachmentType, (typeof ATTACHMENT_LIMITS)[AttachmentType]][]) {
+    if (spec.exts.includes(ext)) {
+      if (type !== 'text' && file.size === 0) return `${spec.label}附件为空文件：${name}`;
+      if (file.size > spec.maxBytes) {
+        return `${spec.label}附件「${name}」超过上限（最大 ${Math.round(spec.maxBytes / (1024 * 1024))} MB）`;
+      }
+      return null;
+    }
+  }
+  return `不支持的附件格式：${ext || name}`;
+}
+
 type Props = Common & {
   projects: Project[];
+  settings: AppSettings;
   selectProject: (p: Project) => void;
   createWork: (kind: Kind) => void;
-  tools: ReactNode; agents: AgentInfo[]; focus?: Job; leave: () => void; tasks: () => void;
+  tools: ReactNode; agents: AgentInfo[]; checkingAgents?: boolean; focus?: Job; leave: () => void; tasks: () => void;
+  onNotice?: (text: string) => void;
 };
 
 export function Workspace(props: Props) {
-  const { project: p, projects, selectProject, createWork, agents, focus, patch, run, leave, tools, tasks } = props;
+  const { project: p, projects, settings, selectProject, createWork, agents, checkingAgents, focus, patch, run, leave, tools, tasks, onNotice } = props;
   const [view, setView] = useState<View>('desk');
   const [tab, select] = useState<Panel>('chat');
   const [hidden, hide] = useState(false);
@@ -51,7 +76,8 @@ export function Workspace(props: Props) {
   const [compareId, setCompare] = useState<string>();
   const [pos, setPosition] = useState(p.position);
   const [busy, lock] = useState(false);
-  const [draft, compose] = useState<Draft>({ text: '', targets: [p.team[0]?.agent ?? 'codex'] });
+  const [stagingCount, setStagingCount] = useState(0);
+  const [draft, compose] = useState<Draft>({ text: '', targets: [p.team[0]?.agent ?? 'codex'], attachments: [] });
   const [pin, mark] = useState<Pending>();
   const [storyTime, setStoryTime] = useState<number>();
   const player = useRef<PlayerHandle>(null);
@@ -129,7 +155,14 @@ export function Workspace(props: Props) {
   function resume(j: Job) {
     if (j.agent && p.team.some(t => t.agent === j.agent)) {
       const session = j.type === 'chat' ? j.session : undefined;
-      change({ targets: [j.agent], session, fresh: !session, ...(j.status !== 'done' && { text: j.prompt }) });
+      change({
+        targets: [j.agent],
+        session,
+        fresh: !session,
+        model: j.model,
+        effort: j.effort,
+        ...(j.status !== 'done' && { text: j.prompt }),
+      });
     }
     panel('chat');
   }
@@ -138,9 +171,72 @@ export function Workspace(props: Props) {
     if (v) { watch(v); panel('versions'); }
     else if (job.agent) resume(job);
   });
+  function addAttachments(added: AttachmentRef[]) {
+    if (!added.length) return;
+    compose(prev => {
+      const seen = new Set(prev.attachments.map(a => a.path));
+      const merged = [...prev.attachments];
+      for (const item of added) {
+        if (seen.has(item.path) || merged.length >= MAX_ATTACHMENTS) break;
+        seen.add(item.path);
+        merged.push(item);
+      }
+      return { ...prev, attachments: merged };
+    });
+  }
+  async function pickAttachments() {
+    setStagingCount(c => c + 1);
+    try {
+      const picked = await run(() => studio.pickAttachments(p.id));
+      if (picked?.length) addAttachments(picked);
+    } finally {
+      setStagingCount(c => c - 1);
+    }
+  }
+  async function stageFiles(files: File[]) {
+    const room = MAX_ATTACHMENTS - draft.attachments.length;
+    if (room <= 0) return;
+    setStagingCount(c => c + 1);
+    try {
+      const staged: AttachmentRef[] = [];
+      for (const file of files.slice(0, room)) {
+        const invalid = validateFileBeforeRead(file);
+        if (invalid) {
+          await run(() => Promise.reject(new Error(invalid)));
+          continue;
+        }
+        const data = new Uint8Array(await file.arrayBuffer());
+        const ref = await run(() => studio.stageAttachment(p.id, {
+          name: file.name || 'clipboard.png',
+          mime: file.type || undefined,
+          data,
+        }));
+        if (ref) staged.push(ref);
+      }
+      addAttachments(staged);
+    } finally {
+      setStagingCount(c => c - 1);
+    }
+  }
+  async function snapshotFrame() {
+    if (draft.attachments.length >= MAX_ATTACHMENTS) return;
+    setStagingCount(c => c + 1);
+    try {
+      const snap = await player.current?.snapshot();
+      if (!snap) return;
+      const ref = await run(() => studio.stageAttachment(p.id, {
+        name: snap.name,
+        mime: 'image/png',
+        data: snap.data,
+      }));
+      if (ref) addAttachments([ref]);
+    } finally {
+      setStagingCount(c => c - 1);
+    }
+  }
   const team = p.team.map(m => m.agent).join(',');
   useEffect(() => {
-    if (p.team[0]) change({ targets: [p.team[0].agent], session: undefined, fresh: false });
+    if (p.team[0]) change({ targets: [p.team[0].agent], session: undefined, fresh: false, model: undefined, effort: undefined });
   }, [team]);
   useEffect(() => { if (focus) focusOn(focus); }, [focus]);
   useEffect(() => {
@@ -156,7 +252,7 @@ export function Workspace(props: Props) {
 
   async function submit(kind: 'chat' | 'make' | 'save') {
     const prompt = draft.text.trim();
-    if (busy || !prompt) return;
+    if (busy || stagingCount > 0 || !prompt) return;
     lock(true);
     try {
       const anchor = draft.marker;
@@ -169,16 +265,30 @@ export function Workspace(props: Props) {
       const range = player.current?.range();
       const start = anchor?.time ?? range?.[0] ?? storyTime ?? player.current?.time() ?? pos;
       const end = anchor?.end ?? (anchor ? undefined : range?.[1] ?? (shot && shot.end > start ? shot.end : undefined));
+      const singleTarget = draft.targets.length === 1;
       const results = await Promise.all(draft.targets.map(agent => {
-        const session = kind !== 'chat' || draft.fresh || draft.targets.length > 1 ? undefined :
+        const session = kind !== 'chat' || draft.fresh || !singleTarget ? undefined :
           draft.session ?? sessionFor(p, agent);
+        const defaults = settings.agentDefaults[agent];
+        const info = agents.find(a => a.id === agent);
+        const model = singleTarget && draft.model !== undefined ? draft.model.trim() : defaults?.model;
+        const rawEffort = singleTarget && draft.effort !== undefined ? draft.effort : defaults?.effort;
+        const effectiveModelId = (model ?? '').trim() || info?.defaultModel || '';
+        const matched = info?.models?.find(m => m.id === effectiveModelId);
+        const allowedEfforts = matched?.efforts?.length ? ['default', ...matched.efforts] : undefined;
+        const effort = rawEffort && allowedEfforts && !allowedEfforts.includes(rawEffort)
+          ? 'default'
+          : rawEffort;
         return run(() => studio.start(p.id, {
           type: kind, agent, prompt, session, time: start, end,
           versionId: anchor?.versionId ?? version?.id,
+          ...(model !== undefined ? { model } : {}),
+          ...(effort !== undefined ? { effort } : {}),
+          ...(draft.attachments.length ? { attachments: draft.attachments } : {}),
         }));
       }));
       const failed = draft.targets.filter((_, i) => !results[i]);
-      if (!failed.length) change({ text: '', session: undefined, fresh: false });
+      if (!failed.length) change({ text: '', session: undefined, fresh: false, model: undefined, effort: undefined, attachments: [] });
       else change({ targets: failed });
     } finally { lock(false); }
   }
@@ -327,10 +437,17 @@ export function Workspace(props: Props) {
 
         {tab === 'chat' ? (
           <motion.div key="chat" className="dd-chat-shell" variants={PANEL_VARIANTS} initial="hidden" animate="visible">
-            <Conversation {...{ project: p, version, shot, draft, busy, submit, goTo: goto, resume, watch }}
+            <Conversation
+              {...{ project: p, version, shot, draft, settings, agentList: agents, checkingAgents, busy, staging: stagingCount > 0, submit, goTo: goto, resume, watch }}
               change={next => { if ('marker' in next && !next.marker) mark(undefined); change(next); }}
               deleteMark={id => void patch({ marks: p.marks.filter(m => m.id !== id) })}
-              cancel={j => run(() => studio.cancel(p.id, j.id))} />
+              cancel={j => run(() => studio.cancel(p.id, j.id))}
+              onPickAttachments={pickAttachments}
+              onStageFiles={stageFiles}
+              onSnapshotFrame={snapshotFrame}
+              onOpenDir={() => void run(() => studio.reveal(p.id))}
+              onExportChat={() => void run(() => studio.exportChat(p.id)).then(ok => { if (ok) onNotice?.('对话记录已导出'); })}
+            />
           </motion.div>
         ) : (
           <motion.div key={tab} className="dd-panel-scroll" variants={PANEL_VARIANTS} initial="hidden" animate="visible">

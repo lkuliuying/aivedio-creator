@@ -72,7 +72,23 @@ test('normalizeSettings falls back on invalid values and rejects unsafe model na
   assert.equal(MODEL_NAME_RE.test('gpt-5.4-codex'), true);
   assert.equal(MODEL_NAME_RE.test('gemini/pro:latest'), true);
   assert.equal(MODEL_NAME_RE.test('bad model name'), false);
+  assert.equal(MODEL_NAME_RE.test('-m evil'), false);
+  assert.equal(MODEL_NAME_RE.test('--flag'), false);
   await assert.rejects(store.update({ agentDefaults: { codex: { model: 'a b; rm -rf' } } }), /模型名称格式无效/);
+  await assert.rejects(store.update({ agentDefaults: { codex: { model: '--danger' } } }), /模型名称格式无效/);
+  await assert.rejects(store.update({ agentDefaults: { codex: { effort: 'none' } } }), /不支持所选思考强度/);
+  await assert.rejects(store.update({ agentDefaults: { claude: { effort: 'ultra' } } }), /不支持所选思考强度/);
+
+  const unsupportedDisk = normalizeSettings({
+    agentDefaults: {
+      codex: { model: 'gpt-6.3-astra', effort: 'ultra' },
+      claude: { model: 'claude-sonnet-5-5', effort: 'none' },
+      agy: { model: 'gemini-4-neon-high', effort: 'none' },
+    },
+  }, defaultRoot);
+  assert.deepEqual(unsupportedDisk.agentDefaults.codex, { model: 'gpt-6.3-astra', effort: 'ultra' });
+  assert.deepEqual(unsupportedDisk.agentDefaults.claude, { model: 'claude-sonnet-5-5' });
+  assert.deepEqual(unsupportedDisk.agentDefaults.agy, { model: 'gemini-4-neon-high', effort: 'none' });
 
   const normalized = normalizeSettings(null, defaultRoot);
   assert.equal(normalized.theme, 'studio-slate');

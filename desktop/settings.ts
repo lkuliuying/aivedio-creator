@@ -1,13 +1,13 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import { atomicWrite, serialized } from '../server/storage.ts';
-import type { AgentDefaults, AgentId, AppSettings, MotionMode, ReasoningEffort, ThemeId } from '../shared/desktop.ts';
+import { AGENT_EFFORTS, MODEL_NAME_RE, type AgentDefaults, type AgentId, type AppSettings, type MotionMode, type ReasoningEffort, type ThemeId } from '../shared/desktop.ts';
+
+export { MODEL_NAME_RE };
 
 const THEMES = new Set<ThemeId>(['studio-slate', 'daylight', 'darkroom']);
 const MOTIONS = new Set<MotionMode>(['system', 'standard', 'reduced']);
-const EFFORTS = new Set<ReasoningEffort>(['default', 'none', 'low', 'medium', 'high', 'xhigh', 'max']);
 const AGENT_IDS: AgentId[] = ['codex', 'claude', 'agy'];
-export const MODEL_NAME_RE = /^[a-zA-Z0-9._:/-]{1,100}$/;
 
 function sanitizeAgentDefaults(raw: unknown): Partial<Record<AgentId, AgentDefaults>> {
   const result: Partial<Record<AgentId, AgentDefaults>> = {};
@@ -22,7 +22,7 @@ function sanitizeAgentDefaults(raw: unknown): Partial<Record<AgentId, AgentDefau
       const trimmed = obj.model.trim();
       if (trimmed && MODEL_NAME_RE.test(trimmed)) clean.model = trimmed;
     }
-    if (typeof obj.effort === 'string' && EFFORTS.has(obj.effort as ReasoningEffort)) {
+    if (typeof obj.effort === 'string' && AGENT_EFFORTS[id].includes(obj.effort as ReasoningEffort)) {
       clean.effort = obj.effort as ReasoningEffort;
     }
     if (clean.model || clean.effort) result[id] = clean;
@@ -146,6 +146,9 @@ export class SettingsStore {
           if (!entry) continue;
           if (entry.model && entry.model.trim() && !MODEL_NAME_RE.test(entry.model.trim())) {
             throw new Error(`模型名称格式无效：${entry.model}`);
+          }
+          if (entry.effort !== undefined && !AGENT_EFFORTS[id].includes(entry.effort)) {
+            throw new Error(`${id} 不支持所选思考强度：${entry.effort}`);
           }
           const prev = current.agentDefaults[id] ?? {};
           mergedAgentDefaults[id] = {
