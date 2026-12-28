@@ -12,13 +12,13 @@ for(const name of ['LICENSE','README.txt']){
   if(existsSync(from))resources.push({from,to:'bin/'+name});
 }
 const appConfig={
-  appId:'com.videocut.studio',productName:'VideoCut 试片室',
+  appId:'com.videocut.studio',productName:'FrameCraft 帧匠',
   electronDist:dirname(resolve(runtime)),electronVersion:require('electron/package.json').version,
-  artifactName:'VideoCut-Setup-${version}-x64.exe',
+  artifactName:'FrameCraft-Setup-${version}-x64.exe',
   directories:{output:'release'},asar:true,npmRebuild:false,compression:'normal',
   files:['desktop/dist/**','web/dist/**','package.json','LICENSE','!node_modules/**/*'],
-  extraResources:[...resources,{from:'desktop/icon.png',to:'icon.png'},{from:'desktop/demo',to:'demo'}],
-  win:{target:'nsis',executableName:'VideoCut',icon:'desktop/icon.ico',signExecutable:false},
+  extraResources:[...resources,{from:'desktop/icon.png',to:'icon.png'},{from:'desktop/icon.ico',to:'icon.ico'},{from:'desktop/demo',to:'demo'}],
+  win:{target:'nsis',executableName:'FrameCraft',icon:'desktop/icon.ico',signExecutable:false},
   nsis:{oneClick:false,perMachine:false,allowElevation:false,allowToChangeInstallationDirectory:true,
     createDesktopShortcut:true,createStartMenuShortcut:true,deleteAppDataOnUninstall:false,
     runAfterFinish:false,installerLanguages:['zh_CN','en_US']},

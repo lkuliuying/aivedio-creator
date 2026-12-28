@@ -1,36 +1,79 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, protocol, session, shell, Tray } from 'electron';
-import { dirname, extname, join } from 'node:path';
+import { dirname, extname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { access, mkdir, readFile, stat } from 'node:fs/promises';
+import { access, lstat, mkdir, readFile, realpath, stat } from 'node:fs/promises';
+import { BRAND_APP_ID, BRAND_DISPLAY, BRAND_EN, BRAND_ZH, LEGACY_USER_DATA_NAME } from '../shared/brand.ts';
 import { streamMedia } from './stream.ts';
 import { createStudioServer } from '../server/server.ts';
-import { Library } from './library.ts';
+import { Library, sanitizeFolderName } from './library.ts';
 import { Jobs } from './jobs.ts';
 import { detectAgents } from './agents.ts';
+import { ATTACHMENT_FILTERS, formatChatMarkdown, importAttachmentFromFile, stageAttachmentFromBytes } from './attachments.ts';
+import { atomicWrite } from '../server/storage.ts';
 import { draw, projectScene, inside } from './render.ts';
 import { poster } from './media.ts';
-import type { Project, StudioApi } from '../shared/desktop.ts';
+import { SettingsStore } from './settings.ts';
+import { MAX_ATTACHMENTS, type AppSettings, type AttachmentRef, type Project, type StagedAttachmentInput, type StudioApi, type ThemeId } from '../shared/desktop.ts';
 
-const brand='VideoCut 试片室';
+const brand = BRAND_DISPLAY;
+const THEME_CHROME: Record<ThemeId, { background: string; overlay: string; symbol: string; source: 'dark' | 'light' }> = {
+  'studio-slate': { background: '#1e222a', overlay: '#242933', symbol: '#d8dfec', source: 'dark' },
+  daylight: { background: '#f3f5f8', overlay: '#e9edf3', symbol: '#2c3445', source: 'light' },
+  darkroom: { background: '#16171a', overlay: '#1a1b1e', symbol: '#b4b8c0', source: 'dark' },
+};
 const web=join(app.getAppPath(),'web','dist');
 const assets=app.isPackaged ? process.resourcesPath : join(app.getAppPath(),'desktop');
-const icon=join(assets,'icon.png');
+const iconPng=join(assets,'icon.png');
+const iconIco=join(assets,'icon.ico');
+const windowIcon=process.platform==='win32'?iconIco:iconPng;
 if(app.isPackaged) {
   process.env.VIDEOCUT_BIN=join(process.resourcesPath,'bin');
   process.env.PATH=process.env.VIDEOCUT_BIN+';'+process.env.PATH;
 }
 if(!app.isPackaged&&process.env.VIDEOCUT_TEST_HOME) app.setPath('userData',process.env.VIDEOCUT_TEST_HOME);
-app.setName(brand);
-app.setAppUserModelId('com.videocut.studio');
+app.setName(BRAND_EN);
+app.setAppUserModelId(BRAND_APP_ID);
 protocol.registerSchemesAsPrivileged(['videocut','film'].map(scheme=>({scheme,
   privileges:{standard:true,secure:true,supportFetchAPI:true,stream:true,corsEnabled:true}})));
 
-const library=new Library(join(app.getPath('userData'),'works'));
+const defaultWorksRoot = join(app.getPath('userData'), 'works');
+const legacyWorksRoot = join(app.getPath('appData'), LEGACY_USER_DATA_NAME, 'works');
+const legacyRoots = (!process.env.VIDEOCUT_TEST_HOME && legacyWorksRoot.toLowerCase() !== defaultWorksRoot.toLowerCase())
+  ? [legacyWorksRoot] : [];
+const settingsStore = new SettingsStore(app.getPath('userData'), defaultWorksRoot);
+const library = new Library(defaultWorksRoot, { legacyRoots });
+let currentTheme: ThemeId = 'studio-slate';
 let window:BrowserWindow;
 let tray:Tray|undefined;
 let quitting=false;
 const reviews=new Map<string,BrowserWindow>();
 const files=new Set<string>();
+const folders=new Set<string>();
+
+function applyThemeToWindow(theme: ThemeId) {
+  currentTheme = theme;
+  const spec = THEME_CHROME[theme] ?? THEME_CHROME['studio-slate'];
+  nativeTheme.themeSource = spec.source;
+  if (window && !window.isDestroyed()) {
+    window.setBackgroundColor(spec.background);
+    if (process.platform === 'win32' && typeof window.setTitleBarOverlay === 'function') {
+      window.setTitleBarOverlay({ color: spec.overlay, symbolColor: spec.symbol, height: 40 });
+    }
+  }
+}
+function applyWinAppDetails(win: BrowserWindow) {
+  if (process.platform !== 'win32') return;
+  const relaunchCommand = app.isPackaged
+    ? `"${process.execPath}"`
+    : `"${process.execPath}" "${app.getAppPath()}"`;
+  win.setAppDetails({
+    appId: BRAND_APP_ID,
+    appIconPath: iconIco,
+    appIconIndex: 0,
+    relaunchCommand,
+    relaunchDisplayName: BRAND_DISPLAY,
+  });
+}
 const notifyChange=(id?:string,focus=false,jobId?:string)=>{
   if(window&&!window.isDestroyed())window.webContents.send('studio:change',id,focus,jobId);
 };
@@ -43,9 +86,9 @@ function open(id?:string,jobId?:string){
 }
 function hide(){
   if(!tray) {
-    tray=new Tray(nativeImage.createFromPath(icon).resize({width:32,height:32}));
+    tray=new Tray(nativeImage.createFromPath(iconPng).resize({width:32,height:32}));
     tray.on('click',()=>open());
-    tray.setContextMenu(Menu.buildFromTemplate([{label:'返回试片室',click:()=>open()},
+    tray.setContextMenu(Menu.buildFromTemplate([{label:'返回' + BRAND_ZH,click:()=>open()},
       {label:'退出',click:()=>app.quit()}]));
   }
   tray.setToolTip(brand+' · '+jobs.count+' 项任务进行中');
@@ -59,18 +102,33 @@ const jobs=new Jobs(library,{draw,projectScene},{
   notify(id,title,body,jobId) {
     if(quitting||window.isDestroyed()||window.isFocused())return;
     if(Notification.isSupported()){
-      const n=new Notification({title,body,icon});
+      const n=new Notification({title,body,icon:iconPng});
       n.on('click',()=>open(id,jobId));n.show();
-    }else tray?.displayBalloon({title,content:body,icon});
+    }else tray?.displayBalloon({title,content:body,icon:iconPng});
   }
-});
+},undefined,async ()=>(await settingsStore.load()).agentDefaults);
 const video=['mp4','m4v','mov','webm','mkv','avi'];
 const audio=['mp3','wav','flac','m4a','aac','ogg','opus','wma'];
 const media=[...video,...audio,'jpg','jpeg','png','webp','gif','avif','bmp'];
 const pick:StudioApi['pick']=async kind=>{
   const {filePaths}=await dialog.showOpenDialog(window,kind==='folder'?{properties:['openDirectory']}:
     {properties:['openFile'],filters:[{name:'媒体文件',extensions:kind==='audio'?audio:kind==='video'?video:media}]});
-  const file=filePaths[0];if(file)files.add(file);return file??null;
+  const file=filePaths[0];
+  if(file){
+    files.add(file);
+    if(kind==='folder') folders.add(resolve(file));
+  }
+  return file??null;
+};
+const pickFolder:StudioApi['pickFolder']=async (title, defaultPath)=>{
+  const {filePaths}=await dialog.showOpenDialog(window,{
+    title:title || '选择文件夹',
+    defaultPath:defaultPath || library.root,
+    properties:['openDirectory','createDirectory'],
+  });
+  const dir=filePaths[0];
+  if(dir) folders.add(resolve(dir));
+  return dir??null;
 };
 async function cover(p:Project){
   const v=p.versions.find(v=>v.id===p.selected);
@@ -100,8 +158,9 @@ async function legacy(id:string){
   const ses=session.fromPartition('review-'+id);
   ses.setPermissionRequestHandler((_wc,_p,cb)=>cb(false));
   ses.webRequest.onBeforeRequest((d,cb)=>cb({cancel:!d.url.startsWith(origin+'/')&&!/^(blob:|data:)/.test(d.url)}));
-  const win=new BrowserWindow({width:1320,height:860,icon,backgroundColor:'#16171a',
+  const win=new BrowserWindow({width:1320,height:860,icon:windowIcon,backgroundColor:'#16171a',
     webPreferences:{session:ses,contextIsolation:true,nodeIntegration:false,sandbox:true}});
+  applyWinAppDetails(win);
   reviews.set(id,win);
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   win.webContents.on('will-navigate',e=>e.preventDefault());
@@ -111,10 +170,59 @@ async function legacy(id:string){
 
 function bind(){
   const actions:Omit<StudioApi,'media'|'onChange'>={
-    list:()=>library.list(),agents:detectAgents,pick,sample,legacy,sound:(id,cue)=>jobs.sound(id,cue),
+    list:()=>library.list(),agents:detectAgents,pick,pickFolder,sample,legacy,sound:(id,cue)=>jobs.sound(id,cue),
+    settings:()=>settingsStore.load(),
+    async updateSettings(patch:Partial<AppSettings>){
+      if(patch.worksRoot && !folders.has(resolve(patch.worksRoot)) && resolve(patch.worksRoot)!==resolve(defaultWorksRoot)){
+        throw new Error('请通过文件夹选择器选择默认作品保存位置');
+      }
+      // Never allow renderer IPC to inject arbitrary externalWorks paths.
+      const safePatch: Partial<AppSettings> = {
+        ...(patch.theme !== undefined ? { theme: patch.theme } : {}),
+        ...(patch.motion !== undefined ? { motion: patch.motion } : {}),
+        ...(patch.worksRoot !== undefined ? { worksRoot: patch.worksRoot } : {}),
+        ...(patch.agentDefaults !== undefined ? { agentDefaults: patch.agentDefaults } : {}),
+      };
+      const next = await settingsStore.update(safePatch);
+      const history = await settingsStore.getHistoryRoots();
+      applyThemeToWindow(next.theme);
+      library.setWorksRoot(next.worksRoot);
+      library.setLegacyRoots([...legacyRoots, ...history]);
+      library.setExternalWorks(next.externalWorks);
+      return next;
+    },
+    async openPath(target:string){
+      const resolved = await realpath(resolve(target));
+      if (!(await lstat(resolved)).isDirectory()) throw new Error('只能打开已登记的文件夹');
+      const allowedDirs = new Set<string>();
+      for (const candidate of [library.root, defaultWorksRoot, ...legacyRoots, ...(await settingsStore.getHistoryRoots())]) {
+        const real = await realpath(candidate).catch(() => undefined);
+        if (real) allowedDirs.add(real.toLowerCase());
+      }
+      for (const p of await library.list()) {
+        if (!p.location) continue;
+        const real = await realpath(p.location).catch(() => undefined);
+        if (real) allowedDirs.add(real.toLowerCase());
+      }
+      if (!allowedDirs.has(resolved.toLowerCase())) throw new Error('不允许打开未登记的目录');
+      const err = await shell.openPath(resolved);
+      if (err) throw new Error(err);
+    },
     async create(input){
       if(input.file&&!files.has(input.file)) throw new Error('请通过文件选择器重新选择');
-      return cover(await library.create(input));
+      if(input.saveDir && !folders.has(resolve(input.saveDir)) && resolve(input.saveDir)!==resolve(library.root)){
+        throw new Error('请通过文件夹选择器选择保存位置');
+      }
+      const created = await cover(await library.create(input));
+      if (created.location) {
+        const parent = resolve(dirname(created.location)).toLowerCase();
+        const root = resolve(library.root).toLowerCase();
+        if (parent !== root) {
+          const updated = await settingsStore.addExternalWork(created.location);
+          library.setExternalWorks(updated.externalWorks);
+        }
+      }
+      return created;
     },
     async relink(id){const folder=await pick('folder');return folder?library.relink(id,folder):library.get(id)},
     patch:(id,patch)=>library.patch(id,patch),
@@ -125,7 +233,7 @@ function bind(){
     },
     async receive(id){
       const {filePaths}=await dialog.showOpenDialog(window,{title:'选择可信的制作稿，画面代码将在本机隔离窗口绘制',properties:['openFile'],
-        filters:[{name:'试片室制作稿',extensions:['json']}]});
+        filters:[{name:'帧匠制作稿',extensions:['json']}]});
       const file=filePaths[0];
       if(!file)return false;
       if(extname(file).toLowerCase()!=='.json'||(await stat(file)).size>8*1024*1024) throw Error('请选择不超过 8 MB 的 JSON 制作稿');
@@ -162,6 +270,38 @@ function bind(){
       const path=jobId?p.jobs.find(j=>j.id===jobId)?.output:undefined;
       if(path)shell.showItemInFolder(path);
       else {const err=await shell.openPath(library.dir(id));if(err)throw new Error(err)}
+    },
+    async pickAttachments(id:string):Promise<AttachmentRef[]>{
+      await library.get(id);
+      const {filePaths}=await dialog.showOpenDialog(window,{
+        title:'选择参考附件（最多 '+MAX_ATTACHMENTS+' 个）',
+        properties:['openFile','multiSelections'],
+        filters:ATTACHMENT_FILTERS,
+      });
+      if(!filePaths.length)return [];
+      const dir=library.dir(id);
+      const imported:AttachmentRef[]=[];
+      for(const file of filePaths.slice(0,MAX_ATTACHMENTS)){
+        imported.push(await importAttachmentFromFile(dir,file));
+      }
+      return imported;
+    },
+    async stageAttachment(id:string,input:StagedAttachmentInput):Promise<AttachmentRef>{
+      await library.get(id);
+      return stageAttachmentFromBytes(library.dir(id),input);
+    },
+    async exportChat(id:string):Promise<boolean>{
+      const p=await library.get(id);
+      const markdown=formatChatMarkdown(p);
+      const target=await dialog.showSaveDialog(window,{
+        title:'导出对话与制作记录',
+        defaultPath:join(app.getPath('documents'),sanitizeFolderName(p.title)+'-对话记录.md'),
+        filters:[{name:'Markdown 文档',extensions:['md']}],
+      });
+      if(!target.filePath)return false;
+      if(extname(target.filePath).toLowerCase()!=='.md')throw new Error('请选择 .md 文件名');
+      await atomicWrite(target.filePath,markdown);
+      return true;
     },
   };
   for(const [name,action] of Object.entries(actions)){
@@ -200,17 +340,25 @@ async function asset(req:Request){
   }catch{return new Response('找不到文件',{status:404})}
 }
 async function start(){
-  nativeTheme.themeSource='dark';
+  const loadedSettings = await settingsStore.load();
+  const history = await settingsStore.getHistoryRoots();
+  library.setWorksRoot(loadedSettings.worksRoot);
+  library.setLegacyRoots([...legacyRoots, ...history]);
+  library.setExternalWorks(loadedSettings.externalWorks);
+  currentTheme = loadedSettings.theme;
+  const spec = THEME_CHROME[currentTheme] ?? THEME_CHROME['studio-slate'];
+  nativeTheme.themeSource = spec.source;
   protocol.handle('videocut',asset);
   session.defaultSession.setPermissionRequestHandler((_c,_p,cb)=>cb(false));
   Menu.setApplicationMenu(null);
   await jobs.recover();
   bind();
-  window=new BrowserWindow({width:1480,height:930,minWidth:940,minHeight:590,title:brand,icon,
-    backgroundColor:'#16171a',titleBarStyle:'hidden',
-    titleBarOverlay:{color:'#1a1b1e',symbolColor:'#b4b8c0',height:40},
+  window=new BrowserWindow({width:1480,height:930,minWidth:940,minHeight:590,title:brand,icon:windowIcon,
+    backgroundColor:spec.background,titleBarStyle:'hidden',
+    titleBarOverlay:{color:spec.overlay,symbolColor:spec.symbol,height:40},
     show:false,webPreferences:{preload:join(import.meta.dirname,'preload.cjs'),
       sandbox:true,contextIsolation:true,nodeIntegration:false}});
+  applyWinAppDetails(window);
   window.on('close',e=>{
     if(quitting)return;
     e.preventDefault();
@@ -232,5 +380,5 @@ else{
     quitting=true;jobs.stop();tray?.destroy();
   });
   app.on('window-all-closed',()=>app.quit());
-  app.whenReady().then(start).catch(error=>{dialog.showErrorBox('试片室未能启动',String(error));app.quit()});
+  app.whenReady().then(start).catch(error=>{dialog.showErrorBox(BRAND_ZH + '未能启动',String(error));app.quit()});
 }

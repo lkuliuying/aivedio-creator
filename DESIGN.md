@@ -255,20 +255,22 @@ components:
     padding: 64px 32px
 ---
 
-# VideoCut Studio 项目视觉与交互总纲（基于 Linear 暗色精密工作台）
+# FrameCraft 帧匠 项目视觉与交互总纲（多主题精密工作台）
 
-> **来源**：`VoltAgent/awesome-design-md` (`linear.app/DESIGN.md`) + VideoCut Studio 桌面端本地适配。
+> **来源**：`VoltAgent/awesome-design-md` (`linear.app/DESIGN.md`) + FrameCraft 帧匠桌面端本地适配（原 VideoCut 试片室）。
 > **适用对象**：AGY（Gemini）与 Codex 在修改 `F:\Program\videocut\Software\web/` 任何页面、样式、组件与动效时，均须以本文件为视觉唯一真值源。
 
-## VideoCut Studio 本地覆盖约定（高优先级）
-1. **视频画面绝对主角**：主画布采用 `#010102` / `#0f1011` 极深暗色与 `1px` 极细分割线（`#23252a` / `#34343a`），**禁止**大面积霓虹发光、彩虹渐变或干扰影片色彩判断的彩色阴影。
-2. **克制强调色**：主强调色 `#5e6ad2` 仅用于主 CTA、当前选中态、播放头与焦点环，绝不作为大面积装饰底色。
-3. **Windows 中文排版回退**：由于桌面端运行在 Windows 中文环境，正文与标题字体栈采用 `"PingFang SC", "Microsoft YaHei UI", "HarmonyOS Sans SC", "Inter", system-ui, sans-serif`，时间码与技术参数采用 `"Cascadia Code", "JetBrains Mono", Consolas, monospace` 并开启 `font-variant-numeric: tabular-nums`（防止时间码跳动引发抖动）。
-4. **交互与微动效标准**：配合已安装的 `emil-design-eng`、`improve-animations`、`fix-layout-shift` 技能——按钮按压轻反馈、面板/弹层遵循触发源过渡（origin-aware）、Tab 切换平滑过渡、零布局抖动。
-5. **后续迭代与品味沉淀**：用户在开发环境通过右下角 `Agentation` 工具栏圈点元素并粘贴反馈时，按精确组件路径定向修改；每次用户提出新的审美偏好或忌讳，使用 `learn-taste` 技能追加记录到本节末尾，避免下次复发。
+## FrameCraft 帧匠 本地覆盖约定（高优先级）
+1. **三套主题 & 恒定深色监看幕布**：默认主题升级为通透中性的 **石墨工作室（`studio-slate`）**（`--vc-canvas: #1e222a` / `--vc-surface: #292f3b`），并内置 **清朗浅色（`daylight`）** 与 **深邃暗房（`darkroom`）** 供用户随时在设置中心切换。无论哪套主题，视频画面监看幕布 `--vc-matte` 均保持深中性暗色，**禁止**大面积霓虹发光或干扰影片色彩判断的彩色阴影。
+2. **克制强调色**：主强调色靛蓝（`#5e7ce2` / 浅色 `#4965d6` / 暗房 `#4c8bf5`）仅用于主 CTA、当前选中态、播放头与焦点环，绝不作为大面积装饰底色。
+3. **品牌与 Logo**：统一使用 `shared/brand.ts`（`FrameCraft 帧匠 · AI 导演工作台`）与 `web/src/components/BrandMark.tsx`（16:9 取景角标 + 微斜切靛蓝画帧）。
+4. **Windows 中文排版回退**：由于桌面端运行在 Windows 中文环境，正文与标题字体栈采用 `"Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif`，时间码与技术参数采用 `"Cascadia Mono", Consolas, ui-monospace, monospace` 并开启 `font-variant-numeric: tabular-nums`（防止时间码跳动引发抖动）。
+5. **交互与微动效标准**：配合 `motion` 与纯 CSS 合成层——按控件面积分级按压（`0.94` / `0.97` / `0.985`）、分段切换滑轨、原生弹窗 `220ms/160ms` 对称进退场、`prefers-reduced-motion` 及手动动效偏好开关、零布局抖动。
+6. **后续迭代与品味沉淀**：用户在开发环境通过右下角 `Agentation` 工具栏圈点元素并粘贴反馈时，按精确组件路径定向修改；每次用户提出新的审美偏好或忌讳，追加记录到本节末尾，避免下次复发。
 
-### 用户已确认偏好记录（由 `learn-taste` 持续追加）
-- （待你在实际使用中持续补充）
+### 用户已确认偏好记录（持续追加）
+- 2026-12-28：默认极深黑色（`#0c0d0f / #16171a`）略暗沉，升级默认主题为更通透的「石墨工作室（`studio-slate`）」，同时保留「清朗浅色」与「深邃暗房」可选。
+- 2026-12-28：品牌名升级为 **FrameCraft · 帧匠（AI 导演工作台）**，采用 16:9 取景四角框 × 斜切靛蓝画帧几何图标。
 
 ---
 

@@ -1,12 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { AnimatePresence, LayoutGroup, motion, useIsPresent } from 'motion/react';
 import {
   CircleNotch, FileAudio, FilmStrip, Headphones, ImageSquare, Link, Microphone, Plus,
   SlidersHorizontal, SpeakerHigh, SpeakerSlash, Trash, WarningCircle, Waveform, X,
 } from '@phosphor-icons/react';
 import type { Asset, Project, Track, TrackKind } from '../../../shared/desktop.ts';
 import { appendTrack } from '../../../shared/desktop.ts';
+import { INLINE_REVEAL_VARIANTS } from '../lib/motion.ts';
+import { SlideThumb } from '../lib/motionUi.tsx';
 import { balanceTracks, linked, running, selected, tracks, type Common } from './model.ts';
-import { Dialog, IconButton, time } from './ui.tsx';
+import { Dialog, DialogCloseButton, IconButton, time } from './ui.tsx';
 import './audio.css';
 
 const studio = window.studio!;
@@ -41,10 +44,18 @@ function LocalSound({ project, update, close, added }: Pick<Common, 'project' | 
   return <Dialog title="本机声音制作" subtitle="离线语音合成或本地拟音，自动入轨参与混音" close={close} busy={busy}>
     <form onSubmit={e => { e.preventDefault(); void make(); }}>
       <fieldset className="dd-form" disabled={busy}>
-        <div className="dd-tabs" aria-label="声音类型">
-          <button type="button" aria-pressed={voice} onClick={() => chooseVoice(true)}><Microphone />本机配音</button>
-          <button type="button" aria-pressed={!voice} onClick={() => chooseVoice(false)}><Waveform />环境声与音效</button>
-        </div>
+        <LayoutGroup id="da-sound-tabs">
+          <div className="dd-tabs" aria-label="声音类型">
+            <button type="button" aria-pressed={voice} onClick={() => chooseVoice(true)}>
+              {voice && <SlideThumb layoutId="tab" className="dd-slide-tab" />}
+              <Microphone />本机配音
+            </button>
+            <button type="button" aria-pressed={!voice} onClick={() => chooseVoice(false)}>
+              {!voice && <SlideThumb layoutId="tab" className="dd-slide-tab" />}
+              <Waveform />环境声与音效
+            </button>
+          </div>
+        </LayoutGroup>
         {voice ? <>
           <label>旁白文本<textarea rows={5} value={script} autoFocus required onChange={e => write(e.target.value)}
             placeholder="输入一句旁白或对白，建议分句生成以便独立微调起止时间。" /></label>
@@ -68,7 +79,7 @@ function LocalSound({ project, update, close, added }: Pick<Common, 'project' | 
         </small>}
       </fieldset>
       <footer>
-        <button type="button" onClick={close} disabled={busy}>取消</button>
+        <DialogCloseButton disabled={busy}>取消</DialogCloseButton>
         <button className="dd-primary" type="submit" disabled={busy || !valid} aria-busy={busy}>
           {busy ? <><CircleNotch className="dd-spin" />正在生成…</> : '生成并加入混音'}
         </button>
@@ -89,8 +100,14 @@ function canHear(asset: Asset) {
 function Solo({ project, asset, pause, stop }: { project: Project; asset: Asset; pause(): void; stop(): void }) {
   const ref = useRef<HTMLAudioElement>(null);
   const [error, setError] = useState(false);
+  const isPresent = useIsPresent();
   useEffect(() => {
-    const audio = ref.current!;
+    const audio = ref.current;
+    if (!audio) return;
+    if (!isPresent) {
+      audio.pause();
+      return;
+    }
     // When the director resumes the film, end solo playback rather than layering two mixes.
     const detect = (event: Event) => {
       if (event.target !== audio && event.target instanceof HTMLMediaElement) {
@@ -100,16 +117,23 @@ function Solo({ project, asset, pause, stop }: { project: Project; asset: Asset;
     };
     document.addEventListener('play', detect, true);
     return () => document.removeEventListener('play', detect, true);
-  }, [stop]);
-  return <div className="da-solo">
+  }, [isPresent, stop]);
+  return <motion.div
+    className="da-solo"
+    inert={!isPresent || undefined}
+    variants={INLINE_REVEAL_VARIANTS}
+    initial="hidden"
+    animate="visible"
+    exit="exit"
+  >
     <div className="dd-between">
       <span>单独试听 · 原始素材</span>
-      <IconButton title="关闭试听" onClick={stop}><X /></IconButton>
+      <IconButton title="关闭试听" disabled={!isPresent} onClick={() => { if (isPresent) stop(); }}><X /></IconButton>
     </div>
-    <audio ref={ref} aria-label={'试听' + asset.name} controls autoPlay onPlay={pause} preload="auto"
+    <audio ref={ref} aria-label={'试听' + asset.name} controls autoPlay={isPresent} onPlay={() => { if (isPresent) pause(); }} preload="auto"
       src={studio.media(project.id, asset.path)} onError={() => setError(true)} />
     {error && <small role="alert">无法读取这段声音，请检查文件格式和位置。</small>}
-  </div>;
+  </motion.div>;
 }
 
 function Fader({ track, set }: { track: Track; set(values: Partial<Track>): void }) {
@@ -212,13 +236,25 @@ export function AudioPanel({ project, patch, run, update, pause }: Common & { pa
 
     {making && <LocalSound project={project} update={update} close={() => make(false)} added={added} />}
 
-    {created && project.tracks.some(t => t.id === created.id) && <div className="dd-between da-added" role="status">
-      <span>已添加{tracks[created.kind]}轨</span>
-      <button className="dd-text" onClick={() => audition(created.id)}>
-        <Headphones />{solo === created.id ? '停止试听' : '试听'}
-      </button>
-      <IconButton title="关闭提示" onClick={() => added(undefined)}><X /></IconButton>
-    </div>}
+    <AnimatePresence initial={false}>
+      {created && project.tracks.some(t => t.id === created.id) && (
+        <motion.div
+          key="da-added"
+          className="dd-between da-added"
+          role="status"
+          variants={INLINE_REVEAL_VARIANTS}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
+        >
+          <span>已添加{tracks[created.kind]}轨</span>
+          <button className="dd-text" onClick={() => audition(created.id)}>
+            <Headphones />{solo === created.id ? '停止试听' : '试听'}
+          </button>
+          <IconButton title="关闭提示" onClick={() => added(undefined)}><X /></IconButton>
+        </motion.div>
+      )}
+    </AnimatePresence>
 
     {project.missing?.length ? <div className="da-missing">
       <b><WarningCircle weight="fill" />找不到 {project.missing.length} 处文件或目录</b>
@@ -287,17 +323,30 @@ export function AudioPanel({ project, patch, run, update, pause }: Common & { pa
             <span style={{ left: leftPct.toFixed(1) + '%', width: widthPct.toFixed(1) + '%' }} />
           </div>}
 
-          {active && asset && !missing && <Solo project={project} asset={asset} pause={pause} stop={() => listen(undefined)} />}
+          <AnimatePresence initial={false}>
+            {active && asset && !missing && <Solo key="solo" project={project} asset={asset} pause={pause} stop={() => listen(undefined)} />}
+          </AnimatePresence>
           {missing && <small className="da-warning">找不到音源文件，请替换素材。</small>}
           {!!picture?.duration && track.start >= picture.duration && <small className="da-warning">起点超出已选影片时长，导出时不会听到该轨。</small>}
         </div>;
       })}
     </div>
 
-    {undo && !project.tracks.some(track => track.id === undo.id) && <div className="dd-between da-undo-row">
-      <small>已移除{tracks[undo.kind]}轨（素材仍保留）</small>
-      <button className="dd-text" onClick={() => { void save([...current.current, undo]); remember(undefined); }}>撤销</button>
-    </div>}
+    <AnimatePresence initial={false}>
+      {undo && !project.tracks.some(track => track.id === undo.id) && (
+        <motion.div
+          key="da-undo"
+          className="dd-between da-undo-row"
+          variants={INLINE_REVEAL_VARIANTS}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
+        >
+          <small>已移除{tracks[undo.kind]}轨（素材仍保留）</small>
+          <button className="dd-text" onClick={() => { void save([...current.current, undo]); remember(undefined); }}>撤销</button>
+        </motion.div>
+      )}
+    </AnimatePresence>
 
     <button className="da-mix" disabled={mixing || busy || !canMix}
       onClick={() => { pause(); listen(undefined); void run(() => studio.preview(project.id), '已提交预览任务，完成后可在版本中查看'); }}>
@@ -332,7 +381,9 @@ export function AudioPanel({ project, patch, run, update, pause }: Common & { pa
             </span>
           </button>
           {canHear(asset) && <IconButton disabled={missing} title="添加为独立音轨" onClick={() => add(asset)}><Plus /></IconButton>}
-          {active && !missing && <Solo project={project} asset={asset} pause={pause} stop={() => listen(undefined)} />}
+          <AnimatePresence initial={false}>
+            {active && !missing && <Solo key="asset-solo" project={project} asset={asset} pause={pause} stop={() => listen(undefined)} />}
+          </AnimatePresence>
         </div>;
       })}
     </div>

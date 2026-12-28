@@ -1,6 +1,7 @@
 // 右侧：批注列表 + 编辑器（广播监看分栏审定器）。
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import { Check, Copy, SplitHorizontal } from '@phosphor-icons/react';
 import type { Actor, Annotation, AnnotationEditInput, AnnotationStatus, HistoryEntry, Region } from '../../shared/annotation.ts';
 import type { ProjectDetail } from '../../shared/api.ts';
@@ -8,6 +9,8 @@ import type { PlaybackEngine } from './engine/PlaybackEngine.ts';
 import { shotUrl } from './api.ts';
 import { FILTER_LABELS, STATUS_LABELS, applyFilter, userActions } from './lib/annotations.ts';
 import type { AnnotationFilter, draftTarget } from './lib/annotations.ts';
+import { BACKDROP_VARIANTS, INLINE_REVEAL_VARIANTS, MODAL_VARIANTS } from './lib/motion.ts';
+import { SlideThumb } from './lib/motionUi.tsx';
 import { regionDirection } from './lib/taskCard.ts';
 import { fmtTime } from './lib/time.ts';
 import { STATUS_COLORS } from './timeline/TimelineView.ts';
@@ -68,23 +71,26 @@ export function AnnotationPanel(p: Props) {
   return (
     <aside className="side" aria-label="批注清单与返修审定">
       <div className="side-head">
-        <div className="side-filter-tabs" role="group" aria-label="批注快捷筛选">
-          {([
-            ['active', '待处理', activeCount],
-            ['fixed', '待验收', fixedCount],
-            ['all', '全部', totalCount],
-          ] as const).map(([key, label, count]) => (
-            <button
-              key={key}
-              type="button"
-              aria-pressed={p.filter === key}
-              onClick={() => p.onFilter(key)}
-            >
-              {label}
-              <span>{count}</span>
-            </button>
-          ))}
-        </div>
+        <LayoutGroup id="wb-ann-filter">
+          <div className="side-filter-tabs" role="group" aria-label="批注快捷筛选">
+            {([
+              ['active', '待处理', activeCount],
+              ['fixed', '待验收', fixedCount],
+              ['all', '全部', totalCount],
+            ] as const).map(([key, label, count]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={p.filter === key}
+                onClick={() => p.onFilter(key)}
+              >
+                {p.filter === key && <SlideThumb layoutId="pill" className="wb-slide-pill" />}
+                {label}
+                <span>{count}</span>
+              </button>
+            ))}
+          </div>
+        </LayoutGroup>
         <select
           aria-label="更多状态筛选"
           value={p.filter}
@@ -341,27 +347,36 @@ function AnnotationEditor(props: Props & { a: Annotation }) {
           );
         })}
       </div>
-      {returning !== null && (
-        <div className="return-box">
-          <textarea
-            autoFocus
-            rows={2}
-            placeholder="打回理由（可以不写），例如：还是太浓"
-            value={returning}
-            onChange={(e) => setReturning(e.target.value)}
-            onKeyDown={editorKeys(
-              () => void props.onStatus(a, 'returned', returning).then((ok) => ok && setReturning(null)),
-              () => setReturning(null),
-            )}
-          />
-          <div className="row">
-            <button className="primary" onClick={() => void props.onStatus(a, 'returned', returning).then((ok) => ok && setReturning(null))}>
-              确认打回
-            </button>
-            <button onClick={() => setReturning(null)}>取消</button>
-          </div>
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {returning !== null && (
+          <motion.div
+            key="return-box"
+            className="return-box"
+            variants={INLINE_REVEAL_VARIANTS}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
+          >
+            <textarea
+              autoFocus
+              rows={2}
+              placeholder="打回理由（可以不写），例如：还是太浓"
+              value={returning}
+              onChange={(e) => setReturning(e.target.value)}
+              onKeyDown={editorKeys(
+                () => void props.onStatus(a, 'returned', returning).then((ok) => ok && setReturning(null)),
+                () => setReturning(null),
+              )}
+            />
+            <div className="row">
+              <button className="primary" onClick={() => void props.onStatus(a, 'returned', returning).then((ok) => ok && setReturning(null))}>
+                确认打回
+              </button>
+              <button onClick={() => setReturning(null)}>取消</button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {props.taskPreview?.id === a.id && (
         <details className="task-preview" open>
@@ -379,11 +394,28 @@ function AnnotationEditor(props: Props & { a: Annotation }) {
         </ol>
       </details>
 
-      {lightbox && (
-        <div className="lightbox" onClick={() => setLightbox(null)}>
-          <img src={lightbox} alt="截图" />
-        </div>
-      )}
+      <AnimatePresence>
+        {lightbox && (
+          <motion.div
+            key="ann-lightbox"
+            className="lightbox"
+            variants={BACKDROP_VARIANTS}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
+            onClick={() => setLightbox(null)}
+          >
+            <motion.img
+              src={lightbox}
+              alt="截图"
+              variants={MODAL_VARIANTS}
+              initial="hidden"
+              animate="visible"
+              exit="exit"
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

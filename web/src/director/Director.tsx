@@ -1,33 +1,31 @@
 import './director.css';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, LayoutGroup, MotionConfig, motion } from 'motion/react';
 import {
-  ArrowClockwise, ArrowUpRight, ChatTeardropText, Check, ClockCounterClockwise, Export,
+  ArrowUpRight, ChatTeardropText, Check, ClockCounterClockwise, Export,
   FilmSlate, FilmStrip, FolderOpen, GearSix, Play, WarningCircle, X,
 } from '@phosphor-icons/react';
-import type { AgentInfo, Job, Kind, Project } from '../../../shared/desktop.ts';
+import { BRAND_DISPLAY, BRAND_EN, BRAND_ZH } from '../../../shared/brand.ts';
+import type { AgentInfo, AppSettings, Job, Kind, Project } from '../../../shared/desktop.ts';
+import { TOAST_VARIANTS } from '../lib/motion.ts';
+import { SlideThumb } from '../lib/motionUi.tsx';
 import { Create, Library } from './Library.tsx';
+import { SettingsDialog } from './SettingsDialog.tsx';
 import { Workspace } from './Workspace.tsx';
-import { Dialog, IconButton, Mark, when } from './ui.tsx';
+import { Dialog, DialogCloseButton, IconButton, Mark, when } from './ui.tsx';
 import { jobLabel, mergeProjects, message, running, states } from './model.ts';
 import type { Run } from './model.ts';
 
 const studio = window.studio!;
 type TaskFilter = 'all' | 'active' | 'done' | 'issue';
 
-const shortcuts = [
-  ['空格', '播放 / 暂停'],
-  ['← / →', '上一帧 / 下一帧'],
-  ['Shift + ← / →', '后退 / 前进一秒'],
-  ['D', '开启框选批注'],
-  ['Ctrl + Enter', '保存批注或发送'],
-  ['Shift + 拖动时间轴', '设置循环区间'],
-  ['L', '循环当前镜头 / 清除'],
-  ['R', '从选区或片头播放'],
-  ['1 / 2 / 按住 Q', '单看 A / B / 暂看 B'],
-  ['M', '静音 / 取消静音'],
-  ['P', '收起 / 展开右侧栏'],
-  ['F / Esc', '进入 / 退出沉浸放映'],
-] as const;
+const DEFAULT_SETTINGS: AppSettings = {
+  theme: 'studio-slate',
+  motion: 'system',
+  worksRoot: '',
+  externalWorks: [],
+  agentDefaults: {},
+};
 
 function jobIcon(type: Job['type']) {
   if (type === 'export') return <Export />;
@@ -38,6 +36,9 @@ function jobIcon(type: Job['type']) {
 
 export default function Director() {
   const [projects, setProjects] = useState<Project[]>();
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const settingsRef = useRef<AppSettings>(DEFAULT_SETTINGS);
+  settingsRef.current = settings;
   const [current, setCurrent] = useState<string>();
   const [focus, setFocus] = useState<Job>();
   const [agents, setAgents] = useState<AgentInfo[]>([]);
@@ -49,6 +50,7 @@ export default function Director() {
   const [notice, notify] = useState('');
   const [checking, check] = useState(false);
   const generation = useRef(0);
+  const detectSeq = useRef(0);
   const project = projects?.find(p => p.id === current);
   const jobs = (projects ?? []).flatMap(p => p.jobs.map(job => ({ p, job }))).sort((a, b) => b.job.created - a.job.created);
   const active = jobs.filter(({ job }) => running(job)).length;
@@ -75,8 +77,10 @@ export default function Director() {
     return all;
   }, [run]);
   const detect = useCallback(async () => {
+    const seq = ++detectSeq.current;
     check(true);
     const list = await run(() => studio.agents());
+    if (detectSeq.current !== seq) return;
     if (list) setAgents(list);
     check(false);
   }, [run]);
@@ -93,7 +97,57 @@ export default function Director() {
     setFocus(job);
   }
 
+  const applyDomSettings = useCallback((next: AppSettings) => {
+    document.documentElement.dataset.theme = next.theme;
+    document.documentElement.dataset.motion = next.motion;
+  }, []);
+
+  const loadSettings = useCallback(async () => {
+    if (typeof studio.settings !== 'function') {
+      applyDomSettings(DEFAULT_SETTINGS);
+      return;
+    }
+    const loaded = await run(() => studio.settings());
+    if (loaded) {
+      setSettings(loaded);
+      applyDomSettings(loaded);
+    }
+  }, [applyDomSettings, run]);
+
+  const updateSettings = useCallback(async (patch: Partial<AppSettings>) => {
+    const cur = settingsRef.current;
+    let mergedAgentDefaults = cur.agentDefaults;
+    if (patch.agentDefaults) {
+      mergedAgentDefaults = { ...cur.agentDefaults };
+      for (const [id, val] of Object.entries(patch.agentDefaults) as [keyof AppSettings['agentDefaults'], AppSettings['agentDefaults']['codex']][]) {
+        if (!val) continue;
+        mergedAgentDefaults[id] = { ...(cur.agentDefaults[id] ?? {}), ...val };
+      }
+    }
+    const safePatch: Partial<AppSettings> = {
+      ...patch,
+      ...(patch.agentDefaults ? { agentDefaults: patch.agentDefaults } : {}),
+    };
+    if (typeof studio.updateSettings !== 'function') {
+      const next = { ...cur, ...safePatch, agentDefaults: mergedAgentDefaults };
+      settingsRef.current = next;
+      setSettings(next);
+      applyDomSettings(next);
+      return next;
+    }
+    const prevRoot = cur.worksRoot;
+    const next = await run(() => studio.updateSettings(safePatch));
+    if (next) {
+      settingsRef.current = next;
+      setSettings(next);
+      applyDomSettings(next);
+      if (patch.worksRoot && patch.worksRoot !== prevRoot) void refresh();
+    }
+    return next;
+  }, [applyDomSettings, refresh, run]);
+
   useEffect(() => {
+    void loadSettings();
     void refresh();
     void detect();
     return studio.onChange(async (id, focus, jobId) => {
@@ -109,9 +163,9 @@ export default function Director() {
         }
       }
     });
-  }, [refresh, detect]);
+  }, [loadSettings, refresh, detect]);
 
-  useEffect(() => { document.title = (project ? project.title + ' · ' : '') + 'VideoCut 试片室'; }, [project?.title]);
+  useEffect(() => { document.title = (project ? project.title + ' · ' : '') + BRAND_DISPLAY; }, [project?.title]);
   useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => notify(''), 3600);
@@ -128,82 +182,50 @@ export default function Director() {
   </>;
   const close = () => show(undefined);
 
-  return <div className="dd">
-    {!projects ? <div className="dd-loading"><Mark /><span>正在进入试片室…</span></div> : !project ?
-      <Library projects={projects} run={run} tools={tools} open={open} /> :
-      <Workspace key={project.id} project={project} projects={projects} selectProject={p => open(p)}
-        createWork={kind => setCreateKind(kind)} run={run} tools={tools} agents={agents} focus={focus}
+  const motionMode = settings.motion === 'reduced' ? 'always' : settings.motion === 'standard' ? 'never' : 'user';
+
+  return <MotionConfig reducedMotion={motionMode}><div className="dd">
+    {!projects ? <div className="dd-loading"><Mark size={20} /><span>正在进入{BRAND_ZH}工作台…</span></div> : !project ?
+      <Library projects={projects} worksRoot={settings.worksRoot} run={run} tools={tools} open={open} /> :
+      <Workspace key={project.id} project={project} projects={projects} settings={settings} selectProject={p => open(p)}
+        createWork={kind => setCreateKind(kind)} run={run} tools={tools} agents={agents} checkingAgents={checking} focus={focus}
+        onNotice={notify}
         leave={() => { setCurrent(undefined); setFocus(undefined); }} tasks={() => show('tasks')}
         update={update} patch={fields => update(() => studio.patch(project.id, fields))} />}
 
-    {createKind && <Create initial={createKind} open={p => { setCreateKind(undefined); open(p); }} close={() => setCreateKind(undefined)} run={run} />}
+    {createKind && <Create initial={createKind} worksRoot={settings.worksRoot} open={p => { setCreateKind(undefined); open(p); }} close={() => setCreateKind(undefined)} run={run} />}
 
-    {modal === 'settings' && <Dialog title="设置" subtitle="本机 Agent、快捷键与存储路径" wide close={close}>
-      <div className="dd-form dd-settings">
-        <section className="dd-section-card">
-          <div className="dd-between">
-            <div className="dd-card-head">
-              <h3>本机 Agent 环境</h3>
-              <small>检测到命令行客户端后，可在作品的「团队」面板分配职责</small>
-            </div>
-            <button className="dd-text" onClick={detect} disabled={checking}>
-              <ArrowClockwise className={checking ? 'dd-spin' : ''} />{checking ? '检测中…' : '重新检测'}
-            </button>
-          </div>
-          <div className="dd-agent-list">
-            {agents.map(a => <div className="dd-agent" key={a.id}>
-              <div className="dd-agent-meta">
-                <span className={'dd-dot ' + (a.available ? 'ok' : 'off')} aria-hidden="true" />
-                <div>
-                  <b>{a.name}</b>
-                  <small>{a.version || a.error || '未找到可执行命令'}</small>
-                </div>
-              </div>
-              <span className={'dd-pill ' + (a.available ? 'ok' : 'muted')}>{a.available ? '已检测到' : '未检测到'}</span>
-            </div>)}
-          </div>
-          <p className="dd-help">登录状态与剩余额度以实际接单时客户端反馈为准，应用不会修改全局 Agent 配置。</p>
-        </section>
-
-        <section className="dd-section-card">
-          <details className="dd-keys" open>
-            <summary>审片快捷键速查</summary>
-            <div className="dd-keys-grid">
-              {shortcuts.map(([key, action]) => <div className="dd-key-item" key={key}>
-                <span>{action}</span><kbd>{key}</kbd>
-              </div>)}
-            </div>
-          </details>
-        </section>
-
-        <section className="dd-section-card">
-          <div className="dd-between">
-            <div className="dd-card-head">
-              <h3>本机存储与后台托盘</h3>
-              <small>制作、渲染或导出进行时关闭窗口，任务会自动转入系统托盘继续执行。</small>
-            </div>
-            {!!(project || projects?.[0]) && <button onClick={() => run(() => studio.reveal((project ?? projects![0]).id))}>
-              <FolderOpen />打开{project ? '当前' : '最近'}作品目录
-            </button>}
-          </div>
-        </section>
-      </div>
-    </Dialog>}
+    {modal === 'settings' && (
+      <SettingsDialog
+        settings={settings}
+        onUpdateSettings={updateSettings}
+        agents={agents}
+        checking={checking}
+        onDetect={detect}
+        project={project}
+        projects={projects ?? []}
+        run={run}
+        close={close}
+      />
+    )}
 
     {modal === 'tasks' && <Dialog title="后台任务中心" subtitle={active ? `${active} 项任务正在运行` : `共 ${jobs.length} 条任务记录`} wide close={close}>
       <div className="dd-task-toolbar">
-        <div className="dd-filter-pills" role="group" aria-label="筛选任务状态">
-          {([
-            ['all', '全部', jobs.length],
-            ['active', '进行中', active],
-            ['done', '已完成', doneCount],
-            ['issue', '待处理 / 异常', issueCount],
-          ] as const).map(([key, label, count]) => (
-            <button key={key} type="button" aria-pressed={taskFilter === key} onClick={() => setTaskFilter(key)}>
-              {label}<span>{count}</span>
-            </button>
-          ))}
-        </div>
+        <LayoutGroup id="dd-task-filter">
+          <div className="dd-filter-pills" role="group" aria-label="筛选任务状态">
+            {([
+              ['all', '全部', jobs.length],
+              ['active', '进行中', active],
+              ['done', '已完成', doneCount],
+              ['issue', '待处理 / 异常', issueCount],
+            ] as const).map(([key, label, count]) => (
+              <button key={key} type="button" aria-pressed={taskFilter === key} onClick={() => setTaskFilter(key)}>
+                {taskFilter === key && <SlideThumb layoutId="pill" className="dd-slide-pill" />}
+                {label}<span>{count}</span>
+              </button>
+            ))}
+          </div>
+        </LayoutGroup>
       </div>
       <div className="dd-task-list">
         {!visibleJobs.length && <p className="dd-none">
@@ -247,7 +269,7 @@ export default function Director() {
       </div>
       <footer>
         <button onClick={() => run(() => studio.reveal(film.p.id, film.job.id))}><FolderOpen />在资源管理器中查看</button>
-        <button className="dd-primary" onClick={() => screen(undefined)}>关闭</button>
+        <DialogCloseButton className="dd-primary">关闭</DialogCloseButton>
       </footer>
     </Dialog>}
 
@@ -255,14 +277,27 @@ export default function Director() {
       <div className="dd-form dd-error"><WarningCircle size={22} weight="fill" /><p>{error}</p></div>
       <footer>
         {!projects && <button onClick={() => { setError(''); void refresh(); }}>重试</button>}
-        <button className="dd-primary" onClick={() => setError('')}>知道了</button>
+        <DialogCloseButton className="dd-primary">知道了</DialogCloseButton>
       </footer>
     </Dialog>}
 
-    {notice && <button role="status" className="dd-toast" onClick={() => notify('')}>
-      <span className="dd-toast-icon"><Check weight="bold" /></span>
-      <span>{notice}</span>
-      <X className="dd-toast-close" />
-    </button>}
-  </div>;
+    <AnimatePresence>
+      {notice && (
+        <motion.button
+          key="notice"
+          role="status"
+          className="dd-toast"
+          variants={TOAST_VARIANTS}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
+          onClick={() => notify('')}
+        >
+          <span className="dd-toast-icon"><Check weight="bold" /></span>
+          <span>{notice}</span>
+          <X className="dd-toast-close" />
+        </motion.button>
+      )}
+    </AnimatePresence>
+  </div></MotionConfig>;
 }

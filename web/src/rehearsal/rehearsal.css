@@ -9,8 +9,11 @@
 .rr-top {background:#17191c;border-bottom:1px solid var(--line);padding:0 18px;gap:16px;position:relative}
 .rr-brand{gap:7px;font:800 17px system-ui;letter-spacing:-.5px;border-right:1px solid #404247;padding-right:16px}
 .rr-top .project-picker{width:fit-content;max-width:23vw;background:#17191c; border:0;font-size:13px}
-.rr-top button,.rr-rail button {color:var(--sub);font-size:13px;background:transparent;border:0;padding:6px 8px}
-.rr-top button:hover,.rr-rail button:hover{background:#292c32;color:white}
+.rr-top button,.rr-rail button {color:var(--sub);font-size:13px;background:transparent;border:0;padding:6px 8px;transition:background-color var(--dur-hover, 140ms) ease,color var(--dur-hover, 140ms) ease,transform var(--dur-press, 120ms) var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1))}
+.rr-top button:active:not(:disabled),.rr-rail button:active:not(:disabled) {transform:scale(0.97)}
+@media (hover: hover) and (pointer: fine) {
+  .rr-top button:hover,.rr-rail button:hover{background:#292c32;color:white}
+}
 .rr-top nav {position:absolute;left:50%;transform:translateX(-50%);height:100%;gap:18px}
 .rr-top nav button {height:100%;border-radius:0;border-bottom:2px solid transparent;padding:3px 5px 0}
 .rr-top nav button[aria-pressed=true]{border-color:var(--gold);color:var(--gold);font-weight:600}
@@ -34,6 +37,7 @@
 .rr-views i{font:16px system-ui;margin-right:6px}
 .rr-takes {display:grid;gap:5px;margin:10px 0 15px}
 .rr-takes button {display:flex;align-items:center;gap:11px;white-space:normal;text-align:left;padding:6px;margin:0 -6px}
+.rr-takes button:active:not(:disabled) {transform:scale(0.985)}
 .rr-takes img {width:36%;border-radius:4px;aspect-ratio:16/9;object-fit:cover;outline:1px solid #373942}
 .rr-takes button[aria-pressed=true] img{outline:2px solid var(--ice)}
 .rr-takes button[aria-pressed=true]{background:#23272c}
@@ -57,8 +61,10 @@
 .rr-rail footer .rr-wait {color:var(--green);font-size:13px}
 .rr-rail footer .rr-row {margin:3px 0}
 .rr-rail .rr-primary {background:var(--gold);color:#261f17;padding:11px 0;font-size:14px;font-weight:700}
-.rr-rail .rr-primary:hover {background:#ffdb9f;color:#171411}
-.rr-toast {position:fixed;bottom:26px;left:45%;transform:translateX(-50%);z-index:100;background:#292c31;box-shadow:0 3px 15px #0005;padding:9px 16px;border-color:#535865;white-space:normal}
+@media (hover: hover) and (pointer: fine) {
+  .rr-rail .rr-primary:hover {background:#ffdb9f;color:#171411}
+}
+.rr-toast {position:fixed;bottom:26px;left:50%;z-index:100;background:#292c31;box-shadow:0 3px 15px #0005;padding:9px 16px;border-color:#535865;white-space:normal}
 @media(max-height:760px) and (min-width:840px) {
   .rr-body {padding:12px 16px}
   .rr h1 {font-size:19px;margin:2px 0}
@@ -78,4 +84,7 @@
   .rr-kicker{margin-top:0}.rr-body{padding:10px 15px}.rr-rail footer{display:flex;align-items:center;padding:7px 10px}
   .rr-rail .rr-primary{flex:1;padding:8px 6px}
   .rr-takes img{max-width:134px}
+}
+@media (prefers-reduced-motion: reduce) {
+  .rr-top button:active:not(:disabled),.rr-rail button:active:not(:disabled),.rr-takes button:active:not(:disabled) {transform:none}
 }

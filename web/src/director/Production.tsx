@@ -1,12 +1,14 @@
 import { useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowClockwise, ArrowRight, ArrowsLeftRight, Check, FilmSlate, FolderOpen, Plus,
   ShieldCheck, Star, X,
 } from '@phosphor-icons/react';
 import type { AgentInfo, Project, SyncPlan, Version } from '../../../shared/desktop.ts';
+import { INLINE_REVEAL_VARIANTS } from '../lib/motion.ts';
 import type { Common } from './model.ts';
 import { agents, kinds, linked, running, selected, stages, stamp } from './model.ts';
-import { Dialog, IconButton, when } from './ui.tsx';
+import { Dialog, DialogCloseButton, IconButton, when } from './ui.tsx';
 
 const studio = window.studio!;
 const autonomy = {
@@ -123,21 +125,32 @@ export function Versions({ project: p, run, patch, version, compare, watch, pair
 
     {p.versions.length === 0 && <p className="dd-help">导入素材后可生成一版预览，或直接交办团队制作，交回的所有候选都会保留在这里。</p>}
 
-    {compare && version && <div className="dd-note">
-      <div className="dd-between">
-        <b>同声对比中</b>
-        <IconButton title="结束对比" onClick={() => pair()}><X /></IconButton>
-      </div>
-      <div className="dd-compare-pair">
-        <div><i className="dd-ab-dot a">A</i><span title={version.label}>{version.label}</span></div>
-        <div><i className="dd-ab-dot b">B</i><span title={compare.label}>{compare.label}</span></div>
-      </div>
-      <small>按 1 / 2 切换，按住 Q 暂看 B。全程沿用 A 的时钟与声音。</small>
-      <div className="dd-row">
-        <button onClick={() => watch(compare)}><ArrowsLeftRight />交换 A / B</button>
-        <button onClick={() => revise([version, compare])}>两版都退回</button>
-      </div>
-    </div>}
+    <AnimatePresence initial={false}>
+      {compare && version && (
+        <motion.div
+          key="compare-note"
+          className="dd-note"
+          variants={INLINE_REVEAL_VARIANTS}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
+        >
+          <div className="dd-between">
+            <b>同声对比中</b>
+            <IconButton title="结束对比" onClick={() => pair()}><X /></IconButton>
+          </div>
+          <div className="dd-compare-pair">
+            <div><i className="dd-ab-dot a">A</i><span title={version.label}>{version.label}</span></div>
+            <div><i className="dd-ab-dot b">B</i><span title={compare.label}>{compare.label}</span></div>
+          </div>
+          <small>按 1 / 2 切换，按住 Q 暂看 B。全程沿用 A 的时钟与声音。</small>
+          <div className="dd-row">
+            <button onClick={() => watch(compare)}><ArrowsLeftRight />交换 A / B</button>
+            <button onClick={() => revise([version, compare])}>两版都退回</button>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
 
     {p.versions.toSorted((a, b) => b.created - a.created).map(v => {
       const isSelected = v.id === p.selected;
@@ -209,7 +222,8 @@ export function ProjectDialog({ project: p, close, patch, run, sync, update }: C
         <span className="dd-help">工作区工程目录</span>
         <button onClick={() => run(() => studio.reveal(p.id))}><FolderOpen />打开工作目录</button>
       </div>
-      {p.source && <p className="dd-path" title={p.source}>{p.source}</p>}
+      {p.location && <p className="dd-path" title={p.location}>{p.location}</p>}
+      {p.source && p.source !== p.location && <p className="dd-path" title={'关联原工程：' + p.source}>原工程：{p.source}</p>}
       {!!p.missing?.length && <div className="dd-sync">
         <b className="dd-warning">缺失的素材或引用（{p.missing.length}）</b>
         {p.missing.map(ref => <code key={ref}>{ref}</code>)}
@@ -221,7 +235,7 @@ export function ProjectDialog({ project: p, close, patch, run, sync, update }: C
       </div>}
     </div>
     <footer>
-      <button onClick={close}>取消</button>
+      <DialogCloseButton>取消</DialogCloseButton>
       <button className="dd-primary" disabled={!title.trim()} onClick={async () => {
         if (await patch({ title: title.trim(), brief })) close();
       }}>保存更改</button>
@@ -266,7 +280,7 @@ export function SyncDialog({ project: p, close, run }: Common & Close) {
       <button className="dd-text" style={{ marginRight: 'auto' }} disabled={busy} onClick={() => undo(!restore)}>
         <ArrowClockwise />{restore ? '返回写回' : '恢复上次备份'}
       </button>
-      <button onClick={close} disabled={busy}>关闭</button>
+      <DialogCloseButton disabled={busy}>关闭</DialogCloseButton>
       {restore ? <button className="dd-primary" disabled={busy} onClick={async () => {
         lock(true);
         if (await run(async () => { await studio.restore(p.id); return true; }, '已恢复上一次备份')) close();
@@ -325,7 +339,7 @@ export function ExportDialog({ project: p, close, run, tasks }: Common & Close &
       </> : <p className="dd-none">请先在右侧「版本」面板中采用一版影片，再导出成片。</p>}
     </div>
     <footer>
-      <button onClick={close} disabled={busy}>取消</button>
+      <DialogCloseButton disabled={busy}>取消</DialogCloseButton>
       <button className="dd-primary" disabled={!version || busy} onClick={async () => {
         lock(true);
         const [width, height] = size.split('x').map(Number);

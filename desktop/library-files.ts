@@ -33,7 +33,7 @@ export async function checked(root: string, ref: string) {
 }
 
 const ignored = /^(?:\.git|\.svn|\.hg|\.venv|node_modules|__pycache__|\.env(?:\..*)?|\.aws|\.ssh|\.codex|\.claude)$/i;
-const output = /^(?:(?:media|studio|snapshots|incoming|out|tmp|exports?|node_modules)\/|storyboard\.json$)/i;
+const output = /^(?:(?:media|studio|snapshots|incoming|out|tmp|exports?|attachments|node_modules)\/|storyboard\.json$)/i;
 // 只过滤交给外部工具的工作副本。保留工程依赖的字体、模型、贴图及自定义数据格式。
 function privateInput(name: string) {
   return name.startsWith('.') || /^(?:agents|claude|gemini)(?:\.local)?\.md$/i.test(name)
@@ -51,7 +51,7 @@ async function* files(root: string, job: boolean, prefix = ''): AsyncGenerator<s
     if (ignored.test(item.name) || (job && privateInput(item.name))) continue;
     const ref = prefix + segment(item.name);
     if (ref.toLowerCase() === 'studio/cache') continue;
-    if (job && /^(?:result\.mp4$|storyboard\.json$|studio\/(?!studio\.json$)|incoming(?:\/|$))/i.test(ref)) continue;
+    if (job && /^(?:result\.mp4$|storyboard\.json$|attachments(?:\/|$)|studio\/(?!studio\.json$)|incoming(?:\/|$))/i.test(ref)) continue;
     if (item.isDirectory()) yield* files(root, job, ref + '/');
     else if (item.isFile()) yield ref;
   }

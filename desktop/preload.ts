@@ -6,7 +6,12 @@ function call<T>(name:string,...args:unknown[]):Promise<T> {
 }
 const api:StudioApi = {
   list:()=>call('list'), agents:()=>call('agents'), sample:()=>call('sample'),
-  pick:kind=>call('pick',kind),create:input=>call('create',input),
+  settings:()=>call('settings'), updateSettings:patch=>call('updateSettings',patch),
+  pick:kind=>call('pick',kind), pickFolder:(title,defaultPath)=>call('pickFolder',title,defaultPath),
+  pickAttachments:id=>call('pickAttachments',id),
+  stageAttachment:(id,input)=>call('stageAttachment',id,input),
+  exportChat:id=>call('exportChat',id),
+  openPath:target=>call('openPath',target), create:input=>call('create',input),
   relink:id=>call('relink',id),patch:(id,values)=>call('patch',id,values),
   addAsset:id=>call('addAsset',id),start:(id,task)=>call('start',id,task),
   sound:(id,cue)=>call('sound',id,cue),

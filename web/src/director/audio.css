@@ -22,10 +22,12 @@
   border: 1px solid var(--vc-accent-border);
   border-radius: 4px;
 }
-.da-panel .da-local-btn:hover:not(:disabled), .da-panel .da-mix:hover:not(:disabled) {
-  background: var(--vc-accent-fill);
-  color: #fff;
-  border-color: transparent;
+@media (hover: hover) and (pointer: fine) {
+  .da-panel .da-local-btn:hover:not(:disabled), .da-panel .da-mix:hover:not(:disabled) {
+    background: var(--vc-accent-fill);
+    color: #fff;
+    border-color: transparent;
+  }
 }
 .da-head-btns button.dd-text { padding: 4px 7px; font-size: 12px; min-height: 27px; }
 
@@ -73,7 +75,7 @@
   border: 1px solid var(--vc-border-subtle);
   border-radius: 4px;
   padding: 8px 10px;
-  transition: opacity 0.14s ease, border-color 0.14s ease;
+  transition: opacity var(--dur-hover) ease, border-color var(--dur-hover) ease;
 }
 .da-strip.kind-original { --track-color: #8d93a0; }
 .da-strip.kind-voice { --track-color: #4c8bf5; }
@@ -103,7 +105,9 @@
   background: transparent;
   border-color: transparent;
 }
-.da-strip .da-kind-select:hover { background: var(--vc-elevated); }
+@media (hover: hover) and (pointer: fine) {
+  .da-strip .da-kind-select:hover { background: var(--vc-elevated); }
+}
 .da-strip > select {
   width: 100%;
   font-size: 12px;
@@ -116,7 +120,9 @@
 .da-actions { display: flex; gap: 2px; }
 .da-actions button.dd-icon { width: 26px; height: 26px; min-height: 26px; }
 .da-actions button.dd-icon svg { font-size: 15px; }
-.da-actions button:last-child:hover:not(:disabled) { color: var(--vc-crimson); }
+@media (hover: hover) and (pointer: fine) {
+  .da-actions button:last-child:hover:not(:disabled) { color: var(--vc-crimson); }
+}
 .da-panel .da-strip.muted > select, .da-strip.muted .da-adjust, .da-strip.muted .da-span-bar { opacity: 0.44; }
 
 /* Precision Gain Fader & Start Offset */
@@ -148,6 +154,13 @@
   border-radius: 50%;
   background: #fff;
   border: 2px solid var(--track-color);
+  transition: transform var(--dur-press) var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .da-fader-wrap input[type="range"]:hover::-webkit-slider-thumb { transform: scale(1.18); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .da-fader-wrap input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.28); }
 }
 .da-fader-wrap output {
   font: 500 11.5px var(--vc-mono);
@@ -269,3 +282,10 @@
   .da-adjust { flex-wrap: wrap; }
   .da-fader-wrap { flex-basis: 100%; }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .da-fader-wrap input[type="range"]::-webkit-slider-thumb,
+  .da-fader-wrap input[type="range"]:active::-webkit-slider-thumb { transform: none; }
+}
+:root[data-motion="reduced"] .da-fader-wrap input[type="range"]::-webkit-slider-thumb,
+:root[data-motion="reduced"] .da-fader-wrap input[type="range"]:active::-webkit-slider-thumb { transform: none; }

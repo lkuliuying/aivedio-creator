@@ -2,12 +2,15 @@ import {
   useCallback, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useMemo,
   useReducer, useRef, useState, type CSSProperties, type PointerEvent, type Ref,
 } from 'react';
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import {
   ArrowsIn, CaretLeft, CaretRight, Columns, FilmSlate, Pause, Play, Repeat, Selection,
   SpeakerHigh, SpeakerSlash, SquareHalf, X,
 } from '@phosphor-icons/react';
 import type { Mark, Project, Version } from '../../../shared/desktop.ts';
 import { PlaybackEngine } from '../engine/PlaybackEngine.ts';
+import { UI_EASE_OUT } from '../lib/motion.ts';
+import { SlideThumb } from '../lib/motionUi.tsx';
 import { clamp, fmtTime2 } from '../lib/time.ts';
 import { selection } from '../rehearsal/playerTime.ts';
 import { currentShot, kinds, message, running } from './model.ts';
@@ -23,6 +26,7 @@ export type PlayerHandle = {
   duration(): number;
   mark(): void;
   range(): [number, number] | undefined;
+  snapshot(): Promise<{ data: Uint8Array; name: string; time: number } | null>;
 };
 type PendingMark = Omit<Mark, 'id' | 'text'>;
 type Props = {
@@ -116,6 +120,8 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
   const [speed, setSpeed] = useState(1);
   const [aspect, setAspect] = useState<{ url: string; ratio: number }>();
   const [hover, setHover] = useState<number>();
+  const [scrubbing, setScrubbing] = useState(false);
+  const [wiping, setWiping] = useState(false);
   const [error, setError] = useState('');
   const [tip, setTip] = useState('');
   const tipTimer = useRef(0), idleTimer = useRef(0);
@@ -254,10 +260,38 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
       engine.setLoop(shot?.start ?? 0, shot?.end ?? duration);
     }
   }
+  async function snapshot(): Promise<{ data: Uint8Array; name: string; time: number } | null> {
+    const video = primary.current;
+    if (!video || !version || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+      notify('等待画面帧就绪后再截取');
+      return null;
+    }
+    const maxW = 1920;
+    const scale = video.videoWidth > maxW ? maxW / video.videoWidth : 1;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+    canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    try {
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
+      if (!blob) return null;
+      const data = new Uint8Array(await blob.arrayBuffer());
+      const at = engine.time;
+      const mins = String(Math.floor(at / 60)).padStart(2, '0');
+      const secs = (at % 60).toFixed(2).padStart(5, '0');
+      return { data, name: `frame-${mins}-${secs}.png`, time: at };
+    } catch {
+      notify('无法截取当前画面帧');
+      return null;
+    }
+  }
   function step(delta: number) { seek(engine.time + delta / fps); }
   useImperativeHandle(ref, () => ({
     seek, pause: () => engine.pause(), time: () => engine.time, duration: () => duration, mark,
     range: () => engine.loopRange ? [engine.loopRange.start, engine.loopRange.end] : undefined,
+    snapshot,
   }));
 
   const keydown = useEffectEvent((event: KeyboardEvent) => {
@@ -332,7 +366,13 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
       if (range) { engine.setLoop(...range); seek(range[0]); }
     } else seek(at);
   }
-  function releaseDrag() { drag.current = null; setDraw(undefined); wake(); }
+  function releaseDrag() {
+    drag.current = null;
+    setDraw(undefined);
+    setScrubbing(false);
+    setWiping(false);
+    wake();
+  }
 
   const volume = engine.isMuted ? 0 : engine.currentVolume;
   const marks = project.marks.filter(m => m.versionId === version?.id && m.time <= duration);
@@ -365,8 +405,8 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
           onError={() => setError('对照版本无法播放，请检查源文件。')} />
         {beyond && <div className="dp-end">对照版本已结束</div>}
       </div>}
-      {viewed === 'wipe' && <div className="dp-divider" style={{ left: pct(divider) }}
-        onPointerDown={e => { drag.current = { type: 'wipe' }; e.currentTarget.setPointerCapture(e.pointerId); }}
+      {viewed === 'wipe' && <div className="dp-divider" data-dragging={wiping ? 'true' : undefined} style={{ left: pct(divider) }}
+        onPointerDown={e => { drag.current = { type: 'wipe' }; setWiping(true); e.currentTarget.setPointerCapture(e.pointerId); }}
         onPointerMove={e => {
           if (drag.current?.type !== 'wipe') return;
           const rect = e.currentTarget.parentElement!.getBoundingClientRect();
@@ -376,16 +416,29 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
         {viewed !== 'other' && <span className="dp-tag-a"><i>A</i>{version?.label}</span>}
         <span className="dp-tag-b"><i>B</i>{other.label}{short && ' · 至 ' + fmtTime2(otherDuration)}</span>
       </div>}
-      {(error || tip || pending) && <div role="status" className={'dp-toast' + (error ? ' error' : '')}>
-        {error || tip || pending}{error && <button title="关闭提示" onClick={() => setError('')}><X /></button>}
-      </div>}
+      <AnimatePresence>
+        {(error || tip || pending) && (
+          <motion.div
+            key={error ? 'error' : tip ? 'tip' : 'pending'}
+            role="status"
+            className={'dp-toast' + (error ? ' error' : '')}
+            initial={{ opacity: 0, y: 6, x: '-50%', scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, x: '-50%', scale: 1 }}
+            exit={{ opacity: 0, y: 4, x: '-50%', scale: 0.97 }}
+            transition={{ duration: 0.18, ease: UI_EASE_OUT }}
+          >
+            {error || tip || pending}{error && <button title="关闭提示" onClick={() => setError('')}><X /></button>}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
     {(duration > 0 || version || immersive) && <div className="dp-controls">
-      {duration > 0 && <div className="dp-time" role="slider" tabIndex={0} aria-label="播放位置" aria-valuenow={time}
+      {duration > 0 && <div className="dp-time" data-scrubbing={scrubbing ? 'true' : undefined} role="slider" tabIndex={0} aria-label="播放位置" aria-valuenow={time}
         aria-valuemin={0} aria-valuemax={duration} aria-valuetext={fmtTime2(time)} title="拖动定位，按住 Shift 拖动设置循环区间"
         onPointerDown={e => {
           if (e.button !== 0) return;
           drag.current = { type: 'scrub', from: point(e).x * duration, select: e.shiftKey };
+          setScrubbing(true);
           e.currentTarget.setPointerCapture(e.pointerId);
           timeline(e);
         }} onPointerMove={timeline} onPointerUp={releaseDrag} onPointerLeave={() => setHover(undefined)}>
@@ -405,12 +458,26 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
           <span className="dp-tc-sep">/</span>
           <time className="dp-tc-total">{fmtTime2(duration)}</time>
           {duration > 0 && <em className="dp-frame">{frameOf(time, fps)}</em>}
-          {other && <div className="dp-compare" role="group" aria-label="同声对比">
-            <button className="dp-cmp-a" title={'只看当前版本 · 1　' + version?.label} aria-pressed={viewed === 'single'} onClick={() => changeMode('single')}>A</button>
-            <button className="dp-cmp-b" title={'只看对照版 · 2　按住 Q 暂看　' + other.label} aria-pressed={viewed === 'other'} onClick={() => changeMode('other')}>B</button>
-            <button title="并排对比" aria-label="并排对比" aria-pressed={viewed === 'split'} onClick={() => changeMode('split')}><Columns /></button>
-            <button title="卷帘对比" aria-label="卷帘对比" aria-pressed={viewed === 'wipe'} onClick={() => changeMode('wipe')}><SquareHalf /></button>
-          </div>}
+          {other && <LayoutGroup id="dp-compare">
+            <div className="dp-compare" role="group" aria-label="同声对比">
+              <button className="dp-cmp-a" title={'只看当前版本 · 1　' + version?.label} aria-pressed={viewed === 'single'} onClick={() => changeMode('single')}>
+                {viewed === 'single' && <SlideThumb layoutId="cmp" className="dp-slide-cmp" />}
+                A
+              </button>
+              <button className="dp-cmp-b" title={'只看对照版 · 2　按住 Q 暂看　' + other.label} aria-pressed={viewed === 'other'} onClick={() => changeMode('other')}>
+                {viewed === 'other' && <SlideThumb layoutId="cmp" className="dp-slide-cmp is-b" />}
+                B
+              </button>
+              <button title="并排对比" aria-label="并排对比" aria-pressed={viewed === 'split'} onClick={() => changeMode('split')}>
+                {viewed === 'split' && <SlideThumb layoutId="cmp" className="dp-slide-cmp" />}
+                <Columns />
+              </button>
+              <button title="卷帘对比" aria-label="卷帘对比" aria-pressed={viewed === 'wipe'} onClick={() => changeMode('wipe')}>
+                {viewed === 'wipe' && <SlideThumb layoutId="cmp" className="dp-slide-cmp" />}
+                <SquareHalf />
+              </button>
+            </div>
+          </LayoutGroup>}
         </div>
         <div className="dp-transport">
           <IconButton title="上一帧　←" disabled={!duration} onClick={() => step(-1)}><CaretLeft weight="bold" /></IconButton>

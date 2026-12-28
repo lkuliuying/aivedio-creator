@@ -3,8 +3,9 @@ import { mkdir, copyFile, constants, unlink, readFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { atomicWrite, exists } from '../server/storage.ts';
 import { Library } from './library.ts';
-import { appendTrack } from '../shared/desktop.ts';
-import type { AgentId, Asset, Job, LocalSound, OutputOptions, Project, Shot, TaskInput, Track, Version } from '../shared/desktop.ts';
+import { AGENT_EFFORTS, MODEL_NAME_RE, appendTrack } from '../shared/desktop.ts';
+import type { AgentId, AppSettings, Asset, Job, LocalSound, OutputOptions, Project, ReasoningEffort, Shot, TaskInput, Track, Version } from '../shared/desktop.ts';
+import { copyAttachmentsToWorkDir, validateAttachmentRefs } from './attachments.ts';
 import { mix, freezeInputs, probe, poster, type Reporter } from './media.ts';
 import { runAgent } from './agents.ts';
 import { brief, parseDelivery, scenePage } from './brief.ts';
@@ -28,9 +29,16 @@ export class Jobs {
   private render:Renderer;
   private events:Events;
   private runner:typeof runAgent;
+  private getDefaults:()=>Promise<AppSettings['agentDefaults']>;
   private running=new Map<string,{id:string;controller:AbortController}>();
-  constructor(library:Library,render:Renderer,events:Events,runner=runAgent) {
-    this.library=library; this.render=render; this.events=events; this.runner=runner;
+  constructor(
+    library:Library,
+    render:Renderer,
+    events:Events,
+    runner=runAgent,
+    getDefaults:()=>Promise<AppSettings['agentDefaults']>=async()=>({}),
+  ) {
+    this.library=library; this.render=render; this.events=events; this.runner=runner; this.getDefaults=getDefaults;
   }
   get count(){return this.running.size}
   async recover(){
@@ -77,18 +85,41 @@ export class Jobs {
     const task='task' in action?action.task:undefined;
     if(task&&(!validAgents.includes(task.agent)||!['chat','make'].includes(task.type)||!task.prompt.trim()))
       throw new Error('请选择团队成员并输入任务');
+    let resolvedModel:string|undefined;
+    let resolvedEffort:ReasoningEffort|undefined;
+    if(task){
+      const defaults=await this.getDefaults();
+      const agentDefault=defaults?.[task.agent];
+      const rawModel=task.model!==undefined?task.model.trim():(agentDefault?.model??'').trim();
+      if(rawModel){
+        if(!MODEL_NAME_RE.test(rawModel))throw new Error('模型名称格式无效，请检查后重试。');
+        resolvedModel=rawModel;
+      }
+      if(task.effort!==undefined){
+        if(!AGENT_EFFORTS[task.agent].includes(task.effort))throw new Error('所选成员不支持该思考强度：'+task.effort);
+        if(task.effort!=='default')resolvedEffort=task.effort;
+      }else if(agentDefault?.effort&&agentDefault.effort!=='default'&&AGENT_EFFORTS[task.agent].includes(agentDefault.effort)){
+        resolvedEffort=agentDefault.effort;
+      }
+    }
     const job:Job={id:randomUUID(),created:Date.now(),type:task?.type??('output' in action?'export':'delivery' in action?'make':'preview'),
-      agent:task?.agent,prompt:task?.prompt??('output' in action?'导出成片':'delivery' in action?'导入本地制作稿':'生成预览'),status:'queued'};
+      agent:task?.agent,prompt:task?.prompt??('output' in action?'导出成片':'delivery' in action?'导入本地制作稿':'生成预览'),status:'queued',
+      ...(resolvedModel?{model:resolvedModel}:{}),
+      ...(resolvedEffort?{effort:resolvedEffort}:{})};
     const controller=new AbortController();
     this.running.set(job.id,{id,controller});
     let p:Project;
     try {
-      p=await this.library.update(id,state=>{
+      p=await this.library.update(id,async state=>{
         job.base=task?.versionId??state.selected;
         if(job.base&&!state.versions.some(v=>v.id===job.base))throw new Error('所选版本不存在');
         if(task?.session&&!state.jobs.some(j=>j.agent===task.agent&&j.session===task.session&&j.type==='chat'))
           throw new Error('会话不属于此作品或成员');
         if('output' in action&&!job.base)throw new Error('请先采用一个版本再导出');
+        if(task?.attachments?.length){
+          const validAttachments=await validateAttachmentRefs(this.library.dir(id),task.attachments);
+          if(validAttachments.length)job.attachments=validAttachments;
+        }
         state.jobs.push(job);
       });
     } catch(e){ this.running.delete(job.id); throw e }
@@ -139,15 +170,40 @@ export class Jobs {
   }
   private async agent(p:Project,job:Job,task:TaskInput,signal:AbortSignal,report:Reporter):Promise<JobResult>{
     const chat=task.type==='chat';
-    const cwd=chat?join(this.library.dir(p.id),'discussions',task.agent):await this.library.prepare(p.id,job.id);
+    const projectDir=this.library.dir(p.id);
+    let chatRelDir='';
+    if(chat){
+      if(task.session){
+        const rootJob=p.jobs.find(j=>j.type==='chat'&&j.agent===task.agent&&j.session===task.session);
+        const sessionDir=rootJob ? 'discussions/'+segment(task.agent)+'/sessions/'+segment(rootJob.id) : '';
+        if(sessionDir && await exists(await checked(projectDir,sessionDir))){
+          chatRelDir=sessionDir;
+        }else{
+          // Preserve compatibility with pre-Batch-2 chat sessions created directly under discussions/<agent>.
+          chatRelDir='discussions/'+segment(task.agent);
+        }
+      }else{
+        chatRelDir='discussions/'+segment(task.agent)+'/sessions/'+segment(job.id);
+      }
+    }
+    const cwd=chat
+      ? await checked(projectDir,chatRelDir)
+      : await this.library.prepare(p.id,job.id);
     await mkdir(cwd,{recursive:true});
     signal.throwIfAborted();
+    const targetRelDir=chat
+      ? chatRelDir+'/attachments/'+segment(job.id)
+      : 'jobs/'+segment(job.id)+'/work/attachments';
+    const promptRelPrefix=chat ? 'attachments/'+segment(job.id) : 'attachments';
+    const copied=job.attachments?.length
+      ? await copyAttachmentsToWorkDir(projectDir,targetRelDir,promptRelPrefix,job.attachments)
+      : undefined;
     const base=p.versions.find(v=>v.id===job.base);
     const versionState=base && base.id!==p.selected
       ? {...p,selected:base.id,tracks:base.tracks??p.tracks,shots:base.shots??p.shots} : p;
     const before=chat?{}:await manifest(cwd);
     let prior:Scene|undefined;
-    let prompt=brief(versionState,task);
+    let prompt=brief(versionState,task,copied?.items);
     if(!chat&&base?.jobId){
       const path=await checked(this.library.dir(p.id),'jobs/'+segment(base.jobId)+'/scene.json');
       if(await exists(path)) {
@@ -158,8 +214,13 @@ export class Jobs {
         }
       }
     }
-    const result=await this.runner({agent:task.agent,mode:task.type,prompt,cwd,signal,onProgress:report,
-      session:chat?task.session:undefined});
+    const result=await this.runner({
+      agent:task.agent,mode:task.type,prompt,cwd,signal,onProgress:report,
+      session:chat?task.session:undefined,
+      model:job.model,
+      effort:job.effort,
+      images:task.agent==='codex'?copied?.imageAbsPaths:undefined,
+    });
     if(chat)return {reply:result.text,session:result.session};
     signal.throwIfAborted();
     return this.finish(versionState,job,cwd,before,prior,result,signal,report);
