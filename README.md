@@ -1,10 +1,17 @@
-# VideoCut 试片室
+# FrameCraft 帧匠（VideoCut 试片室）
 
-## Windows 桌面版 · 0.1.0 试用
+## Windows 桌面版 · v1.0
 
 在作品库选择歌曲 MV、已有旁白、文章改编或一句灵感，也可以打开旧作。三个视图共享播放位置和批注。向本机 Agent 交办后，在工作区逐版审片、混音、采用并导出。采用和写回原工程分开操作。
 
-已构建的工作区可双击 `打开桌面版.cmd` 或 `release/win-unpacked/FrameCraft.exe`。源码开发用 `npm ci` 后执行 `npm run desktop`。第一次试用建议点「打开示例」，无需登录 Agent。
+**下载预构建包**：前往 [GitHub Releases · v1.0](https://github.com/lkuliuying/aivedio-creator/releases/tag/v1.0) 获取（Windows x64）：
+- **安装版**：`FrameCraft-Setup-1.0.0-x64.exe`（当前用户安装，无需管理员权限，可自选目录，卸载不删除作品数据）
+- **免安装版**：`FrameCraft-1.0.0-win-x64.zip`（完整解压后运行 `FrameCraft.exe`，无需安装；设置与默认作品库保存在 `%APPDATA%`）
+- **校验文件**：`SHA256SUMS.txt`（未签名构建，Windows 可能提示未知发布者，下载后可核对 SHA-256）
+
+**核心能力**：内置石墨工作室 / 清朗浅色 / 深邃暗房三套主题与设置中心、自定义作品库存储目录、实时 Agent 模型与推理强度发现、多模态附件与 Markdown 对话导出。
+
+已构建的本地工作区可双击 `打开桌面版.cmd` 或 `release/win-unpacked/FrameCraft.exe`。源码开发用 `npm ci` 后执行 `npm run desktop`。第一次试用建议点「打开示例」，无需登录 Agent。
 
 [桌面版使用、构建与验证记录](docs/Windows桌面版.md) · [本地制作稿示例](fixtures/director/)
 

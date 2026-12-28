@@ -1,11 +1,13 @@
-# FrameCraft 帧匠 · Windows x64 试用版
+# FrameCraft 帧匠 · Windows x64 v1.0
 
-版本 0.1.0。适合先在本机试用导演工作区和短片制作。三种 Agent 的真实协作、完整声音制作和安装生命周期仍在验收范围内。
+版本 v1.0（`1.0.0`）。适合在本机使用导演工作区和短片制作。三种 Agent 的真实协作、完整声音制作和安装生命周期仍在持续验收中。
 
 ## 第一次打开
 
-- **免安装**　双击仓库根目录的 `打开桌面版.cmd`，或直接运行 `release\win-unpacked\FrameCraft.exe`。移动时保留整个 `win-unpacked` 目录。命令脚本在找不到已打包程序时会尝试启动源码开发版。
-- **安装到当前用户**　使用 `release\FrameCraft-Setup-0.1.0-x64.exe`。此构建未签名，没有向外部平台发布。系统可能显示未知发布者。安装和免安装两种方式选一种即可。
+可从 [GitHub Releases · v1.0](https://github.com/lkuliuying/aivedio-creator/releases/tag/v1.0) 下载以下产物（未签名，没有外部自动更新源，系统可能显示未知发布者；安装和免安装选一种即可）：
+
+- **免安装**　解压 `FrameCraft-1.0.0-win-x64.zip` 后运行 `FrameCraft.exe`。本地构建的工作区也可双击仓库根目录的 `打开桌面版.cmd`，或直接运行 `release\win-unpacked\FrameCraft.exe`。移动时保留整个目录。命令脚本在找不到已打包程序时会尝试启动源码开发版。
+- **安装到当前用户**　使用 `FrameCraft-Setup-1.0.0-x64.exe`（本地位于 `release\FrameCraft-Setup-1.0.0-x64.exe`）。无需管理员权限，可自选安装目录，卸载时不删除用户数据。
 - **从浏览器版继续**　原有浏览器审片工作台仍可通过 `npm run server:demo` 或 `npm run server` 启动。桌面版不需要手动开服务或浏览器。已打包文件和试用媒体保存在本机的 `release`，不随 Git 源码分发。
 
 首次建议在作品库点「打开示例」，等待《雾海来信》绘制完毕。内置演示、审片和导出都可以在没有 AI 客户端的情况下使用。
@@ -93,7 +95,11 @@ node tools/smoke-desktop.mjs
 | 安装包 | 通过 NSIS 外层和内部解压校验。中文带空格目录运行，应用、资源包和两个媒体程序与免安装版哈希一致。用同一临时作品库重启后保留批注、采用关系和混音，实测混音撤销与卷帘对比。未在干净机器执行安装、升级、卸载、真实通知点击或多 DPI 全矩阵测试 |
 | Agent | Codex 实际完成两段测试短片。文章交片格式已加约束，尚未重新在线验证。Claude Code、Antigravity 的真实派单与三方多轮合作仍待实测 |
 
-本机安装包 SHA-256 为 `1F40F9C543EA646B4383A7EB1608613E2966E38A4BF02C07F9065CC65214FFA0`。重新构建会生成新的哈希。
+本机 `v1.0（1.0.0）` 发布产物 SHA-256（同见 `release/SHA256SUMS.txt`）：
+- `FrameCraft-Setup-1.0.0-x64.exe`：`3D40BD0A9D7149A1018BF02C51902441A22239A3C150D245AAD391153E26599A`
+- `FrameCraft-1.0.0-win-x64.zip`：`2C714C575603FB73840B077E197EAC0633B68846664221F978511539E1BFB9A8`
+
+重新构建会生成新的哈希。
 
 ### 下一轮验收顺序
 
