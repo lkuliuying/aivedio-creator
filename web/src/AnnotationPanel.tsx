@@ -1,6 +1,7 @@
-// 右侧：批注列表 + 编辑器（设计稿 2、4.2、4.3）。
+// 右侧：批注列表 + 编辑器（广播监看分栏审定器）。
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { Check, Copy, SplitHorizontal } from '@phosphor-icons/react';
 import type { Actor, Annotation, AnnotationEditInput, AnnotationStatus, HistoryEntry, Region } from '../../shared/annotation.ts';
 import type { ProjectDetail } from '../../shared/api.ts';
 import type { PlaybackEngine } from './engine/PlaybackEngine.ts';
@@ -32,6 +33,7 @@ interface Props {
   onEdit: (a: Annotation, input: Omit<AnnotationEditInput, 'rev'>) => Promise<boolean>;
   onStatus: (a: Annotation, to: AnnotationStatus, note?: string) => Promise<boolean>;
   onCopy: (a: Annotation) => void;
+  copiedId?: string | null;
   taskPreview: { id: string; text: string } | null;
   /** 正在对比的批注 id */
   comparingId: string | null;
@@ -59,18 +61,39 @@ function editorKeys(save: () => void, cancel: () => void) {
 
 export function AnnotationPanel(p: Props) {
   const list = applyFilter(p.annotations, p.filter);
-  const counts = p.annotations.length;
+  const activeCount = applyFilter(p.annotations, 'active').length;
+  const fixedCount = applyFilter(p.annotations, 'fixed').length;
+  const totalCount = p.annotations.length;
 
   return (
-    <aside className="side">
+    <aside className="side" aria-label="批注清单与返修审定">
       <div className="side-head">
-        <strong>批注</strong>
-        <select value={p.filter} onChange={(e) => { p.onFilter(e.target.value as AnnotationFilter); e.currentTarget.blur(); }}>
+        <div className="side-filter-tabs" role="group" aria-label="批注快捷筛选">
+          {([
+            ['active', '待处理', activeCount],
+            ['fixed', '待验收', fixedCount],
+            ['all', '全部', totalCount],
+          ] as const).map(([key, label, count]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={p.filter === key}
+              onClick={() => p.onFilter(key)}
+            >
+              {label}
+              <span>{count}</span>
+            </button>
+          ))}
+        </div>
+        <select
+          aria-label="更多状态筛选"
+          value={p.filter}
+          onChange={(e) => { p.onFilter(e.target.value as AnnotationFilter); e.currentTarget.blur(); }}
+        >
           {(Object.keys(FILTER_LABELS) as AnnotationFilter[]).map((f) => (
             <option key={f} value={f}>{FILTER_LABELS[f]}</option>
           ))}
         </select>
-        <span className="muted small">{list.length} / {counts}</span>
       </div>
       <ul className="ann-list">
         {p.listError && <li className="error small">批注读取失败：{p.listError}</li>}
@@ -80,6 +103,9 @@ export function AnnotationPanel(p: Props) {
               <span className="dot" style={{ background: STATUS_COLORS[a.status] }} title={STATUS_LABELS[a.status]} />
               <span className="mono small">{fmtSpan(a.time)}</span>
               <span className="ann-text">{a.text}</span>
+              <span className="ann-status-pill" style={{ ['--tag-color' as string]: STATUS_COLORS[a.status] }}>
+                {STATUS_LABELS[a.status]}
+              </span>
             </button>
           </li>
         ))}
@@ -264,14 +290,27 @@ function AnnotationEditor(props: Props & { a: Annotation }) {
       )}
 
       <div className="row">
-        <button className="primary" onClick={() => props.onCopy(a)}>复制为任务书</button>
+        <button className="primary" onClick={() => props.onCopy(a)}>
+          <span className="label-stack">
+            <span data-hidden={props.copiedId === a.id ? 'true' : 'false'}>
+              <Copy size={13} />复制为任务书
+            </span>
+            <span data-hidden={props.copiedId === a.id ? 'false' : 'true'}>
+              <Check size={13} />已复制
+            </span>
+          </span>
+        </button>
         {a.shots.before && (
           <button
             className={props.comparingId === a.id ? 'active' : undefined}
             onClick={() => props.onCompare(a)}
             title="改前截图盖在当前画面上，拖动分界线对比；按住 C 看改前"
           >
-            {props.comparingId === a.id ? '退出对比' : '对比改前'}
+            <SplitHorizontal size={13} />
+            <span className="label-stack">
+              <span data-hidden={props.comparingId === a.id ? 'true' : 'false'}>对比改前</span>
+              <span data-hidden={props.comparingId === a.id ? 'false' : 'true'}>退出对比</span>
+            </span>
           </button>
         )}
       </div>
@@ -293,13 +332,14 @@ function AnnotationEditor(props: Props & { a: Annotation }) {
       )}
 
       <div className="row">
-        {actions.map((act) =>
-          act.askNote ? (
-            <button key={act.to} onClick={() => setReturning('')}>{act.label}</button>
+        {actions.map((act) => {
+          const cls = act.to === 'accepted' ? 'btn-ok' : act.to === 'returned' ? 'btn-danger' : act.to === 'fixed' ? 'primary' : undefined;
+          return act.askNote ? (
+            <button key={act.to} className={cls} onClick={() => setReturning('')}>{act.label}</button>
           ) : (
-            <button key={act.to} onClick={() => void props.onStatus(a, act.to)}>{act.label}</button>
-          ),
-        )}
+            <button key={act.to} className={cls} onClick={() => void props.onStatus(a, act.to)}>{act.label}</button>
+          );
+        })}
       </div>
       {returning !== null && (
         <div className="return-box">
