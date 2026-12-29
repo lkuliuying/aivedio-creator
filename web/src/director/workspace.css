@@ -619,6 +619,20 @@
 .dd-preset-grid button small { font: 12px var(--vc-mono); color: var(--vc-ink-3); }
 .dd-preset-grid button[aria-pressed="true"] small { color: var(--vc-ink-2); }
 
+.dd-lyrics { display: grid; gap: 8px; }
+.dd-lyrics-summary {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border: 1px solid var(--vc-border);
+  border-radius: var(--vc-r-md);
+  background: var(--vc-bg-sidebar);
+}
+.dd-lyrics-summary b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.dd-lyrics-summary small { color: var(--vc-ink-3); font-variant-numeric: tabular-nums; }
+
 .dd-warning { color: var(--vc-crimson); font-size: 12px; }
 .dd-warning, .dd-path, .dd-sync { overflow-wrap: anywhere; user-select: text; }
 .dd-path, .dd-sync {

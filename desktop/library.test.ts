@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { cp, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { exists } from '../server/storage.ts';
 import type { ProjectPatch } from '../shared/desktop.ts';
-import { Library, sanitizeFolderName } from './library.ts';
+import { MAX_LYRICS_BYTES } from '../shared/lyrics.ts';
+import { Library, readLyricsFile, sanitizeFolderName } from './library.ts';
 import { ffmpeg } from './media.ts';
 
 // 所有写回、撤销与断链验证都只针对测试中创建的临时副本。
@@ -52,7 +53,7 @@ test('草稿、授权和进度按作品持久化；并发保存不会丢失任�
   assert.equal(first.position,1.5);
   assert.equal(first.grants[0].service,'图片工具');
   assert.deepEqual(second.grants,[]);
-  for (const field of ['source','location','id','jobs','versions','assets','live','updated','__proto__']) {
+  for (const field of ['source','location','id','jobs','versions','assets','lyrics','live','updated','__proto__']) {
     await assert.rejects(lib.patch(a.id,{[field]:'x'} as ProjectPatch), /保留字段/);
   }
   await assert.rejects(lib.patch(a.id,{selected:'abc'}),/版本/);
@@ -127,6 +128,91 @@ test('音频与视频导入独立副本；保留内置声音，新增音轨可�
   await lib.patch(p.id,{tracks:[{...track,gain:2}]});
   await assert.rejects(lib.patch(p.id,{tracks:[{...track,gain:2.1}]}),/音轨/);
   await assert.rejects(lib.patch(p.id,{tracks:[{...track,start:-1}]}),/音轨/);
+});
+
+test('歌曲 MV 保留歌词原件和时间轴，更换或移除后已交办任务仍使用交办时的副本', async t => {
+  const { root, file, lib } = await fixture(t);
+  const lyricsFile = join(root, '双语.LRC');
+  const original = Buffer.from('\uFEFF[ti:片头]\n[00:02.50]Morning\n[00:02.50]清晨', 'utf16le');
+  await writeFile(lyricsFile, original);
+  const p = await lib.create({ kind: 'music', title: '', file: join(file, 'song.mp3'), lyricsFile });
+  assert.equal(p.assets.length, 1);
+  assert.equal(p.lyrics?.name, '双语.LRC');
+  assert.equal(p.lyrics.format, 'lrc');
+  assert.equal(p.lyrics.meta?.title, '片头');
+  assert.equal(p.lyrics.timed, true);
+  assert.deepEqual(p.lyrics.lines, [{ start: 2.5, text: 'Morning', sub: '清晨' }]);
+  const ref = p.lyrics.path;
+  assert.match(ref, /^media\/[0-9a-f-]{36}\.lrc$/);
+  await rm(lyricsFile);
+  assert.deepEqual(await readFile(join(p.location!, ref)), original);
+  const restart = new Library(lib.root);
+  assert.deepEqual((await restart.get(p.id)).lyrics, p.lyrics);
+  const work = await restart.prepare(p.id, 'first');
+  assert.deepEqual(await readFile(join(work, ref)), original);
+  await writeFile(join(work, ref), '任务内的改动');
+
+  const plain = join(root, '新版.txt');
+  await writeFile(plain, '新版\n第二句');
+  const next = await restart.setLyrics(p.id, plain);
+  assert.equal(next.lyrics?.timed, false);
+  assert.equal(next.lyrics.lines.length, 2);
+  assert.notEqual(next.lyrics.path, ref);
+  const queued = await restart.prepare(p.id, 'queued', { jobId: 'first' }, p);
+  assert.deepEqual(await readFile(join(queued, ref)), original);
+  assert.equal(await exists(join(queued, next.lyrics.path)), false);
+  const current = await restart.prepare(p.id, 'current');
+  assert.equal(await readFile(join(current, next.lyrics.path), 'utf8'), '新版\n第二句');
+
+  await rm(join(p.location!, next.lyrics.path));
+  assert.deepEqual((await lib.get(p.id)).missing, [next.lyrics.path]);
+  const cleared = await lib.clearLyrics(p.id);
+  assert.equal(cleared.missing, undefined);
+  assert.equal('lyrics' in await restart.get(p.id), false);
+  assert.equal(await readFile(plain, 'utf8'), '新版\n第二句');
+  await lib.setLyrics(p.id, plain);
+  const without = await lib.prepare(p.id, 'before-import', undefined, cleared);
+  assert.equal((await readdir(join(without, 'media'))).length, 1);
+});
+
+test('歌词选择与落盘都校验路径、格式、大小和内容，导入失败不污染工程', async t => {
+  const { root, file, lib } = await fixture(t);
+  const lyricsFile = join(root, '歌词.txt');
+  const input = { kind: 'music' as const, title: '歌曲', file: join(file, 'song.mp3'), lyricsFile };
+  await writeFile(lyricsFile, '词');
+  await assert.rejects(lib.create({ ...input, kind: 'narration' }), /仅歌曲 MV/);
+  assert.equal((await readLyricsFile(lyricsFile)).parsed.lines[0].text, '词');
+  await writeFile(lyricsFile, ' \n ');
+  await assert.rejects(lib.create(input), /没有可识别/);
+  assert.deepEqual(await readdir(lib.root), []);
+
+  await writeFile(lyricsFile, '第一版');
+  const p = await lib.create(input);
+  const media = join(p.location!, 'media');
+  const before = await readdir(media);
+  const project = join(p.location!, 'project.json');
+  const saved = await readFile(project);
+  const junction = join(root, '联接.lrc');
+  await symlink(file, junction, 'junction');
+  await assert.rejects(lib.setLyrics(p.id, 'relative.lrc'), /本机歌词文件/);
+  await assert.rejects(lib.setLyrics(p.id, junction), /符号链接/);
+  await assert.rejects(lib.setLyrics(p.id, file), /普通文件/);
+  await assert.rejects(lib.setLyrics(p.id, input.file), /不支持的歌词格式/);
+  await writeFile(lyricsFile, '');
+  await assert.rejects(lib.setLyrics(p.id, lyricsFile), /没有可识别/);
+  await writeFile(lyricsFile, Buffer.alloc(MAX_LYRICS_BYTES + 1, 'a'));
+  await assert.rejects(lib.setLyrics(p.id, lyricsFile), /2 MB/);
+  assert.deepEqual(await readFile(project), saved);
+  assert.deepEqual(await readdir(media), before);
+
+  await writeFile(lyricsFile, Buffer.alloc(MAX_LYRICS_BYTES, 'a'));
+  assert.equal((await readLyricsFile(lyricsFile)).bytes.length, MAX_LYRICS_BYTES);
+  const outside = join(root, '工作区之外');
+  await mkdir(outside);
+  await rename(media, join(p.location!, '原媒体'));
+  await symlink(outside, media, 'junction');
+  await assert.rejects(lib.setLyrics(p.id, lyricsFile), /联接/);
+  assert.deepEqual(await readdir(outside), []);
 });
 
 test('各版分镜单独保存，切换时尊重显式提交的分镜和混音，包括空数组', async t => {

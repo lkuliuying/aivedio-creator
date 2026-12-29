@@ -76,6 +76,15 @@ export type AgentInfo = {
   defaultModel?: string;
 };
 export type Kind = 'music'|'narration'|'article'|'idea'|'linked'|'video';
+export type LyricFormat = 'lrc' | 'srt' | 'vtt' | 'ass' | 'txt';
+export type LyricLine = { start?: number; end?: number; text: string; sub?: string };
+export type LyricsMeta = { title?: string; artist?: string; album?: string; offsetMs?: number };
+export type LyricsData = {
+  name: string; path: string; format: LyricFormat; timed: boolean; lines: LyricLine[]; meta?: LyricsMeta;
+};
+export type LyricsPreview = Pick<LyricsData, 'path' | 'name' | 'format' | 'timed'> & {
+  lineCount: number; titleHint?: string;
+};
 export type Role = { agent: AgentId; role: string };
 export type TrackKind = 'original'|'voice'|'music'|'ambience'|'effect';
 export type Asset = {id:string; name:string; path:string; type:'video'|'audio'|'image'; duration?:number; hasAudio?:boolean};
@@ -114,6 +123,7 @@ export type Project = {
   agentModels?:AppSettings['agentDefaults'];
   id:string; title:string; kind:Kind; brief:string; created:number; updated:number;
   source?:string; location?:string; missing?:string[]; live?:string; legacy?:boolean;
+  lyrics?:LyricsData;
   assets:Asset[]; tracks:Track[]; versions:Version[]; selected?:string; jobs:Job[]; marks:Mark[];
   team:Role[]; autonomy:'ask'|'key'|'auto'; grants:Grant[];
   position:number; shots:Shot[]; stage:'idea'|'sample'|'film'|'approved';
@@ -127,7 +137,7 @@ export function appendTrack(p:Project, added:Track):Track[] {
   if (!source || added.assetId === source.id) return [added];
   return [{id:crypto.randomUUID(),assetId:source.id,kind:'original',gain:1,muted:false,start:0},added];
 }
-export type CreateInput = {title:string; kind:Kind; brief?:string; file?:string; copy?:boolean; saveDir?:string};
+export type CreateInput = {title:string; kind:Kind; brief?:string; file?:string; lyricsFile?:string; copy?:boolean; saveDir?:string};
 export type SyncPlan = {files:string[]; conflicts:string[]; backup?:string};
 export type TaskInput = {
   mode?:'crew';
@@ -149,6 +159,9 @@ export type StudioApi = {
   settings():Promise<AppSettings>;
   updateSettings(patch:Partial<AppSettings>):Promise<AppSettings>;
   pick(kind:'folder'|'audio'|'media'|'video'):Promise<string|null>;
+  pickLyrics():Promise<LyricsPreview|null>;
+  setLyrics(id:string):Promise<Project|null>;
+  clearLyrics(id:string):Promise<Project>;
   pickFolder(title?:string, defaultPath?:string):Promise<string|null>;
   pickAttachments(id:string):Promise<AttachmentRef[]>;
   stageAttachment(id:string, input:StagedAttachmentInput):Promise<AttachmentRef>;

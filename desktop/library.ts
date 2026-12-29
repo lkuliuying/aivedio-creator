@@ -4,7 +4,8 @@ import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path
 import { finite, readConfig } from '../server/config.ts';
 import { createTimelineReader } from '../server/projects.ts';
 import { atomicWrite, exists, serialized } from '../server/storage.ts';
-import type { Asset, CreateInput, Project, ProjectPatch, SyncPlan, Track, TrackKind, Version } from '../shared/desktop.ts';
+import type { Asset, CreateInput, LyricsData, Project, ProjectPatch, SyncPlan, Track, TrackKind, Version } from '../shared/desktop.ts';
+import { decodeLyricBytes, detectLyricFormat, MAX_LYRICS_BYTES, parseLyrics } from '../shared/lyrics.ts';
 import { checked, copyTree, inside, manifest, parentBaseline, restoreSource, segment, syncSource } from './library-files.ts';
 import { probe, type MediaInfo } from './media.ts';
 import { AGENT_EFFORTS, MODEL_NAME_RE, appendTrack, type AgentId } from '../shared/desktop.ts';
@@ -128,6 +129,41 @@ async function importFile(dir: string, file: string) {
     await rm(dest, {force:true});
     throw error;
   }
+}
+
+async function readLyricsSource(sourceFile: string) {
+  if (typeof sourceFile !== 'string' || !isAbsolute(sourceFile)) throw Error('请选择本机歌词文件');
+  const info = await lstat(sourceFile);
+  if (!info.isFile()) throw Error('歌词必须是普通文件，不支持文件夹或符号链接');
+  const format = detectLyricFormat(sourceFile);
+  if (info.size > MAX_LYRICS_BYTES) throw Error('歌词文件不能超过 2 MB');
+  const bytes = await readFile(sourceFile);
+  if (bytes.length > MAX_LYRICS_BYTES) throw Error('歌词文件不能超过 2 MB');
+  return { bytes, format };
+}
+
+// 选择时仅预检。落盘时重新校验，并保存本次解析的同一份字节，保留原编码。
+export async function readLyricsFile(sourceFile: string) {
+  const { bytes, format } = await readLyricsSource(sourceFile);
+  return { bytes, parsed: parseLyrics(decodeLyricBytes(bytes), format) };
+}
+
+async function importLyricsFile(dir: string, sourceFile: string): Promise<LyricsData> {
+  const { bytes, parsed } = await readLyricsFile(sourceFile);
+  const name = basename(sourceFile);
+  const path = 'media/' + randomUUID() + name.slice(name.lastIndexOf('.')).toLowerCase();
+  const dest = await checked(dir, path);
+  await mkdir(dirname(dest), { recursive: true });
+  await atomicWrite(dest, bytes);
+  return { name, path, ...parsed };
+}
+
+export async function copyLyricsToWorkDir(dir: string, work: string, lyrics?: LyricsData) {
+  if (!lyrics?.path?.startsWith('media/')) return;
+  const { bytes } = await readLyricsSource(await checked(dir, lyrics.path));
+  const dest = await checked(work, lyrics.path);
+  await mkdir(dirname(dest), { recursive: true });
+  await atomicWrite(dest, bytes);
 }
 
 async function readLegacy(p: Project, root: string) {
@@ -315,6 +351,7 @@ export class Library {
   private async status(p: Project, dir: string): Promise<Project> {
     const missing: string[] = [];
     const refs = new Set([...p.assets, ...p.versions].map(a => a.path));
+    if (p.lyrics?.path) refs.add(p.lyrics.path);
     if (p.legacy) refs.add('source/' + configPath);
     if (p.live) refs.add('source/' + p.live);
     const disconnected = p.source && !await validSource(p.source).catch(() => false);
@@ -383,8 +420,9 @@ export class Library {
   }
 
   async create(input: CreateInput): Promise<Project> {
-    const { kind, file, saveDir } = input;
+    const { kind, file, saveDir, lyricsFile } = input;
     if (!kinds.includes(kind)) throw Error('不支持的作品类型');
+    if (lyricsFile !== undefined && kind !== 'music') throw Error('仅歌曲 MV 支持创建时导入歌词');
     if (!file && !['idea','article'].includes(kind)) throw Error('请选择素材或工程目录');
     const now = Date.now();
     const p: Project = {id:randomUUID(), title:input.title.trim(), kind, brief:input.brief ?? '',
@@ -411,6 +449,7 @@ export class Library {
         if (asset.type === 'audio') p.tracks.push(track(asset, 'original'));
         p.title ||= basename(file, extname(file));
       }
+      if (lyricsFile !== undefined) p.lyrics = await importLyricsFile(dir, lyricsFile);
       applyPatch(p, {});
       return await this.save(p, dir);
     } catch (error) {
@@ -421,11 +460,11 @@ export class Library {
     }
   }
 
-  async update(id: string, fn: (p: Project) => void | Promise<void>): Promise<Project> {
+  async update(id: string, fn: (p: Project, dir: string) => void | Promise<void>): Promise<Project> {
     if (!projectId.test(id)) throw Error('无效的作品编号');
     return serialized('library-project:' + id, async () => {
       const { project: p, dir } = await this.record(id);
-      await fn(p);
+      await fn(p, dir);
       p.updated = Math.max(Date.now(), p.updated + 1);
       return this.save(p, dir);
     });
@@ -433,6 +472,18 @@ export class Library {
 
   async patch(id: string, values: ProjectPatch) {
     return this.update(id, p => applyPatch(p, values));
+  }
+
+  // 已交办的任务可能还要复制交办时的原件，更换和移除只改变当前工程引用。
+  async setLyrics(id: string, sourceFile: string): Promise<Project> {
+    return this.update(id, async (p, dir) => {
+      if (p.kind !== 'music' && !p.lyrics) throw Error('仅歌曲 MV 支持导入歌词');
+      p.lyrics = await importLyricsFile(dir, sourceFile);
+    });
+  }
+
+  async clearLyrics(id: string): Promise<Project> {
+    return this.update(id, p => { delete p.lyrics; });
   }
 
   async addAsset(id: string, source: string): Promise<Asset> {
@@ -488,7 +539,7 @@ export class Library {
     });
   }
 
-  async prepare(id: string, jobId: string, handoff?: Pick<Version, 'jobId'>): Promise<string> {
+  async prepare(id: string, jobId: string, handoff?: Pick<Version, 'jobId'>, snapshot?: Pick<Project, 'lyrics'>): Promise<string> {
     const { project: p, dir } = await this.record(id);
     const task = await checked(dir, 'jobs/' + segment(jobId));
     const work = join(task, 'work');
@@ -512,6 +563,7 @@ export class Library {
       await mkdir(dirname(dest), { recursive: true });
       await copyFile(await checked(dir, asset.path), dest);
     }
+    await copyLyricsToWorkDir(dir, work, (snapshot ?? p).lyrics);
     return work;
   }
 

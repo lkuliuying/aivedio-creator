@@ -5,7 +5,7 @@ import { assignmentModel } from './assignment.ts';
 import { acceptProposal, type Approval } from './proposals.ts';
 import type { Assignment, Crew, CrewAction, CrewStep } from '../shared/crew.ts';
 import { blockedSteps } from '../shared/crew.ts';
-import type { Library } from './library.ts';
+import { copyLyricsToWorkDir, type Library } from './library.ts';
 import type { runAgent } from './agents.ts';
 import { checked, segment } from './library-files.ts';
 import { validateAttachmentRefs, copyAttachmentsToWorkDir } from './attachments.ts';
@@ -276,6 +276,7 @@ export class CrewDirector {
         const root='discussions/crew/'+segment(s.id);
         const cwd=await checked(dir,root);
         await mkdir(cwd,{recursive:true});
+        await copyLyricsToWorkDir(dir,cwd,p.lyrics);
         const images:string[]=[],files:string[]=[];
         for(const item of [j,...c.steps.filter(t=>t.kind==='note'&&(t.status==='done'||group.includes(t)))]) {
           if(!item.attachments?.length)continue;

@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, delimiter } from 'node:path';
 
@@ -15,8 +16,18 @@ export async function smokeEnvironment(home) {
       await writeFile(join(bin,name),'#!/usr/bin/env node\n('+standin.toString()+')('+JSON.stringify(name)+')',{mode:0o700});
     }
   }
-  const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>k.toLowerCase()!=='path'));
-  return {...env,PATH:bin+delimiter+process.env.PATH,VIDEOCUT_TEST_HOME:home};
+  // Startup also probes the third CLI. Keep that lookup out of the user's installation and profile.
+  const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^(path|appdata|localappdata|userprofile|electron_run_as_node)$/i.test(k)));
+  if(process.platform==='win32'){
+    env.USERPROFILE=home;
+    env.APPDATA=join(home,'AppData','Roaming');
+    env.LOCALAPPDATA=join(home,'AppData','Local');
+    await mkdir(env.APPDATA,{recursive:true});
+    await mkdir(env.LOCALAPPDATA,{recursive:true});
+  }
+  const path=process.env.PATH.split(delimiter).filter(dir=>!existsSync(join(dir.replace(/^"(.*)"$/, '$1'),
+    process.platform==='win32' ? 'agy.exe' : 'agy')));
+  return {...env,PATH:[bin,...path].join(delimiter),VIDEOCUT_TEST_HOME:home};
 }
 
 function standin(agent) {

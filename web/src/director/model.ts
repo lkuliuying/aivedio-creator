@@ -1,4 +1,4 @@
-import type { AgentId, Job, Kind, Project, ProjectPatch, Track, TrackKind, Version } from '../../../shared/desktop.ts';
+import type { AgentId, Job, Kind, LyricsData, LyricsPreview, Project, ProjectPatch, Track, TrackKind, Version } from '../../../shared/desktop.ts';
 
 export const kinds: Record<Kind, string> = {
   music: '歌曲 MV', narration: '已有旁白', article: '文章改编', idea: '一句灵感', linked: '已有工程', video: '视频',
@@ -21,6 +21,10 @@ export const running = (job: Job) => ['queued', 'running'].includes(job.status);
 export const selected = (p: Project) => p.versions.find(v => v.id === p.selected);
 export const linked = (p:Project) => p.source && !p.source.replaceAll('\\','/').endsWith('/' + p.id + '/source');
 export const basename = (path: string) => path.split(/[/\\]/).pop() || path;
+export function lyricsSummary(lyrics: LyricsData | LyricsPreview) {
+  const count = 'lineCount' in lyrics ? lyrics.lineCount : lyrics.lines.length;
+  return `${count} 句 · ${lyrics.timed ? '带时间轴' : '纯文本'} · ${lyrics.format.toUpperCase()}`;
+}
 export const stamp = (version: Version) =>
   [version.width && version.height ? version.width + ' × ' + version.height : '',
     version.fps ? Number(version.fps.toFixed(2)) + ' fps' : '',
@@ -30,7 +34,7 @@ export type Run = <T>(task: () => Promise<T>, message?: string) => Promise<T | u
 export type Common = {
   project: Project;
   patch: (values: ProjectPatch) => Promise<Project | undefined>;
-  update: (task: () => Promise<Project>) => Promise<Project | undefined>;
+  update: (task: () => Promise<Project | null>) => Promise<Project | undefined>;
   run: Run;
 };
 export function sessionFor(p: Project, agent:AgentId) {

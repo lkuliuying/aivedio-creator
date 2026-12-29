@@ -6,7 +6,7 @@ import type { Asset, Job, Project, Track, Version } from '../shared/desktop.ts';
 import { copyAttachmentsToWorkDir } from './attachments.ts';
 import { parseDelivery } from './brief.ts';
 import type { Jobs } from './jobs.ts';
-import type { Library } from './library.ts';
+import { copyLyricsToWorkDir, type Library } from './library.ts';
 import { checked, editable, manifest, segment } from './library-files.ts';
 import { mix, reviewFrames, type Reporter } from './media.ts';
 import type { Scene } from './render.ts';
@@ -110,10 +110,11 @@ export class CrewMedia {
     const review = step.kind === 'review';
     const root = 'jobs/'+segment(step.id);
     const work = review ? root : root+'/work';
-    const cwd = making ? await library.prepare(p.id, step.id, ref ?? {}) : await checked(dir, work);
+    const cwd = making ? await library.prepare(p.id, step.id, ref ?? {}, p) : await checked(dir, work);
     if (!making) {
       await mkdir(dirname(cwd),{recursive:true});
       await mkdir(cwd);
+      await copyLyricsToWorkDir(dir,cwd,p.lyrics);
     }
     const folder = await checked(cwd,'attachments/crew');
     await mkdir(folder,{recursive:true});

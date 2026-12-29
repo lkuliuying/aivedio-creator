@@ -139,8 +139,9 @@ export default function Director() {
     check(false);
   }, [run]);
 
-  const update = useCallback((task: () => Promise<Project>) => run(async () => {
+  const update = useCallback((task: () => Promise<Project | null>) => run(async () => {
     const changed = await task();
+    if (!changed) return;
     setProjects((all) => mergeProjects(all, [changed]));
     return changed;
   }), [run]);

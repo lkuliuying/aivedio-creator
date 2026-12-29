@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { AgentId, Job, Project, Version } from '../../../shared/desktop.ts';
-import { adopt, balanceTracks, currentShot, linked, mergeProjects, sessionFor } from './model.ts';
+import { adopt, balanceTracks, currentShot, linked, lyricsSummary, mergeProjects, sessionFor } from './model.ts';
+
+test('歌词摘要在新建预览和工程信息中按句数、时间轴与格式一致显示', () => {
+  const file = { name: '片段.lrc', path: 'media/test.lrc', format: 'lrc' as const, timed: true };
+  const preview = lyricsSummary({ ...file, lineCount: 1 });
+  assert.equal(preview, '1 句 · 带时间轴 · LRC');
+  assert.equal(lyricsSummary({ ...file, lines: [{ start: 1, text: '原文', sub: '译文' }] }), preview);
+  assert.equal(lyricsSummary({ ...file, timed: false, format: 'txt', lineCount: 2 }), '2 句 · 纯文本 · TXT');
+});
 
 test('自动混音突出配音，保留静音、零音量和每条音轨的起点', () => {
   const a = {id:'t',assetId:'a',kind:'voice' as const,start:1.25,gain:.8,muted:false};

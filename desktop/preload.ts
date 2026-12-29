@@ -8,6 +8,7 @@ const api:StudioApi = {
   list:()=>call('list'), agents:()=>call('agents'), sample:shotId=>call('sample',shotId),
   settings:()=>call('settings'), updateSettings:patch=>call('updateSettings',patch),
   pick:kind=>call('pick',kind), pickFolder:(title,defaultPath)=>call('pickFolder',title,defaultPath),
+  pickLyrics:()=>call('pickLyrics'), setLyrics:id=>call('setLyrics',id), clearLyrics:id=>call('clearLyrics',id),
   pickAttachments:id=>call('pickAttachments',id),
   stageAttachment:(id,input)=>call('stageAttachment',id,input),
   exportChat:id=>call('exportChat',id),

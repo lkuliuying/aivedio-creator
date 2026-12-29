@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Assignment, Crew, CrewDecision, CrewStep } from '../shared/crew.ts';
 import type { AgentId, Job, Project } from '../shared/desktop.ts';
+import { lyricsContext } from './brief.ts';
 
 type Target = NonNullable<Crew['redo']>;
 export const phases = {plan:'主创拟定方案',discuss:'收集剧组意见',direct:'主创安排分工',produce:'制作与合成',review:'审阅合成片',publish:'整理候选片'};
@@ -19,6 +20,7 @@ export function crewPrompt(p:Project, job:Job, step:CrewStep) {
     片名:p.title,创意:p.brief,阶段:c.stage,班底:c.team.filter(t=>p.team.some(m=>m.agent===t.agent)),
     导演要求:job.prompt,基准:p.versions.find(v=>v.id===job.base)?.label,起点:c.time,终点:c.end,
     镜头:c.shots,框选:c.rect,批注:p.marks.filter(m=>m.versionId===job.base),修订:c.revision,
+    歌词:lyricsContext(p.lyrics),
     导演决定与剧组交流:history.map(s=>({成员:s.agent??'导演',步骤:s.kind,要求:s.instruction,回复:s.reply?.slice(0,2000)})),
     进行中:c.steps.filter(s=>s.status==='running' && s.id!==step.id).map(s=>[s.kind,s.agent,s.instruction]),
     待决定:c.decision,本次成员:step.agent,本步要求:step.instruction,

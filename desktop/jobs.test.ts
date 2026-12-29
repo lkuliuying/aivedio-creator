@@ -53,6 +53,43 @@ async function clip(path: string, width = 64, audio = true) {
     '-c:v','libx264',path]);
 }
 
+test('讨论、比稿、制作及剧组每一步都能按提示词相对路径读取同一份歌词', async t => {
+  const raw = '[offset:+500]\n[00:00.80]Rain\n[00:00.80]雨声';
+  const calls: string[] = [];
+  const {root, lib, jobs, idle} = await fixture(t, async ({cwd, prompt, mode}) => {
+    const context = JSON.parse(prompt.split('\n').find(line => line.startsWith('{"片名"') && line.includes('"歌词"'))!);
+    assert.deepEqual(context.歌词, {
+      文件名:'雨.lrc', 相对路径:project.lyrics!.path, 格式:'lrc', 带时间轴:true, 句数:1, 内容:'[00:00.30] Rain / 雨声',
+    });
+    assert.equal(await readFile(join(cwd, context.歌词.相对路径), 'utf8'), raw);
+    calls.push(cwd);
+    if (prompt.includes('你是本作品主创')) return {text: JSON.stringify({
+      summary:'按时间轴分工', picture:{agent:'claude', instruction:'制作画面'},
+      sound:{agent:'codex', instruction:'保留原声'}, review:{agent:'codex', instruction:'复核字幕'},
+    })};
+    if (prompt.includes('核对实际合成画面')) return {text:'{"summary":"已复核","verdict":"approve"}'};
+    if (prompt.includes('只交新增的配音')) return {text:'{"summary":"保留原声","cues":[]}'};
+    if (mode === 'make') await clip(join(cwd, 'result.mp4'), 96, false);
+    return {text:'按雨声的起点切镜。'};
+  });
+  const lyricsFile = join(root, '雨.lrc');
+  await writeFile(lyricsFile, raw);
+  const project = await lib.create({kind:'music', title:'雨', file:join(import.meta.dirname,'demo/wind.wav'), lyricsFile});
+  const {id} = project;
+  await lib.patch(id, {autonomy:'auto', team:[{agent:'codex', role:'主创'}, {agent:'claude', role:'画面'}]});
+  const base = {agent:'codex', prompt:'按歌词安排镜头'} as const;
+  await jobs.start(id, {task:{...base, type:'chat'}});
+  await Promise.all((['codex','claude'] as const).map(agent =>
+    jobs.start(id, {task:{...base, agent, type:'chat', discussion:'parallel'}})));
+  await idle();
+  await jobs.start(id, {task:{...base, type:'make'}});
+  await idle();
+  await jobs.start(id, {task:{...base, type:'make', mode:'crew'}});
+  await idle();
+  for (const job of (await lib.get(id)).jobs) assert.equal(job.status, 'done', job.message);
+  assert.equal(new Set(calls).size, 8);
+});
+
 test('讨论记录与会话可继续，换成员或换作品不能沿用原会话', async t => {
   const session = randomUUID();
   const calls: Parameters<Runner>[0][] = [];
@@ -70,6 +107,7 @@ test('讨论记录与会话可继续，换成员或换作品不能沿用原会�
   assert.equal(first.session,session);
   assert.equal(calls[0].mode,'chat');
   assert.match(calls[0].prompt,/清晨林间避雨/);
+  assert.doesNotMatch(calls[0].prompt, /"歌词":/);
   await jobs.start(id,{task:{...task,session,prompt:'雨声保留吗？'}});
   await idle();
   assert.equal(calls[1].session,session);

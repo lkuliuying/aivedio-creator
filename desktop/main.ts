@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, protocol, session, shell, Tray } from 'electron';
-import { dirname, extname, join, resolve } from 'node:path';
+import { basename, dirname, extname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { access, lstat, mkdir, readFile, realpath, stat } from 'node:fs/promises';
 import { BRAND_APP_ID, BRAND_DISPLAY, BRAND_EN, BRAND_ZH, LEGACY_USER_DATA_NAME } from '../shared/brand.ts';
@@ -8,7 +8,8 @@ import { mistDefaults, mistPosition, mistShots } from '../shared/mist.ts';
 import { DEFAULT_THEME, THEME_SPECS, type ThemeChrome } from '../shared/themes.ts';
 import { streamMedia } from './stream.ts';
 import { createStudioServer } from '../server/server.ts';
-import { Library, sanitizeFolderName } from './library.ts';
+import { Library, readLyricsFile, sanitizeFolderName } from './library.ts';
+import { LYRIC_EXTENSIONS } from '../shared/lyrics.ts';
 import { Jobs } from './jobs.ts';
 import { createAgentBridge } from './agents.ts';
 import { ATTACHMENT_FILTERS, formatChatMarkdown, importAttachmentFromFile, stageAttachmentFromBytes } from './attachments.ts';
@@ -46,6 +47,7 @@ let tray:Tray|undefined;
 let quitting=false;
 const reviews=new Map<string,BrowserWindow>();
 const files=new Set<string>();
+const lyricsFiles=new Set<string>();
 const folders=new Set<string>();
 
 function titleBarOverlay(spec: ThemeChrome) {
@@ -163,6 +165,18 @@ const pick:StudioApi['pick']=async kind=>{
   }
   return file??null;
 };
+const pickLyrics:StudioApi['pickLyrics']=async ()=>{
+  const {canceled,filePaths}=await dialog.showOpenDialog(window,{
+    title:'选择歌词文件', properties:['openFile'],
+    filters:[{name:'歌词与字幕文件',extensions:LYRIC_EXTENSIONS.map(ext=>ext.slice(1))}],
+  });
+  const file=filePaths[0];
+  if(canceled||!file)return null;
+  const {parsed}=await readLyricsFile(file);
+  lyricsFiles.add(file);
+  return {path:file,name:basename(file),format:parsed.format,timed:parsed.timed,
+    lineCount:parsed.lines.length,titleHint:parsed.meta?.title || basename(file,extname(file))};
+};
 const pickFolder:StudioApi['pickFolder']=async (title, defaultPath)=>{
   const {filePaths}=await dialog.showOpenDialog(window,{
     title:title || '选择文件夹',
@@ -220,7 +234,12 @@ async function legacy(id:string){
 function bind(){
   const actions:Omit<StudioApi,'media'|'onChange'>={
     list:()=>library.list(),agents:checkAgents,
-    pick,pickFolder,sample,legacy,sound:(id,cue)=>jobs.sound(id,cue),
+    pick,pickFolder,pickLyrics,sample,legacy,sound:(id,cue)=>jobs.sound(id,cue),
+    async setLyrics(id){
+      const picked=await pickLyrics();
+      return picked ? library.setLyrics(id,picked.path) : null;
+    },
+    clearLyrics:id=>library.clearLyrics(id),
     settings:()=>settingsStore.load(),
     async updateSettings(patch:Partial<AppSettings>){
       if(patch.worksRoot && !folders.has(resolve(patch.worksRoot)) && resolve(patch.worksRoot)!==resolve(defaultWorksRoot)){
@@ -262,6 +281,7 @@ function bind(){
     },
     async create(input){
       if(input.file&&!files.has(input.file)) throw new Error('请通过文件选择器重新选择');
+      if(input.lyricsFile!==undefined&&!lyricsFiles.has(input.lyricsFile)) throw new Error('请通过文件选择器重新选择歌词文件');
       if(input.saveDir && !folders.has(resolve(input.saveDir)) && resolve(input.saveDir)!==resolve(library.root)){
         throw new Error('请通过文件夹选择器选择保存位置');
       }

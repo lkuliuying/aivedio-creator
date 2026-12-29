@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft, ArrowRight, CaretDown, FileText, FilmStrip, FolderOpen, Lightbulb,
-  Microphone, MusicNotes, PencilSimple, Waveform,
+  Microphone, MusicNotes, PencilSimple, TextAlignLeft, Waveform, X,
 } from '@phosphor-icons/react';
-import type { Kind, Project } from '../../../../shared/desktop.ts';
-import { basename, kinds, type Run } from '../../director/model.ts';
-import { Dialog, DialogCloseButton } from '../../director/ui.tsx';
+import type { Kind, LyricsPreview, Project } from '../../../../shared/desktop.ts';
+import { basename, kinds, lyricsSummary, type Run } from '../../director/model.ts';
+import { Dialog, DialogCloseButton, IconButton } from '../../director/ui.tsx';
 import { creationTitle } from './creationTitle.ts';
 import styles from './CreateDialog.module.css';
 
@@ -25,7 +25,7 @@ const headings = {
   idea: '你想拍什么？', music: '想用哪首歌？', narration: '用哪段旁白？',
   article: '想改编哪篇文章？', linked: '导入工程目录', video: '导入单个视频',
 };
-type Draft = { title?: string; brief?: string; file?: string };
+type Draft = { title?: string; brief?: string; file?: string; lyrics?: LyricsPreview };
 
 function SaveLocation({ root, directory, change, run }: {
   root: string; directory?: string; change: (dir?: string) => void; run: Run;
@@ -62,14 +62,14 @@ export function Create({ initial, initialBrief = '', worksRoot, open, close, run
   const [busy, lock] = useState(false);
   const editor = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLButtonElement>(null);
-  const { title, brief = '', file } = drafts[kind] ?? {};
+  const { title, brief = '', file, lyrics } = drafts[kind] ?? {};
   const link = kind === 'linked';
   const importing = link || kind === 'video';
   const audio = kind === 'music' || kind === 'narration';
   const info = !importing && starts[kind];
   const fileLabel = link ? '选择工程目录' : kind === 'video' ? '选择视频文件' : starts[kind][1];
   const FileIcon = link ? FolderOpen : audio ? Waveform : FilmStrip;
-  const hint = file && !link ? basename(file).replace(/\.[^.]+$/, '') : creationTitle(brief);
+  const hint = file && !link ? basename(file).replace(/\.[^.]+$/, '') : lyrics?.titleHint || creationTitle(brief);
   const name = title?.trim() || hint;
   const valid = (link || !!name) && (importing || audio ? !!file : kind === 'idea' || !!brief.trim());
 
@@ -89,11 +89,16 @@ export function Create({ initial, initialBrief = '', worksRoot, open, close, run
     const path = await run(() => window.studio!.pick(link ? 'folder' : audio ? 'audio' : 'video'));
     if (path) update({ file: path });
   }
+  async function pickLyrics() {
+    const picked = await run(() => window.studio!.pickLyrics());
+    if (picked) update({ lyrics: picked });
+  }
   async function create() {
     if (!valid || busy) return;
     lock(true);
     const project = await run(() => window.studio!.create({
       title: name, kind, file, brief: importing ? '' : brief.trim(), copy: link && copy,
+      ...(kind === 'music' && lyrics ? { lyricsFile: lyrics.path } : {}),
       ...(saveDir ? { saveDir } : {}),
     }));
     lock(false);
@@ -133,6 +138,28 @@ export function Create({ initial, initialBrief = '', worksRoot, open, close, run
                   <ArrowRight />
                 </button>
               )}
+              {kind === 'music' && (lyrics ? (
+                <div className={styles.lyricsSelected}>
+                  <TextAlignLeft size={18} />
+                  <span title={lyrics.name}>
+                    <b>{lyrics.name}</b>
+                    <small>{lyricsSummary(lyrics)}</small>
+                  </span>
+                  <div className={styles.lyricsActions}>
+                    <button type="button" onClick={pickLyrics}>更换</button>
+                    <IconButton title="移除歌词" onClick={() => update({ lyrics: undefined })}><X /></IconButton>
+                  </div>
+                </div>
+              ) : (
+                <button type="button" className={styles.lyricsPicker} onClick={pickLyrics}>
+                  <TextAlignLeft size={18} />
+                  <span>
+                    <b>导入歌词（可选）</b>
+                    <small>支持 .lrc / .srt / .vtt / .ass / .txt</small>
+                  </span>
+                  <ArrowRight size={15} />
+                </button>
+              ))}
               {link && (
                 <div className={styles.modes} role="radiogroup" aria-label="选择加入方式">
                   <label>

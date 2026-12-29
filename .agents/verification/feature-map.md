@@ -4,7 +4,7 @@
 
 ## Baseline Preconditions
 - Pre-flight check: `pwsh -File .agents/verification/doctor.ps1`
-- Full mechanical gate: `npm test` (runs `typecheck:server`, `typecheck:web`, `typecheck:desktop`, `test:server`, `test:web`, `test:desktop`)
+- Full mechanical gate: `npm test` (runs `typecheck:server`, `typecheck:web`, `typecheck:desktop`, `test:shared`, `test:server`, `test:web`, `test:desktop`)
 - Desktop build check: `npm run desktop:build`
 - Demo backend (isolated fixtures): `npm run server:demo`
 - UI automation: `playwright-core` (installed in `devDependencies`) or AGY `browser` subagent against local Vite/server preview.
@@ -28,3 +28,9 @@
 - 记录 .dp-cell.first video 节点和暂停时的 currentTime。切换 .dd-views 内的画面、分镜、沉浸视图，收折左右栏并拖动两个分隔条后，原节点和时码保持不变。小窗 .dd-shots 四镜不裁切。
 - 对照当前版本 shots，检查 .dp-time 的镜头条和 .dp-cut 起点偏差不超过 1px。拖选 .dp-image 后，.dp-rect 归一化坐标误差小于 0.012。确认 .dp-wave-track canvas 有音频波形。
 - .dd-panels 切换对话、版本、声音、团队和批注。核对批注回跳、截帧、保存、草稿保留。用「交办方式与成员」展开「成员模型设置」，浮层应在 .dd-rail 内。使用隔离 CLI 替身验证拍板、插话、闭环叫停和比稿改派。
+
+## 歌曲 MV 歌词（Electron）
+
+- 运行 `node tools/smoke-create.mjs`，可用 `VIDEOCUT_SMOKE_DIR` 指定截图及 diagnostics.json 的保存目录。原生选择框由测试传入临时文件，IPC、解析和工程保存使用实际代码。
+- 从新建作品进入「歌曲 MV」。只选歌可以创建，只选歌词不可创建。核对「导入歌词（可选）」「更换」「移除歌词」及切换其他创作起点、导入已有作品再返回后的歌曲、歌词、创作要求和片名。
+- 点工作台 `.dd-title`，核对「作品信息与工程」的 `.dd-lyrics-summary`、取消更换、移除、重新导入与工程原件。检查清朗白和专业暗、1480×930、940×590 与最大化时的图文对齐、按钮可见性和溢出。

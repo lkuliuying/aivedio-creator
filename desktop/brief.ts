@@ -1,4 +1,5 @@
-import type { AttachmentType, Project, Shot, TaskInput } from '../shared/desktop.ts';
+import type { AttachmentType, LyricsData, Project, Shot, TaskInput } from '../shared/desktop.ts';
+import { formatLyricsForPrompt } from '../shared/lyrics.ts';
 
 const startingPoints = {
   music:'先分析歌曲的节拍、段落和歌词，围绕原声设计 MV，切镜不要改变既定歌曲时长。',
@@ -11,6 +12,14 @@ const startingPoints = {
 const attachmentTypeNames: Record<AttachmentType, string> = {
   image: '图片', audio: '音频', video: '视频', text: '文本',
 };
+export function lyricsContext(lyrics?: LyricsData) {
+  if (!lyrics) return undefined;
+  return {
+    文件名: lyrics.name, 相对路径: lyrics.path, 格式: lyrics.format, 带时间轴: lyrics.timed,
+    句数: lyrics.lines.length, 内容: formatLyricsForPrompt(lyrics),
+  };
+}
+
 export function brief(
   p: Project,
   task: TaskInput,
@@ -26,6 +35,7 @@ export function brief(
     片名:p.title,创意:p.brief,制作阶段:p.stage,职责:role,团队:p.team,此前讨论:previous,
     时刻:task.time,出点:task.end,框选:task.rect,镜头:base?.id===p.selected?p.shots:base?.shots??p.shots,选中版本:base?.label,画面时长:base?.duration,
     批注:p.marks.filter(m=>m.versionId===base?.id),素材:p.assets.map(a=>({名称:a.name,相对路径:a.path.replace(/^source\//,''),时长:a.duration,类别:a.type})),
+    歌词:lyricsContext(p.lyrics),
   };
   const attachmentSection = attachments?.length ? [
     '用户本轮附带参考文件（仅读取当前工作目录内的这些相对路径，不要访问目录外路径）：',

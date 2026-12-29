@@ -2,14 +2,14 @@ import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowClockwise, ArrowRight, ArrowsLeftRight, Check, FilmSlate, FolderOpen, Plus,
-  ShieldCheck, Star, X,
+  ShieldCheck, Star, TextAlignLeft, X,
 } from '@phosphor-icons/react';
 import type { AgentInfo, Project, SyncPlan, Version } from '../../../shared/desktop.ts';
 import { INLINE_REVEAL_VARIANTS } from '../lib/motion.ts';
 import { useShortcuts } from '../lib/shortcuts.ts';
 import crewStyles from '../features/crew/Crew.module.css';
 import type { Common } from './model.ts';
-import { agents, kinds, linked, running, selected, stages, stamp } from './model.ts';
+import { agents, kinds, linked, lyricsSummary, running, selected, stages, stamp } from './model.ts';
 import { Dialog, DialogCloseButton, IconButton, when } from './ui.tsx';
 
 const studio = window.studio!;
@@ -234,10 +234,36 @@ type Close = { close: () => void };
 export function ProjectDialog({ project: p, close, patch, run, sync, update }: Common & Close & { sync: () => void }) {
   const [title, rename] = useState(p.title);
   const [brief, write] = useState(p.brief);
+  const [lyricsBusy, setLyricsBusy] = useState(false);
+  const [lyricsNotice, setLyricsNotice] = useState('');
+  async function changeLyrics(action: 'set' | 'clear') {
+    setLyricsBusy(true);
+    setLyricsNotice('');
+    const changed = await update(() => action === 'set' ? studio.setLyrics(p.id) : studio.clearLyrics(p.id));
+    setLyricsBusy(false);
+    if (changed) setLyricsNotice(action === 'set' ? '已导入歌词' : '已移除歌词');
+  }
   return <Dialog title="作品信息与工程" subtitle={`${kinds[p.kind]} · ${stages[p.stage]}`} close={close}>
     <div className="dd-form">
       <label>作品名称<input value={title} onChange={e => rename(e.target.value)} /></label>
       <label>创作要求与简报<textarea rows={4} value={brief} onChange={e => write(e.target.value)} /></label>
+      {(p.kind === 'music' || p.lyrics) && <div className="dd-lyrics">
+        <div className="dd-between">
+          <div className="dd-row">
+            <span className="dd-help">歌词文件</span>
+            <small role="status">{lyricsNotice}</small>
+          </div>
+          <div className="dd-row">
+            <button disabled={lyricsBusy} onClick={() => changeLyrics('set')}>{p.lyrics ? '更换歌词' : '导入歌词'}</button>
+            {p.lyrics && <button className="dd-danger-ghost" disabled={lyricsBusy} onClick={() => changeLyrics('clear')}>移除</button>}
+          </div>
+        </div>
+        {p.lyrics && <div className="dd-lyrics-summary">
+          <TextAlignLeft size={18} />
+          <b title={p.lyrics.name}>{p.lyrics.name}</b>
+          <small>{lyricsSummary(p.lyrics)}</small>
+        </div>}
+      </div>}
       <div className="dd-between">
         <span className="dd-help">工作区工程目录</span>
         <button onClick={() => run(() => studio.reveal(p.id))}><FolderOpen />打开工作目录</button>

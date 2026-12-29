@@ -3,7 +3,7 @@ import { mkdir, copyFile, constants, unlink, readFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { atomicWrite, exists, serialized } from '../server/storage.ts';
 import { mistNote } from '../shared/mist.ts';
-import { Library } from './library.ts';
+import { copyLyricsToWorkDir, Library } from './library.ts';
 import { appendTrack } from '../shared/desktop.ts';
 import type { AgentId, AgentInfo, AppSettings, Asset, Job, LocalSound, OutputOptions, Project, Shot, TaskInput, Track, Version } from '../shared/desktop.ts';
 import { approvalIntent } from '../shared/proposals.ts';
@@ -253,8 +253,9 @@ export class Jobs {
     }
     const cwd=chat
       ? await checked(projectDir,chatRelDir)
-      : await this.library.prepare(p.id,job.id);
+      : await this.library.prepare(p.id,job.id,undefined,p);
     await mkdir(cwd,{recursive:true});
+    if(chat)await copyLyricsToWorkDir(projectDir,cwd,p.lyrics);
     signal.throwIfAborted();
     const targetRelDir=chat
       ? chatRelDir+'/attachments/'+segment(job.id)

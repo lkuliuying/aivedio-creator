@@ -44,6 +44,7 @@
     border: 0;
     font-size: 13px;
   }
+  .layout:has(.lyricsPicker, .lyricsSelected):has(.path) { height: 484px; }
   .sidebar {
     display: flex;
     flex-direction: column;
@@ -113,13 +114,46 @@
     gap: 12px;
     text-align: left;
   }
-  .picker:has(+ textarea) { flex-grow: 0; }
+  .content .picker:has(~ textarea) { flex-grow: 0; }
   .picker span { display: grid; gap: 4px; min-width: 0; }
   .picker svg:first-child { width: 20px; height: 20px; }
   .picker svg:last-child { margin-left: auto; }
   .picker b { font-size: 14px; }
   .content b { font-weight: 500; color: var(--vc-ink); }
   .content small { font-size: 12px; white-space: normal; }
+  .content :is(.lyricsPicker, .lyricsSelected) {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    min-height: 52px;
+    padding: 9px 16px;
+    text-align: left;
+    border: 1px dashed var(--vc-border);
+    border-radius: var(--vc-r-md);
+  }
+  .content .lyricsPicker:hover:enabled {
+    background: var(--vc-hover);
+    border-color: var(--vc-border-strong);
+  }
+  .content .lyricsSelected {
+    border-style: solid;
+    background: var(--vc-bg-sidebar);
+    color: var(--vc-ink);
+  }
+  :is(.lyricsPicker, .lyricsSelected) > svg:first-child { width: 18px; height: 18px; justify-self: center; }
+  .lyricsPicker > svg:last-child { width: 15px; height: 15px; }
+  :is(.lyricsPicker, .lyricsSelected) > span { display: grid; min-width: 0; line-height: 16px; }
+  :is(.lyricsPicker, .lyricsSelected) :is(b, small) {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  :is(.lyricsPicker, .lyricsSelected) b { font-size: 13px; }
+  :is(.lyricsPicker, .lyricsSelected) small { color: var(--vc-ink-3); font-variant-numeric: tabular-nums; }
+  .lyricsActions { display: flex; gap: 4px; }
+  .lyricsActions button { min-height: 28px; padding-inline: 8px; }
+  .lyricsActions button:last-child { width: 28px; padding: 0; }
   .modes {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
