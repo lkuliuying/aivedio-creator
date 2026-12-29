@@ -45,7 +45,7 @@ export function ModelPicker({
     ? `CLI 默认（${defaultModel}）`
     : checking
       ? '正在检测模型…'
-      : '留空使用 CLI 默认，或输入模型 ID';
+      : '留空用 CLI 默认模型';
 
   return (
     <div>

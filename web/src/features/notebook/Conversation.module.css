@@ -294,11 +294,13 @@
     grid-template-columns: minmax(0, 1fr);
     padding: 12px;
   }
-  .models > small { line-height: 1.5; font-size: 12px; color: var(--vc-ink-2); overflow-wrap: anywhere; }
+  .models > small, .modeHelp small { line-height: 1.5; font-size: 12px; color: var(--vc-ink-2); overflow-wrap: anywhere; }
+  .modeHelp { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .modeHelp button { flex: none; border-radius: var(--vc-r-sm); }
   .modelHeading { justify-content: space-between; }
-  .recipients + .modelHeading { border-top: 1px solid var(--vc-border); padding-top: 8px; }
+  .memberRow + .modelHeading { border-top: 1px solid var(--vc-border); padding-top: 8px; }
   .modelHeading strong { font-size: 13px; font-weight: 600; }
-  .modelHeading button, .location .retry {
+  .modeHelp button, .modelHeading button, .location .retry {
     background: transparent;
     border: 0;
     padding: 2px 4px;
@@ -308,7 +310,7 @@
     cursor: pointer;
   }
   .modelHeading .retry, .location .retry { color: var(--vc-crimson); }
-  .modelHeading button:hover, .location .retry:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .modeHelp button:hover, .modelHeading button:hover, .location .retry:hover { text-decoration: underline; text-underline-offset: 3px; }
   .modes {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -317,7 +319,18 @@
     border-radius: 9px;
     background: var(--vc-groove);
   }
-  .recipients { display: flex; gap: 4px; flex-wrap: wrap; }
+  .memberRow, .recipients { display: flex; gap: 4px; flex-wrap: wrap; }
+  .addMember {
+    gap: 4px;
+    height: 28px;
+    padding: 0 8px;
+    border: 1px dashed var(--vc-border-strong);
+    border-radius: var(--vc-r-sm);
+    background: transparent;
+    color: var(--vc-ink-2);
+    font-size: 12px;
+  }
+  .addMember:hover:not(:disabled) { border-style: solid; background: var(--vc-hover); color: var(--vc-ink-hover); }
   .modes button, .recipients button {
     padding: 4px 6px;
     min-height: 28px;
@@ -325,7 +338,7 @@
     cursor: pointer;
     color: var(--vc-ink-2);
     background: transparent;
-    border-radius: 5px;
+    border-radius: var(--vc-r-sm);
     border: 1px solid transparent;
   }
   .modes button[aria-pressed="true"], .recipients button[aria-pressed="true"] {

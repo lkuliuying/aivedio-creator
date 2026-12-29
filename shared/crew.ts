@@ -1,4 +1,17 @@
-import type { AgentId, Asset, AttachmentRef, Project, Role, Shot, Track, Version } from './desktop.ts';
+import type { AgentId, AgentInfo, Asset, AttachmentRef, Project, Role, Shot, Track, Version } from './desktop.ts';
+
+export function defaultRoleFor(agent: AgentId) {
+  return { codex: '制作', claude: '画面', agy: '分镜' }[agent];
+}
+
+export function sampleTeam(agents: readonly Pick<AgentInfo, 'id' | 'available'>[]): Role[] {
+  const ready = agents.filter(info => info.available).map(info => info.id);
+  const lead = ready.includes('codex') ? 'codex' : ready[0] ?? 'codex';
+  return [
+    { agent: lead, role: '主创' },
+    ...ready.filter(id => id !== lead).map(agent => ({ agent, role: defaultRoleFor(agent) })),
+  ];
+}
 
 export type CrewKind = 'plan' | 'discuss' | 'direct' | 'picture' | 'sound' | 'review' | 'note' | 'decision';
 export type CrewStep = {

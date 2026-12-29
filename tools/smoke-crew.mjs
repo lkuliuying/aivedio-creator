@@ -1,4 +1,5 @@
 import { strict as assert } from 'node:assert';
+import { EFFORT_LABELS } from '../shared/desktop.ts';
 
 // The caller launches Electron with isolated storage and local, deterministic CLI stand-ins.
 export async function exerciseCrew(page, snap) {
@@ -21,6 +22,7 @@ export async function exerciseCrew(page, snap) {
   const button = (name, scope = page) => scope.getByRole('button', { name, exact: true });
   const input = page.getByRole('textbox', { name:'导演要求', exact:true });
   const picker = button('交办方式与成员');
+  const effort = name => page.getByRole('combobox', { name:name + ' 思考强度', exact:true });
   const composer = page.locator('.dd-compose');
   const workModes = composer.getByRole('group', { name:'工作模式' });
   const card = job => page.locator('[data-proposal="' + job.id + '"]');
@@ -71,19 +73,33 @@ export async function exerciseCrew(page, snap) {
   };
   const selected = sample.selected;
   const versions = sample.versions.length;
-  await page.evaluate(id => window.studio.patch(id, {
-    team:[{ agent:'codex', role:'主创' }, { agent:'claude', role:'画面' }], autonomy:'auto',
-  }), id);
+  const team = [{ agent:'codex', role:'主创' }, { agent:'claude', role:'画面' }];
+  assert.deepEqual(sample.team.slice(0, 2), team, '新示例应自动加入已检测到的主创和画面成员');
+  // Reopen a single-member work, then rebuild the crew using only the composer.
+  await page.evaluate(id => window.studio.patch(id, { team:[{ agent:'codex', role:'主创' }], autonomy:'auto' }), id);
   await open();
-  assert.match(await picker.textContent(), /剧组协作.*Codex/);
   assert.equal(await button('讨论', workModes).getAttribute('aria-pressed'), 'true');
-  await button('交办方式与成员', composer).click();
+  await picker.click();
+  for (const name of ['剧组协作', '并行比稿']) assert.ok(await button(name).isDisabled());
+  await button('+ Claude Code').click();
+  await effort('Claude Code').waitFor();
+  for (const name of ['剧组协作', '并行比稿']) assert.ok(await button(name).isEnabled());
+  assert.deepEqual((await project()).team, team);
+  assert.match(await picker.textContent(), /剧组协作.*Codex/);
   const model = page.getByLabel('Codex 模型', { exact:true });
   await model.fill('smoke-codex');
   await model.press('Tab');
   await wait(p => p.agentModels?.codex?.model === 'smoke-codex', '未能保存手动选择的模型');
+  const list = page.getByRole('listbox');
+  await effort('Codex').click();
+  await list.waitFor();
+  await page.keyboard.press('Escape');
+  await list.waitFor({ state:'hidden' });
+  assert.ok(await model.isVisible(), '退出强度菜单时不应关闭成员设置');
   for (const [agent, name, level] of [['codex','Codex','high'], ['claude','Claude Code','medium']]) {
-    await page.getByLabel(name + ' 思考强度', { exact:true }).selectOption(level);
+    await effort(name).click();
+    await page.getByRole('option', { name:EFFORT_LABELS[level], exact:true }).click();
+    await list.waitFor({ state:'hidden' });
     await wait(p => p.agentModels?.[agent]?.effort === level, name + ' 的模型偏好未保存');
   }
   await snap('crew-models');

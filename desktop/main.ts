@@ -3,6 +3,7 @@ import { dirname, extname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { access, lstat, mkdir, readFile, realpath, stat } from 'node:fs/promises';
 import { BRAND_APP_ID, BRAND_DISPLAY, BRAND_EN, BRAND_ZH, LEGACY_USER_DATA_NAME } from '../shared/brand.ts';
+import { sampleTeam } from '../shared/crew.ts';
 import { mistDefaults, mistPosition, mistShots } from '../shared/mist.ts';
 import { DEFAULT_THEME, THEME_SPECS, type ThemeChrome } from '../shared/themes.ts';
 import { streamMedia } from './stream.ts';
@@ -111,6 +112,9 @@ const { detectAgents, runAgent } = createAgentBridge(undefined, {
 });
 let detected: Awaited<ReturnType<typeof detectAgents>> = [];
 let detecting: ReturnType<typeof detectAgents>|undefined;
+function checkAgents(){
+  return detecting ??= refreshAgents().finally(()=>{detecting=undefined});
+}
 async function refreshAgents(){
   const list=await detectAgents();
   const agy=list.find(info=>info.id==='agy' && info.available);
@@ -181,7 +185,9 @@ async function cover(p:Project){
 }
 async function sample(shotId?:string){
   const p=await library.create({kind:'linked',...mistDefaults,file:join(assets,'demo'),copy:true});
+  const team = sampleTeam(detected.length ? detected : await checkAgents());
   await library.update(p.id, state => {
+    state.team = team;
     state.sample = 'mist';
     state.position = mistPosition(shotId);
     state.shots = structuredClone(mistShots);
@@ -213,7 +219,7 @@ async function legacy(id:string){
 
 function bind(){
   const actions:Omit<StudioApi,'media'|'onChange'>={
-    list:()=>library.list(),agents:()=>detecting??=refreshAgents().finally(()=>{detecting=undefined}),
+    list:()=>library.list(),agents:checkAgents,
     pick,pickFolder,sample,legacy,sound:(id,cue)=>jobs.sound(id,cue),
     settings:()=>settingsStore.load(),
     async updateSettings(patch:Partial<AppSettings>){

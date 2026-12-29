@@ -5,6 +5,7 @@ import {
   SquaresFour, WarningCircle,
 } from '@phosphor-icons/react';
 import { BRAND_ZH } from '../../../shared/brand.ts';
+import { defaultRoleFor } from '../../../shared/crew.ts';
 import {
   ATTACHMENT_LIMITS,
   MAX_ATTACHMENTS,
@@ -664,6 +665,8 @@ export function Workspace(props: Props) {
             <motion.div key="chat" className="dd-chat-shell" variants={PANEL_VARIANTS} initial="hidden" animate="visible">
               <Conversation
                 {...{ project: p, version, shot, draft, settings, agentList: agents, checkingAgents, busy, staging: stagingCount > 0, submit, goTo: goto, resume, watch, onRetryDetect }}
+                onAddMember={async agent => { await patch({ team: [...p.team, { agent, role: defaultRoleFor(agent) }] }); }}
+                onOpenTeam={() => panel('team')}
                 pendingPreferences={props.pendingPreferences} savePreferences={props.savePreferences}
                 target={target}
                 position={position}

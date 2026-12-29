@@ -1,9 +1,8 @@
-import { useState } from 'react';
-import { ArrowCounterClockwise, CaretDown } from '@phosphor-icons/react';
-import {
-  EFFORT_LABELS, type AgentDefaults, type AgentInfo, type AppSettings, type Project, type ReasoningEffort,
-} from '../../../../shared/desktop.ts';
+import { useState, type RefObject } from 'react';
+import { ArrowCounterClockwise } from '@phosphor-icons/react';
+import type { AgentDefaults, AgentInfo, AppSettings, Project, ReasoningEffort } from '../../../../shared/desktop.ts';
 import { inspectAgentModel } from '../../../../shared/agentModels.ts';
+import { EffortPicker } from './EffortPicker.tsx';
 import { ModelPicker } from './ModelPicker.tsx';
 import styles from './MemberModels.module.css';
 
@@ -13,11 +12,13 @@ type MemberProps = {
   agents: AgentInfo[];
   settings: AppSettings;
   onChange: (next: Models) => void;
+  topBoundary?: RefObject<HTMLElement | null>;
   disabled?: boolean;
 };
 
 type FieldProps = {
   agent: AgentInfo;
+  topBoundary?: RefObject<HTMLElement | null>;
   value: AgentDefaults;
   draft?: string;
   disabled?: boolean;
@@ -30,7 +31,7 @@ type FieldProps = {
 
 /** The fields commit a valid pair together. A family awaiting its level is only a local edit. */
 export function ModelFields({
-  agent, value, draft, disabled, checking, error, onRetryDetect, onDraft, onCommit,
+  agent, value, draft, disabled, checking, error, topBoundary, onRetryDetect, onDraft, onCommit,
 }: FieldProps) {
   const current = inspectAgentModel(agent.id, value, agent);
   function preview(raw: string) {
@@ -43,7 +44,6 @@ export function ModelFields({
   }
   const shown = draft === undefined ? current : preview(draft);
   const invalid = error || (draft === undefined ? current.error : undefined);
-  const ungraded = shown.efforts.length === 1 && shown.efforts[0] === 'default';
   const unknown = shown.model && !shown.options.some(m => m.id === shown.model) && shown.model !== agent.defaultModel;
   const commit = (raw: string, picked?: ReasoningEffort) => {
     const selected = preview(raw);
@@ -69,27 +69,19 @@ export function ModelFields({
           onChange={onDraft} onCommit={raw => commit(raw)}
         />
       </div>
-      <label className={styles.effort}>
+      <div className={styles.effort}>
         {onRetryDetect && <span>思考强度</span>}
-        <select
-          aria-label={agent.name + ' 思考强度'}
-          value={shown.error ? '' : shown.effort} disabled={disabled || (ungraded && !shown.error)}
-          onChange={e => commit(draft ?? shown.model, e.target.value as ReasoningEffort)}
-        >
-          {shown.error && <option value="" disabled>选择等级</option>}
-          {shown.efforts.map(level => (
-            <option key={level} value={level}>{ungraded && !shown.error ? (unknown ? '未探测' : '不分级') : EFFORT_LABELS[level]}</option>
-          ))}
-        </select>
-        <CaretDown size={12} aria-hidden="true" />
-      </label>
+        <EffortPicker ariaLabel={agent.name + ' 思考强度'} levels={shown.efforts}
+          value={shown.error ? null : shown.effort} unknown={!!unknown} disabled={disabled}
+          topBoundary={topBoundary} onChange={level => commit(draft ?? shown.model, level)} />
+      </div>
       {invalid ? <span role="alert" className={styles.error}>{invalid}</span>
         : draft === undefined && unknown && <span className={styles.hint}>未在清单中找到，将按原 ID 调用。</span>}
     </div>
   );
 }
 
-export function MemberModels({ project, agents, settings, onChange, disabled }: MemberProps) {
+export function MemberModels({ project, agents, settings, onChange, disabled, topBoundary }: MemberProps) {
   const saved = project.agentModels ?? {};
   const [edits, setEdits] = useState<Partial<Record<AgentInfo['id'], { draft?: string; error?: string }>>>({});
   if (!project.team.length) return <small>请先在「团队」中添加制作成员。</small>;
@@ -122,6 +114,7 @@ export function MemberModels({ project, agents, settings, onChange, disabled }: 
               </button>
             </div>
             <ModelFields
+              topBoundary={topBoundary}
               agent={agent} value={override ?? settings.agentDefaults[id] ?? {}} disabled={disabled}
               draft={edits[id]?.draft} error={edits[id]?.error}
               onDraft={(draft, error) => setEdits(prev => ({ ...prev, [id]: draft === undefined ? undefined : { draft, error } }))}

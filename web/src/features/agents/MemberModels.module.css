@@ -74,7 +74,7 @@
   }
 
   .fields .model,
-  .fields label {
+  .fields .effort {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     min-width: 0;
@@ -82,28 +82,6 @@
     font-size: 12px;
     color: var(--vc-ink-2);
   }
-
-  .effort { position: relative; }
-  .effort svg {
-    position: absolute;
-    pointer-events: none;
-    bottom: 9px;
-    right: 8px;
-  }
-  .fields .effort select {
-    appearance: none;
-    height: 30px;
-    padding: 0 24px 0 8px;
-    border-radius: var(--vc-r-sm);
-    border: 1px solid var(--vc-border);
-    background: var(--vc-bg-canvas);
-    color: var(--vc-ink);
-    font-size: 12px;
-    width: 100%;
-    max-width: none;
-  }
-  .fields .effort select:not(:disabled) { cursor: pointer; }
-  .fields .effort select:focus { border-color: var(--vc-ink); }
 
   @container (max-width: 295px) {
     .meta span, .meta button svg { display: none; }

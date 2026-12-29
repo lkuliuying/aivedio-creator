@@ -25,7 +25,7 @@ import { chooseMode, crewTarget, groupDispatches, proposalTarget, recipients, su
 import crewStyles from '../features/crew/Crew.module.css';
 import { directionRange, directionTime, removeAttachment, type DirectionTarget, type Draft } from '../features/notebook/direction.ts';
 import styles from '../features/notebook/Conversation.module.css';
-import { RecipientPicker, SaveState, WorkModes } from '../features/notebook/ComposerControls.tsx';
+import { RecipientPicker, SaveState, WorkModes, type TeamActions } from '../features/notebook/ComposerControls.tsx';
 import { makerFor, makerName, proposalName, proposalScope, ProposalActions, shortName } from '../features/notebook/ProposalActions.tsx';
 import type { ComposerPreferences } from '../features/notebook/preferences.ts';
 import { timecode } from '../features/player/timeScale.ts';
@@ -40,7 +40,7 @@ import { Dialog, DialogCloseButton, IconButton, time, when } from './ui.tsx';
 
 export type { Draft, Pending } from '../features/notebook/direction.ts';
 
-type Props = CrewActions & ComposerPreferences & {
+type Props = CrewActions & ComposerPreferences & TeamActions & {
   project: Project;
   version?: Version;
   shot?: Shot;
@@ -301,6 +301,8 @@ export function Conversation({
   onStageFiles,
   onSnapshotFrame,
   onRetryDetect,
+  onAddMember,
+  onOpenTeam,
 }: Props) {
   const feed = useRef<HTMLDivElement>(null);
   const following = useRef(true);
@@ -680,6 +682,7 @@ export function Conversation({
               )}
             </div>
             <RecipientPicker anchor={composer} maker={intent && selected && maker ? shortName(maker) : undefined}
+              onAddMember={onAddMember} onOpenTeam={onOpenTeam}
               {...{ project: p, draft, change, busy, agentList, settings, pendingPreferences, savePreferences, checkingAgents, onRetryDetect }} />
             <WorkModes {...{ project: p, draft, change, savePreferences, busy }} />
             {draft.marker && (

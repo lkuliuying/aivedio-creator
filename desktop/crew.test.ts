@@ -4,12 +4,26 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
-import type { CrewStep } from '../shared/crew.ts';
+import { sampleTeam, type CrewStep } from '../shared/crew.ts';
 import type { Job, Project } from '../shared/desktop.ts';
 import { CrewDirector } from './crew.ts';
 import { Library } from './library.ts';
 import { Jobs } from './jobs.ts';
 import { formatChatMarkdown } from './attachments.ts';
+
+test('示例只加入已就绪成员，优先 Codex 主创，无可用成员时保留默认班底', () => {
+  const codex = { id: 'codex', available: true } as const;
+  const claude = { id: 'claude', available: true } as const;
+  const agy = { id: 'agy', available: true } as const;
+  assert.deepEqual(sampleTeam([claude, codex, agy]), [
+    { agent: 'codex', role: '主创' }, { agent: 'claude', role: '画面' }, { agent: 'agy', role: '分镜' },
+  ]);
+  assert.deepEqual(sampleTeam([{ ...codex, available: false }, agy, claude]), [
+    { agent: 'agy', role: '主创' }, { agent: 'claude', role: '画面' },
+  ]);
+  assert.deepEqual(sampleTeam([claude]), [{ agent: 'claude', role: '主创' }]);
+  assert.deepEqual(sampleTeam([{ ...claude, available: false }]), [{ agent: 'codex', role: '主创' }]);
+});
 
 const plan = {summary:'分开完成画面与声音',picture:{agent:'agy',instruction:'灯光延后'},
   sound:{agent:'codex',instruction:'添加脚步声'},review:{agent:'codex',instruction:'确认灯亮的时点'}};
