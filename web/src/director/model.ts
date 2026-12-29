@@ -47,14 +47,15 @@ export function mergeProjects(previous:Project[] | undefined, incoming: Project[
 export const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
   .replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 export const jobLabel = (job: Job) => job.type === 'export' ? '成片导出' : job.type === 'preview' ? '生成预览'
-  : (job.agent ? agents[job.agent] : '团队') + (job.type === 'chat' ? ' · 讨论' : ' · 制作');
+  : job.proposal?.reviewer ? agents[job.proposal.reviewer] + ' · 评估修改'
+  : (job.agent ? agents[job.agent] : '团队') + (job.crew ? ' · 剧组协作' : job.dispatchId ? ' · 并行比稿' : job.type === 'chat' ? ' · 讨论' : ' · 制作');
 
 export const states: Record<Job['status'], string> = {
   queued: '排队中', running: '进行中', done: '已完成', cancelled: '已取消', interrupted: '已中断',
   error: '未完成', waiting: '待确认',
 };
 export function currentShot(p: Project, version: Version | undefined, time: number) {
-  const shots = version?.id !== p.selected && version?.shots ? version.shots : p.shots;
+  const shots = version && version.id !== p.selected ? version.shots ?? [] : p.shots;
   const index = shots.findIndex((shot, i) => shot.start <= time && (shot.end > time || (i === shots.length - 1 && shot.end === time)));
   return { shots, index, shot: shots[index] };
 }

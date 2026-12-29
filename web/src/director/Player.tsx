@@ -4,29 +4,37 @@ import {
 } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import {
-  ArrowsIn, CaretLeft, CaretRight, Columns, FilmSlate, Pause, Play, Repeat, Selection,
-  SpeakerHigh, SpeakerSlash, SquareHalf, X,
+  ArrowsIn, ArrowsOutSimple, Camera, CaretLeft, CaretRight, ChatText, Columns, FilmSlate, Pause, Play, Repeat,
+  SelectionPlus, SkipBack, SkipForward, SpeakerHigh, SpeakerSlash, SquareHalf, Waveform, X,
 } from '@phosphor-icons/react';
 import type { Mark, Project, Version } from '../../../shared/desktop.ts';
 import { PlaybackEngine } from '../engine/PlaybackEngine.ts';
 import { UI_EASE_OUT } from '../lib/motion.ts';
 import { SlideThumb } from '../lib/motionUi.tsx';
 import { clamp, fmtTime2 } from '../lib/time.ts';
-import { selection } from '../rehearsal/playerTime.ts';
-import { currentShot, kinds, message, running } from './model.ts';
-import { follow, onFrame, rectangle, type Point, type Rect } from './playback.ts';
+import { isShortcutBlocked } from '../lib/shortcutScope.ts';
+import { useShortcuts } from '../lib/shortcuts.ts';
+import { ReviewTimeline } from '../features/player/ReviewTimeline.tsx';
+import { timecode } from '../features/player/timeScale.ts';
+import { currentShot, kinds, message, running, tracks as trackNames } from './model.ts';
+import {
+  containRect, follow, onFrame, rectangle, resolveCaptureTarget, resolveVersionSeek,
+  type CaptureViewMode, type Point, type Rect, type VersionSeek,
+} from './playback.ts';
 import { resumeMix, Stem, usePeaks } from './playerAudio.tsx';
-import { frameOf, IconButton } from './ui.tsx';
+import { IconButton } from './ui.tsx';
 import './player.css';
 
 export type PlayerHandle = {
   seek(time: number): void;
+  seekVersion(versionId: string, time: number): void;
+  clearLoop(): void;
   pause(): void;
   time(): number;
   duration(): number;
   mark(): void;
   range(): [number, number] | undefined;
-  snapshot(): Promise<{ data: Uint8Array; name: string; time: number } | null>;
+  snapshot(): Promise<{ data: Uint8Array; name: string; time: number; versionId: string; viewed: CaptureViewMode } | null>;
 };
 type PendingMark = Omit<Mark, 'id' | 'text'>;
 type Props = {
@@ -36,7 +44,14 @@ type Props = {
   compare?: Version;
   immersive?: boolean;
   compact?: boolean;
-  marker?: PendingMark;
+  board?: boolean;
+  poster?: string;
+  startAt?: number;
+  marker?: PendingMark & { id?: string };
+  onRangeChange?(range?: [number, number]): void;
+  onGoToMark?(mark: Mark): void;
+  onSnapshot?(): void;
+  onEnterCinema?(): void;
   onPosition(time: number, playing: boolean): void;
   onDuration?(seconds: number): void;
   onMark(value: PendingMark): void;
@@ -56,8 +71,7 @@ function bounds(box: Rect) {
   return { left: pct(box.x), top: pct(box.y), width: pct(box.w), height: pct(box.h) };
 }
 
-function TitleFrame({ project, audio, progress }: { project: Project; audio?: string; progress: number }) {
-  const bars = usePeaks(audio);
+function TitleFrame({ project, audio, progress, bars }: { project: Project; audio?: string; progress: number; bars: number[] }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const working = busy || project.jobs.some(job => job.type === 'preview' && running(job));
@@ -86,11 +100,11 @@ function TitleFrame({ project, audio, progress }: { project: Project; audio?: st
   </div>;
 }
 
-type Mode = 'single' | 'split' | 'wipe' | 'other';
-type Drag = { type: 'mark'; from: Point; time: number; playing: boolean } | { type: 'wipe' } |
-  { type: 'scrub'; from: number; select: boolean };
+type Mode = CaptureViewMode;
+type Drag = { type: 'mark'; from: Point; time: number; playing: boolean } | { type: 'wipe' } | { type: 'scrub' };
 
-export function Player({ ref, project, version, compare, compact, immersive, marker, onPosition, onDuration, onMark, onExit, onIdle }: Props) {
+export function Player({ ref, project, version, compare, compact, immersive, marker, board = false, poster, startAt,
+  onPosition, onDuration, onMark, onExit, onIdle, onGoToMark, onRangeChange, onSnapshot, onEnterCinema }: Props) {
   const media = (path: string) => window.studio!.media(project.id, path);
   const source = version && media(version.path);
   const other = version && compare?.id !== version.id ? compare : undefined;
@@ -107,20 +121,27 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
   }, []);
   const duration = version ? lengths[version.id] || version.duration || 0
     : Math.max(0, ...stems.map(({ track, asset }) => track.start + (lengths[asset.id] || asset.duration || 0)));
+  const audioSource = original?.url ?? (!tracks.length && version?.hasAudio ? source : undefined);
+  const audioLength = original ? lengths[original.asset.id] || original.asset.duration || duration : duration;
+  const audioLabel = original ? trackNames[original.track.kind] + '  ' + original.asset.name :
+    audioSource ? '片中原声' : '无独立音轨';
+  const peaks = usePeaks(audioSource, audioLength);
+  const titlePeaks = useMemo(() => peaks.filter((_, i) => i % 8 === 0), [peaks]);
   const fps = version?.fps || 30;
   const otherDuration = other && (lengths[other.id] || other.duration);
   const engine = useMemo(() => new PlaybackEngine({ duration, fps }), [project.id]);
   const [, update] = useReducer(n => n + 1, 0);
   const [mode, setMode] = useState<Mode>('single');
   const [hold, setHold] = useState(false);
+  const shortcuts = useShortcuts();
+  const heldKey = useRef('');
   const [divider, setDivider] = useState(.5);
   const [draw, setDraw] = useState<Rect>();
   const [armed, setArmed] = useState(false);
   const [idle, setIdle] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [aspect, setAspect] = useState<{ url: string; ratio: number }>();
-  const [hover, setHover] = useState<number>();
-  const [scrubbing, setScrubbing] = useState(false);
+  const [presented, setPresented] = useState<string>();
   const [wiping, setWiping] = useState(false);
   const [error, setError] = useState('');
   const [tip, setTip] = useState('');
@@ -128,6 +149,8 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
   const drag = useRef<Drag>(null);
   const primary = useRef<HTMLVideoElement>(null), secondary = useRef<HTMLVideoElement>(null);
   const initialized = useRef(false);
+  const pendingSeek = useRef<VersionSeek>(null);
+  const clock = useRef<HTMLTimeElement>(null);
   const time = engine.time;
   const loop = engine.loopRange;
   const paused = !engine.isPlaying;
@@ -145,6 +168,21 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
   });
   const reportDuration = useEffectEvent(() => onDuration?.(duration));
   useEffect(() => reportDuration(), [duration]);
+  const reportRange = useEffectEvent(() => {
+    const range = engine.loopRange;
+    onRangeChange?.(range ? [range.start, range.end] : undefined);
+  });
+  useLayoutEffect(() => reportRange(), [engine, loop?.start, loop?.end]);
+  useLayoutEffect(() => {
+    const display = clock.current;
+    if (!display) return;
+    const tick = (t: number) => {
+      const text = timecode(t, version?.fps);
+      if (display.textContent !== text) display.textContent = text;
+    };
+    tick(engine.time);
+    return engine.onFrame(tick);
+  }, [engine, version?.fps, duration, !!version, immersive]);
   useLayoutEffect(() => {
     engine.onMediaError = setError;
     const off = engine.onSlow(report);
@@ -154,13 +192,28 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
     engine.updateMeta({ duration, fps });
     if (duration && !initialized.current) {
       initialized.current = true;
-      engine.seek(onFrame(project.position, fps, duration));
+      engine.seek(onFrame(startAt ?? project.position, fps, duration));
     }
   }, [engine, duration, fps]);
 
-  // The first version remains the sole clock and soundtrack, even when the viewer holds Q.
+  const flushSeek = useCallback(() => {
+    const video = primary.current;
+    if (!video || !version || !source) return;
+    const target = resolveVersionSeek(pendingSeek.current, version.id, source, video, fps);
+    if (target === undefined) return;
+    pendingSeek.current = null;
+    initialized.current = true;
+    engine.pause();
+    if (engine.duration !== video.duration) engine.updateMeta({ duration: video.duration, fps });
+    engine.seek(target);
+  }, [engine, source, version?.id, fps]);
+
+  // The first version remains the sole clock and soundtrack while previewing B.
   useLayoutEffect(() => {
     const video = primary.current;
+    if (engine.loopRange) engine.clearLoop();
+    if (pendingSeek.current?.versionId !== version?.id) pendingSeek.current = null;
+    setPresented(undefined);
     setError('');
     setArmed(false);
     setHold(false);
@@ -168,18 +221,26 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
     drag.current = null;
     if (!video || !source) return;
     const metadata = () => {
+      if (primary.current !== video || video.currentSrc !== source) return;
       onLength(version!.id, video.duration);
       if (video.videoHeight) setAspect({ url: source, ratio: video.videoWidth / video.videoHeight });
       engine.updateMediaSpan({ start: 0, end: video.duration });
+      flushSeek();
     };
     engine.attachMedia(video, { start: 0, end: version?.duration || engine.duration });
+    const frame = () => {
+      if (video === primary.current && video.currentSrc === source && video.readyState >= 2) setPresented(source);
+    };
     video.addEventListener('loadedmetadata', metadata);
+    video.addEventListener('loadeddata', frame);
     if (video.readyState >= 1) metadata();
+    if (video.readyState >= 2) frame();
     return () => {
       video.removeEventListener('loadedmetadata', metadata);
+      video.removeEventListener('loadeddata', frame);
       engine.detachMedia(video);
     };
-  }, [engine, source, version?.id, onLength]);
+  }, [engine, source, version?.id, onLength, flushSeek]);
 
   const hasMix = tracks.length > 0;
   useLayoutEffect(() => {
@@ -188,7 +249,7 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
     video.playbackRate = speed;
     video.muted = hasMix || engine.isMuted;
     return engine.onSlow(() => { video.muted = hasMix || engine.isMuted; });
-  }, [engine, source, speed, hasMix]);
+  }, [engine, source, version?.id, speed, hasMix]);
 
   useLayoutEffect(() => {
     const video = secondary.current;
@@ -232,8 +293,14 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
   useEffect(() => () => clearTimeout(tipTimer.current), []);
 
   function seek(value: number) {
+    pendingSeek.current = null;
     engine.pause();
     engine.seek(onFrame(value, fps, duration));
+  }
+  function seekVersion(versionId: string, at: number) {
+    engine.pause();
+    pendingSeek.current = { versionId, time: at };
+    flushSeek();
   }
   function toggle() {
     if (!duration) return;
@@ -260,28 +327,105 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
       engine.setLoop(shot?.start ?? 0, shot?.end ?? duration);
     }
   }
-  async function snapshot(): Promise<{ data: Uint8Array; name: string; time: number } | null> {
-    const video = primary.current;
-    if (!video || !version || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+  async function snapshot(): Promise<{ data: Uint8Array; name: string; time: number; versionId: string; viewed: CaptureViewMode } | null> {
+    const ready = (v: HTMLVideoElement | null): v is HTMLVideoElement =>
+      !!v && !v.seeking && !v.error && v.readyState >= 2 && v.videoWidth > 0 && v.videoHeight > 0;
+    const secondaryReady = !!other && !beyond && ready(secondary.current);
+    const target = resolveCaptureTarget(
+      viewed,
+      primary.current,
+      secondary.current,
+      version?.id,
+      other?.id,
+      secondaryReady,
+    );
+    if (!target) {
+      notify(viewed === 'other' || viewed === 'split' || viewed === 'wipe' ? '对照版本当前画面未就绪' : '等待画面帧就绪后再截取');
+      return null;
+    }
+
+    const maxW = 1920;
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    // Read presented frame timestamp synchronously from the exact video being drawn before any async encoding.
+    const drawnVideo = target.kind === 'single' ? target.video : target.primary;
+    if (!ready(drawnVideo)) {
       notify('等待画面帧就绪后再截取');
       return null;
     }
-    const maxW = 1920;
-    const scale = video.videoWidth > maxW ? maxW / video.videoWidth : 1;
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
-    canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
+    const at = Number.isFinite(drawnVideo.currentTime) ? drawnVideo.currentTime : engine.time;
+    const mins = String(Math.floor(at / 60)).padStart(2, '0');
+    const secs = (at % 60).toFixed(2).padStart(5, '0');
+    const versionId = target.kind === 'single' ? target.versionId : target.primaryVersionId;
+    const name = target.kind === 'single' && target.source === 'secondary'
+      ? `frame-B-${mins}-${secs}.png`
+      : target.kind === 'composite'
+        ? `frame-AB-${target.mode}-${mins}-${secs}.png`
+        : `frame-${mins}-${secs}.png`;
+
     try {
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      if (target.kind === 'single') {
+        const scale = target.video.videoWidth > maxW ? maxW / target.video.videoWidth : 1;
+        canvas.width = Math.max(1, Math.round(target.video.videoWidth * scale));
+        canvas.height = Math.max(1, Math.round(target.video.videoHeight * scale));
+        ctx.drawImage(target.video, 0, 0, canvas.width, canvas.height);
+      } else {
+        if (!ready(target.primary) || !ready(target.secondary)) {
+          notify('等待对比画面均就绪后再截取');
+          return null;
+        }
+        if (target.mode === 'split') {
+          const halfW = Math.max(1, Math.min(960, target.primary.videoWidth));
+          const halfH = Math.max(1, Math.round(halfW * (target.primary.videoHeight / target.primary.videoWidth)));
+          canvas.width = halfW * 2;
+          canvas.height = halfH;
+          ctx.fillStyle = '#000';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          const leftBox = containRect(target.primary.videoWidth, target.primary.videoHeight, halfW, halfH);
+          const rightBox = containRect(target.secondary.videoWidth, target.secondary.videoHeight, halfW, halfH);
+          ctx.drawImage(target.primary, leftBox.x, leftBox.y, leftBox.w, leftBox.h);
+          ctx.drawImage(target.secondary, halfW + rightBox.x, rightBox.y, rightBox.w, rightBox.h);
+          ctx.fillStyle = 'rgba(255,255,255,0.45)';
+          ctx.fillRect(halfW - 1, 0, 2, halfH);
+        } else {
+          // Use the visible screen element aspect ratio when available so wipe divider maps accurately onto letterboxed content.
+          const screenEl = primary.current?.closest('.dp-screen');
+          const screenRect = screenEl?.getBoundingClientRect();
+          const canvasW = screenRect && screenRect.width > 0
+            ? Math.min(maxW, Math.round(screenRect.width * (window.devicePixelRatio || 1)))
+            : Math.min(maxW, target.primary.videoWidth);
+          const canvasH = screenRect && screenRect.width > 0 && screenRect.height > 0
+            ? Math.max(1, Math.round(canvasW * (screenRect.height / screenRect.width)))
+            : Math.max(1, Math.round(canvasW * (target.primary.videoHeight / target.primary.videoWidth)));
+          canvas.width = Math.max(1, canvasW);
+          canvas.height = Math.max(1, canvasH);
+          ctx.fillStyle = '#000';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          const boxA = containRect(target.primary.videoWidth, target.primary.videoHeight, canvas.width, canvas.height);
+          const boxB = containRect(target.secondary.videoWidth, target.secondary.videoHeight, canvas.width, canvas.height);
+          const splitX = Math.round(canvas.width * divider);
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(0, 0, splitX, canvas.height);
+          ctx.clip();
+          ctx.drawImage(target.primary, boxA.x, boxA.y, boxA.w, boxA.h);
+          ctx.restore();
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(splitX, 0, canvas.width - splitX, canvas.height);
+          ctx.clip();
+          ctx.drawImage(target.secondary, boxB.x, boxB.y, boxB.w, boxB.h);
+          ctx.restore();
+          ctx.fillStyle = '#f4f6fa';
+          ctx.fillRect(Math.max(0, splitX - 1), 0, 2, canvas.height);
+        }
+      }
       const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
       if (!blob) return null;
       const data = new Uint8Array(await blob.arrayBuffer());
-      const at = engine.time;
-      const mins = String(Math.floor(at / 60)).padStart(2, '0');
-      const secs = (at % 60).toFixed(2).padStart(5, '0');
-      return { data, name: `frame-${mins}-${secs}.png`, time: at };
+      return { data, name, time: at, versionId, viewed };
     } catch {
       notify('无法截取当前画面帧');
       return null;
@@ -289,43 +433,55 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
   }
   function step(delta: number) { seek(engine.time + delta / fps); }
   useImperativeHandle(ref, () => ({
-    seek, pause: () => engine.pause(), time: () => engine.time, duration: () => duration, mark,
+    seek, seekVersion, clearLoop: () => engine.clearLoop(),
+    pause: () => engine.pause(), time: () => engine.time, duration: () => duration, mark,
     range: () => engine.loopRange ? [engine.loopRange.start, engine.loopRange.end] : undefined,
     snapshot,
   }));
 
+  function toggleMute() {
+    if (!engine.currentVolume) engine.setVolume(1);
+    engine.setMuted(!!volume);
+  }
+
   const keydown = useEffectEvent((event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.isComposing || event.altKey || event.metaKey || event.ctrlKey ||
-        document.querySelector('dialog[open]') || (event.target as Element)?.closest?.('input,textarea,select,[contenteditable=true]')) return;
+    const action = shortcuts.action(event, 'review');
+    const escape = event.key === 'Escape' && !event.repeat && !isShortcutBlocked(event);
+    if (!action && !escape) return;
     wake();
     if (drag.current) return;
-    const key = event.key.toLowerCase();
-    if (event.repeat && !['arrowleft', 'arrowright', ',', '.'].includes(key)) return;
-    if (key === 'escape' && armed) setArmed(false);
-    else if (key === 'escape' && immersive) onExit?.();
+    if (escape && armed) setArmed(false);
+    else if (escape && immersive) onExit?.();
     else if (!duration) return;
-    else if (key === ' ') toggle();
-    else if (key === 'arrowleft' || key === ',') step(event.shiftKey ? -fps : -1);
-    else if (key === 'arrowright' || key === '.') step(event.shiftKey ? fps : 1);
-    else if (key === 'm') engine.setMuted(!engine.isMuted);
-    else if (key === 'd') mark();
-    else if (key === 'l') toggleLoop();
-    else if (key === 'r') { seek(loop?.start ?? 0); toggle(); }
-    else if (key === 'q' && other) setHold(true);
-    else if (key === '1' && other) changeMode('single');
-    else if (key === '2' && other) changeMode('other');
+    else if (action === 'play') toggle();
+    else if (action === 'previous' || action === 'previous-alt') step(-1);
+    else if (action === 'next' || action === 'next-alt') step(1);
+    else if (action === 'back') step(-fps);
+    else if (action === 'forward') step(fps);
+    else if (action === 'mute') toggleMute();
+    else if (action === 'mark' && !board) mark();
+    else if (action === 'snapshot' && version && !board && onSnapshot) onSnapshot();
+    else if (action === 'loop') toggleLoop();
+    else if (action === 'replay') { seek(loop?.start ?? 0); toggle(); }
+    else if (action === 'peek' && other) {
+      heldKey.current = event.code || event.key.toLowerCase();
+      setHold(true);
+    }
+    else if (action === 'compare-a' && other) changeMode('single');
+    else if (action === 'compare-b' && other) changeMode('other');
     else return;
     event.preventDefault();
   });
   useEffect(() => {
-    const release = () => setHold(false);
-    const up = (e: KeyboardEvent) => { if (e.key.toLowerCase() === 'q') release(); };
+    // Release the original physical key, even if a modifier or the binding changed first.
+    const release = () => { heldKey.current = ''; setHold(false); };
+    const up = (e: KeyboardEvent) => { if (heldKey.current === (e.code || e.key.toLowerCase())) release(); };
     document.addEventListener('keydown', keydown);
-    document.addEventListener('keyup', up);
+    document.addEventListener('keyup', up, true);
     window.addEventListener('blur', release);
     return () => {
       document.removeEventListener('keydown', keydown);
-      document.removeEventListener('keyup', up);
+      document.removeEventListener('keyup', up, true);
       window.removeEventListener('blur', release);
     };
   }, []);
@@ -356,47 +512,46 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
     const end = loop && loop.start <= active.time && active.time < loop.end ? loop.end : undefined;
     onMark({ versionId: version.id, time: active.time, rect, end });
   }
-  function timeline(e: PointerEvent<HTMLDivElement>) {
-    const at = point(e).x * duration;
-    setHover(at);
-    const active = drag.current;
-    if (!active || active.type !== 'scrub') return;
-    if (active.select) {
-      const range = selection(active.from, at, undefined, [0, duration], fps, duration);
-      if (range) { engine.setLoop(...range); seek(range[0]); }
-    } else seek(at);
-  }
   function releaseDrag() {
     drag.current = null;
     setDraw(undefined);
-    setScrubbing(false);
     setWiping(false);
     wake();
   }
 
   const volume = engine.isMuted ? 0 : engine.currentVolume;
+  const muted = !volume || !!original?.track.muted || original?.track.gain === 0;
   const marks = project.marks.filter(m => m.versionId === version?.id && m.time <= duration);
+  const markIndex = marks.findIndex(m => m.id === marker?.id);
+  const waiting = poster && (!source || source !== presented) && !error &&
+    (source || project.jobs.findLast(j => j.type === 'preview')?.status !== 'error');
   const { shots: timelineShots } = currentShot(project, version, time);
-  const shotCuts = duration > 0
-    ? timelineShots.map(s => s.start).filter(t => t > 0.02 && t < duration - 0.02)
-    : [];
   const pending = armed && !draw && '框选批注模式 · 在画面上拖动框出区域，Esc 取消';
   const labels = viewed !== 'single' && other;
   const overlay = immersive && idle && !armed;
 
-  return <div className={'dp-player' + (immersive ? ' cinema' : '') + (compact ? ' compact' : '') + (overlay ? ' idle' : '')}
+  return <div className={'dp-player' + (board ? ' board' : '') + (immersive ? ' cinema' : '') + (compact ? ' compact' : '') + (overlay ? ' idle' : '')}
     onPointerMove={wake} onPointerDown={wake} onFocus={wake} onPointerCancel={releaseDrag}>
     {stems.map(stem => <Stem key={stem.track.id + stem.asset.id} {...stem} primary={!version && original === stem} engine={engine}
       speed={speed} onError={setError} onLength={onLength} />)}
     <div className={'dp-screen ' + viewed}>
-      {!version && <TitleFrame project={project} audio={original?.url} progress={duration ? time / duration : 0} />}
+      {!version && !waiting && <TitleFrame project={project} audio={original?.url} bars={titlePeaks} progress={duration ? time / duration : 0} />}
+      {waiting && <div className="dp-waiting">
+        <img src={poster} alt="所选示例静帧" />
+        <span role="status">{source ? '正在加载画面…' : '正在生成预览…'}</span>
+      </div>}
       {version && <div className="dp-cell first">
         <div className={'dp-image' + (armed ? ' marking' : '')}
           style={{ aspectRatio: String(ratio), width: 'min(100cqw, ' + ratio * 100 + 'cqh)' }}
           onPointerDown={startMark} onPointerUp={finishMark}
           onPointerMove={e => { if (drag.current?.type === 'mark') setDraw(rectangle(drag.current.from, point(e))); }}>
-          <video ref={primary} src={source} playsInline preload="auto" aria-label={version.label} />
-          {viewed === 'single' && box && <span className="dp-rect" style={bounds(box)} />}
+          <video key={version.id} ref={primary} src={source} poster={poster} playsInline preload="auto" aria-label={version.label} />
+          {!board && viewed === 'single' && box && <span className="dp-rect" data-drawing={!!draw} style={bounds(box)}>
+            {!draw && <span className="dp-rect-tag" style={{ [box.y < .12 ? 'top' : 'bottom']: 'calc(100% + 6px)',
+              [box.x > .8 ? 'right' : 'left']: 0 }}>
+              <ChatText size={14} weight="fill" />{markIndex >= 0 ? String(markIndex + 1).padStart(2, '0') : '批注'}
+            </span>}
+          </span>}
         </div>
       </div>}
       {other && <div className="dp-cell second" style={{ clipPath: viewed === 'wipe' ? 'inset(0 0 0 ' + pct(divider) + ')' : '' }}>
@@ -415,6 +570,7 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
       {labels && <div className="dp-labels">
         {viewed !== 'other' && <span className="dp-tag-a"><i>A</i>{version?.label}</span>}
         <span className="dp-tag-b"><i>B</i>{other.label}{short && ' · 至 ' + fmtTime2(otherDuration)}</span>
+        <span className="dp-audio-source">{viewed === 'other' ? '画面 B · 声音 A' : '画面 A/B · 声音 A'}</span>
       </div>}
       <AnimatePresence>
         {(error || tip || pending) && (
@@ -432,39 +588,20 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
         )}
       </AnimatePresence>
     </div>
-    {(duration > 0 || version || immersive) && <div className="dp-controls">
-      {duration > 0 && <div className="dp-time" data-scrubbing={scrubbing ? 'true' : undefined} role="slider" tabIndex={0} aria-label="播放位置" aria-valuenow={time}
-        aria-valuemin={0} aria-valuemax={duration} aria-valuetext={fmtTime2(time)} title="拖动定位，按住 Shift 拖动设置循环区间"
-        onPointerDown={e => {
-          if (e.button !== 0) return;
-          drag.current = { type: 'scrub', from: point(e).x * duration, select: e.shiftKey };
-          setScrubbing(true);
-          e.currentTarget.setPointerCapture(e.pointerId);
-          timeline(e);
-        }} onPointerMove={timeline} onPointerUp={releaseDrag} onPointerLeave={() => setHover(undefined)}>
-        <div className="dp-rail">
-          {shotCuts.map((cut, idx) => <b key={idx} className="dp-cut" style={{ left: pct(cut / duration) }} />)}
-          {loop && <span className="dp-span" style={{ left: pct(loop.start / duration), width: pct((loop.end - loop.start) / duration) }} />}
-          <div className="dp-elapsed" style={{ width: pct(time / duration) }} />
-          {marks.map(m => <i key={m.id} title={fmtTime2(m.time) + ' · ' + m.text} style={{ left: pct(m.time / duration) }} />)}
-        </div>
-        {hover !== undefined && <time style={{ left: 'clamp(52px, ' + pct(hover / duration) + ', 100% - 52px)' }}>
-          {fmtTime2(hover)}<span>{frameOf(hover, fps)}</span>
-        </time>}
-      </div>}
+    {(duration > 0 || version || immersive) && <div className="dp-controls" data-comparing={!!other && !board}>
       <div className="dp-tools">
         <div className="dp-info">
-          <time className="dp-tc-now">{fmtTime2(time)}</time>
+          <time className="dp-tc-now" ref={clock} />
           <span className="dp-tc-sep">/</span>
-          <time className="dp-tc-total">{fmtTime2(duration)}</time>
-          {duration > 0 && <em className="dp-frame">{frameOf(time, fps)}</em>}
-          {other && <LayoutGroup id="dp-compare">
+          <time className="dp-tc-total">{timecode(duration, version?.fps)}</time>
+          {other && !board && <LayoutGroup id="dp-compare">
             <div className="dp-compare" role="group" aria-label="同声对比">
-              <button className="dp-cmp-a" title={'只看当前版本 · 1　' + version?.label} aria-pressed={viewed === 'single'} onClick={() => changeMode('single')}>
+              <button className="dp-cmp-a" title={shortcuts.hint('只看当前版本 · ' + version?.label, 'compare-a')} aria-pressed={viewed === 'single'} onClick={() => changeMode('single')}>
                 {viewed === 'single' && <SlideThumb layoutId="cmp" className="dp-slide-cmp" />}
                 A
               </button>
-              <button className="dp-cmp-b" title={'只看对照版 · 2　按住 Q 暂看　' + other.label} aria-pressed={viewed === 'other'} onClick={() => changeMode('other')}>
+              <button className="dp-cmp-b" title={shortcuts.hint('只看对照版 · ' + other.label, 'compare-b') +
+                (shortcuts.label('peek') ? '　按住 ' + shortcuts.label('peek') + ' 暂看' : '')} aria-pressed={viewed === 'other'} onClick={() => changeMode('other')}>
                 {viewed === 'other' && <SlideThumb layoutId="cmp" className="dp-slide-cmp is-b" />}
                 B
               </button>
@@ -480,33 +617,42 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
           </LayoutGroup>}
         </div>
         <div className="dp-transport">
-          <IconButton title="上一帧　←" disabled={!duration} onClick={() => step(-1)}><CaretLeft weight="bold" /></IconButton>
-          <IconButton className="dp-toggle" title={paused ? '播放　空格' : '暂停　空格'} disabled={!duration} onClick={toggle}>
-            {paused ? <Play weight="fill" /> : <Pause weight="fill" />}
+          <IconButton title={shortcuts.hint(loop ? '清除循环' : '循环当前镜头', 'loop')} onClick={toggleLoop} disabled={!duration} aria-pressed={!!loop}>
+            <Repeat size={18} />
           </IconButton>
-          <IconButton title="下一帧　→" disabled={!duration} onClick={() => step(1)}><CaretRight weight="bold" /></IconButton>
-        </div>
-        <div className="dp-options">
-          <IconButton title={loop ? '清除循环　L' : '循环当前镜头　L'} onClick={toggleLoop} disabled={!duration} aria-pressed={!!loop}>
-            <Repeat weight="bold" />
+          <IconButton title={shortcuts.hint('上一帧', 'previous', 'previous-alt')} disabled={!duration} onClick={() => step(-1)}><SkipBack size={18} weight="fill" /></IconButton>
+          <IconButton className="dp-toggle" title={shortcuts.hint(paused ? '播放' : '暂停', 'play')} disabled={!duration} onClick={toggle}>
+            {paused ? <Play size={18} weight="fill" /> : <Pause size={18} weight="fill" />}
           </IconButton>
-          {version && <IconButton title="框选批注　D" aria-pressed={armed} onClick={mark}><Selection /></IconButton>}
-          <button className="dp-rate" title="切换播放速度" onClick={() => {
-            const speeds = [1, 1.25, 1.5, 2, .25, .5, .75];
-            setSpeed(speeds[(speeds.indexOf(speed) + 1) % speeds.length]);
-          }}>{speed}×</button>
+          <IconButton title={shortcuts.hint('下一帧', 'next', 'next-alt')} disabled={!duration} onClick={() => step(1)}><SkipForward size={18} weight="fill" /></IconButton>
           <div className="dp-sound">
-            <IconButton title={volume ? '静音　M' : '开启声音　M'} onClick={() => {
-              if (!engine.currentVolume) engine.setVolume(1);
-              engine.setMuted(!!volume);
-            }}>{volume ? <SpeakerHigh /> : <SpeakerSlash />}</IconButton>
+            <IconButton title={shortcuts.hint(volume ? '静音' : '开启声音', 'mute')} onClick={toggleMute}>
+              {volume ? <SpeakerHigh size={19} /> : <SpeakerSlash size={19} />}
+            </IconButton>
             <input type="range" aria-label="播放音量" min={0} max={1} step={.01} value={volume}
               style={{ '--vol': pct(volume) } as CSSProperties}
               onChange={e => { engine.setVolume(e.currentTarget.valueAsNumber); engine.setMuted(false); }} />
           </div>
-          {immersive && onExit && <IconButton title="退出放映　Esc" onClick={onExit}><ArrowsIn /></IconButton>}
+        </div>
+        <div className="dp-options">
+          {board && <span className="dp-origin"><Waveform size={17} />{muted ? '静音' : audioLabel}</span>}
+          <button className="dp-rate" title="切换播放速度" onClick={() => {
+            const speeds = [1, 1.25, 1.5, 2, .25, .5, .75];
+            setSpeed(speeds[(speeds.indexOf(speed) + 1) % speeds.length]);
+          }}>{Number.isInteger(speed) ? speed.toFixed(1) : speed}×</button>
+          {version && !board && <>
+            {onSnapshot && <IconButton className="dp-snap" title={shortcuts.hint('截取当前画面', 'snapshot')} onClick={onSnapshot}><Camera size={19} /></IconButton>}
+            <IconButton title={shortcuts.hint('框选批注', 'mark')} aria-pressed={armed} onClick={mark}><SelectionPlus size={19} /></IconButton>
+          </>}
+          {immersive && onExit && <IconButton title="退出放映　Esc" onClick={onExit}><ArrowsIn size={19} /></IconButton>}
+          {!immersive && !board && onEnterCinema && <IconButton title={shortcuts.hint('进入放映', 'cinema')} onClick={onEnterCinema}><ArrowsOutSimple size={19} /></IconButton>}
         </div>
       </div>
+      {duration > 0 && <ReviewTimeline engine={engine} duration={duration} fps={version?.fps} time={time}
+        projectId={project.id} source={source} saved={timelineShots} marks={marks} board={board}
+        audio={audioLabel} peaks={peaks} start={original?.track.start ?? 0} length={audioLength} muted={muted}
+        seek={seek} onJump={m => onGoToMark ? onGoToMark(m) : seek(m.time)}
+        onScrubbing={active => { if (active) drag.current = { type: 'scrub' }; else releaseDrag(); }} />}
     </div>}
   </div>;
 }

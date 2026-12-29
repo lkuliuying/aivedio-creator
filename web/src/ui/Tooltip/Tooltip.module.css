@@ -1,0 +1,48 @@
+@layer components {
+  .popup {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 9px;
+    border-radius: var(--vc-r-xs);
+    background: var(--vc-bg-popover);
+    color: var(--vc-ink);
+    border: 1px solid var(--vc-border);
+    box-shadow: var(--vc-shadow-popover);
+    font-size: 12px;
+    line-height: 1.35;
+    white-space: nowrap;
+    z-index: 80;
+    pointer-events: none;
+    transform-origin: var(--transform-origin);
+    transition:
+      opacity 120ms var(--ease-out),
+      transform 120ms var(--ease-out);
+  }
+
+  .popup[data-starting-style],
+  .popup[data-ending-style] {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+
+  .kbd {
+    font-family: var(--vc-mono);
+    font-size: 11px;
+    line-height: 1.2;
+    color: var(--vc-ink-2);
+    background: var(--vc-bg-canvas);
+    border: 1px solid var(--vc-border);
+    border-radius: var(--vc-r-xs);
+    padding: 1px 5px;
+  }
+
+  :root[data-effective-motion="reduced"] .popup[data-starting-style],
+  :root[data-effective-motion="reduced"] .popup[data-ending-style] {
+    transform: none;
+  }
+
+  :root[data-effective-motion="reduced"] .popup {
+    transition: opacity 90ms ease;
+  }
+}

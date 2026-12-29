@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createAgentBridge, type AgentOptions } from './agents.ts';
+import { resolveAgentModel } from '../shared/agentModels.ts';
 
 const session = '019ac44e-318a-79ea-b24d-c95736c7093e';
 const prompt = '半秒后再举杯。\n"雨夜" & %PATH% | @() $变量 <脚本> /model';
@@ -15,7 +16,8 @@ const opts: AgentOptions = {
 
 // 使用独立的本地 Node 子进程，走完整的 stdin/stdout、退出状态和取消逻辑。
 // 测试不查找本机 CLI，不接触令牌、用户配置和网络。
-function fake(script: string, quota: object | null = { rateLimits: { primary: { usedPercent: 15 } } }) {
+type Billing = NonNullable<Parameters<typeof createAgentBridge>[1]>;
+function fake(script: string, quota: object | null = { rateLimits: { primary: { usedPercent: 15 } } }, billing?: Billing) {
   return createAgentBridge(() => ({
     file: process.execPath,
     prefix: ['-e', `
@@ -48,7 +50,7 @@ function fake(script: string, quota: object | null = { rateLimits: { primary: { 
       ${script}
       }
     `, '--'],
-  }));
+  }), billing);
 }
 
 test('Codex 能在中文和空格路径中通过 stdin 交办及恢复，处理分块与没有换行的最后一条', async t => {
@@ -185,7 +187,19 @@ test('明确检测到按量计费渠道时，拒绝交办且错误不包含原�
   }
 });
 
-test('Codex 收到明确限额或额外使用信号，拦截并停止交办', async () => {
+const subscription: Billing = { policy: async () => 'subscription' };
+const limited = { rateLimits: { primary: { usedPercent: 100 }, secondary: { usedPercent: 31 },
+  rateLimitReachedType: 'rate_limit_reached', credits: { hasCredits: true, balance: '20' } } };
+const reply = `
+  assert.ok(args.includes('exec'));
+  assert.ok(args.includes('--ignore-user-config'));
+  assert.equal(process.env.OPENAI_API_KEY, undefined);
+  emit({type:'thread.started',thread_id:session});
+  emit({type:'item.completed',item:{type:'agent_message',text:answer}});
+  emit({type:'turn.completed'});
+`;
+
+test('仅订阅时拦截任一额度窗口耗尽、正在使用余额及用量未知', async () => {
   const unused = 'throw new Error("不应派发模型请求")';
   const limits = [
     { rateLimits: { rateLimitReachedType: 'rate_limit_reached' } },
@@ -194,28 +208,70 @@ test('Codex 收到明确限额或额外使用信号，拦截并停止交办', as
     { rateLimitsByLimitId: { codex: { primary: { usedPercent: 104 } } } },
   ];
   for (const quota of limits) {
-    await assert.rejects(fake(unused, quota).runAgent(opts), /已达上限，未发送任务/);
+    await assert.rejects(fake(unused, quota, subscription).runAgent(opts), /已达上限，未发送任务/);
   }
-  await assert.rejects(fake(unused, { rateLimits: { usingCredits: true } }).runAgent(opts), /额外计费/);
+  await assert.rejects(fake(unused, { rateLimits: { usingCredits: true } }, subscription).runAgent(opts), /额外计费/);
+  await assert.rejects(fake(unused, null, subscription).runAgent(opts), /无法读取用量/);
+  await assert.rejects(fake(unused, limited, subscription).runAgent(opts), /已达上限/);
 });
 
-test('Codex 只使用当前订阅，不误判未超限、有余额或独立审查桶耗尽', async () => {
+test('默认允许已登录账户使用余额，讨论与制作都能通过，明确余额不足或支出受限时停止', async () => {
+  for (const mode of ['make','chat'] as const) {
+    const updates: string[] = [];
+    const res = await fake(reply, limited).runAgent({ ...opts, mode, onProgress: m => updates.push(m) });
+    assert.equal(res.text, answer);
+    assert.match(updates[0], /额外余额/);
+  }
+  assert.equal((await fake(reply, { rateLimits: { credits: { inUse: true } } }).runAgent(opts)).text, answer);
+  assert.equal((await fake(reply, null).runAgent(opts)).text, answer);
+  for (const credits of [{ hasCredits: false }, { balance: '0.000' }]) {
+    await assert.rejects(fake('', { rateLimits: { ...limited.rateLimits, credits } }).runAgent(opts), /额外余额不足/);
+  }
+  await assert.rejects(fake('', { rateLimits: { ...limited.rateLimits, spendControlReached: true } }).runAgent(opts), /支出上限/);
+});
+
+test('询问只授权当次调用，传入作品和步骤，不把提示词或原始用量带入弹窗', async () => {
+  let requests = 0;
+  const billing: Billing = {
+    policy: async () => 'ask',
+    confirm: async request => {
+      assert.equal(request.activity, '《灯塔》 · 审片');
+      assert.equal(request.model, 'gpt-studio');
+      assert.deepEqual(Object.keys(request).sort(), ['activity','model','reason','signal']);
+      return ++requests === 1;
+    },
+  };
+  const input = { ...opts, activity: '《灯塔》 · 审片', model: 'gpt-studio' };
+  const bridge = fake(reply, limited, billing);
+  assert.equal((await bridge.runAgent(input)).text, answer);
+  await assert.rejects(bridge.runAgent(input), /已取消/);
+  await assert.rejects(fake('', null, billing).runAgent(input), /已取消/);
+  await assert.rejects(fake('', { rateLimits: { credits: { inUse: true } } }, billing).runAgent(input), /已取消/);
+  assert.equal(requests, 4);
+});
+
+test('等待确认期间叫停、收紧策略或无法询问时，均不发送模型请求', async () => {
+  const controller = new AbortController();
+  let strict = false;
+  const policy: Billing['policy'] = async () => strict ? 'subscription' : 'ask';
+  await assert.rejects(fake('', limited, { policy }).runAgent(opts), /未发送/);
+  await assert.rejects(fake('', limited, { policy, confirm: async () => { controller.abort(); return true; } })
+    .runAgent({ ...opts, signal: controller.signal }), { name: 'AbortError' });
+  await assert.rejects(fake('', limited, { policy, confirm: async () => { strict = true; return true; } })
+    .runAgent(opts), /仅使用订阅额度/);
+});
+
+test('Codex 不误判未超限、有余额或独立审查桶耗尽', async () => {
   const quota = { rateLimitsByLimitId: {
     codex: { primary: { usedPercent: 96 }, credits: { hasCredits: true } },
     review: { primary: { usedPercent: 100 } },
   }};
-  const script = `
-    assert.ok(args.includes('exec'));
-    assert.ok(args.includes('--ignore-user-config'));
-    emit({type:'thread.started',thread_id:session});
-    emit({type:'item.completed',item:{type:'agent_message',text:answer}});
-    emit({type:'turn.completed'});
-  `;
   const updates: string[] = [];
   const input: AgentOptions = { ...opts, mode: 'chat', onProgress: s => updates.push(s) };
-  assert.equal((await fake(script, quota).runAgent(input)).text, answer);
+  assert.equal((await fake(reply, quota, subscription).runAgent(input)).text, answer);
+  assert.equal((await fake(reply, quota, { policy: async () => 'ask' }).runAgent(input)).text, answer);
   assert.deepEqual(updates, []);
-  assert.equal((await fake(script, null).runAgent(input)).text, answer);
+  assert.equal((await fake(reply, null).runAgent(input)).text, answer);
   assert.match(updates[0], /无法读取用量/);
 });
 
@@ -250,13 +306,20 @@ test('passes model, effort, and image flags safely across codex/claude/agy and p
 
   const agyBridge = fake(`
     assert.equal(valueOf('--model'), 'gemini-4-neon-high');
-    assert.equal(valueOf('--effort'), 'none');
+    assert.equal(args.includes('--effort'), false);
     emit({event:'init',conversation_id:session});
     emit({event:'result',result:{status:'SUCCESS',conversation_id:session,response:answer}});
   `);
   await agyBridge.runAgent({
-    ...opts, cwd, agent: 'agy', mode: 'chat', model: 'gemini-4-neon-high', effort: 'none',
+    ...opts, cwd, agent: 'agy', mode: 'chat',
+    ...resolveAgentModel('agy', { model: 'gemini-4-neon', effort: 'high' }, {
+      id: 'agy', name: 'Antigravity', available: true,
+      models: [{ id: 'gemini-4-neon-high', label: 'Gemini Neon (High)' }],
+    }),
   });
+  await assert.rejects(agyBridge.runAgent({
+    ...opts, cwd, agent: 'agy', mode: 'chat', model: 'gemini-4-neon-high', effort: 'none',
+  }), /思考等级/);
 
   await assert.rejects(
     codexBridge.runAgent({ ...opts, cwd, model: '--inject' }),
@@ -340,4 +403,17 @@ test('passes model, effort, and image flags safely across codex/claude/agy and p
     { id: 'gemini-4-neon-high', label: 'Gemini Neon (High)' },
     { id: 'claude-sonnet-5-5-low', label: 'Claude Sonnet 5.5 (Low)' },
   ]);
+});
+
+test('AGY passes a standalone level only when the CLI selects the model', async () => {
+  for (const effort of ['default', 'none'] as const) {
+    const bridge = fake(`
+      assert.equal(args.includes('--model'), false);
+      assert.equal(args.includes('--effort'), ${effort !== 'default'});
+      if (args.includes('--effort')) assert.equal(valueOf('--effort'), 'none');
+      emit({event:'init',conversation_id:session});
+      emit({event:'result',result:{status:'SUCCESS',conversation_id:session,response:answer}});
+    `);
+    await bridge.runAgent({ ...opts, agent: 'agy', mode: 'chat', model: '', effort });
+  }
 });

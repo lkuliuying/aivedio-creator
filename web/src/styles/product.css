@@ -1,0 +1,325 @@
+@layer features {
+  /* Dual-channel accessible focus ring across interactive controls */
+  .dd :is(button, a, input, textarea, select, [tabindex="0"]):focus-visible {
+    outline: 2px solid var(--vc-focus-ring);
+    outline-offset: 1px;
+  }
+
+  .dd-left-head {
+    height: 40px;
+    padding: 0 8px 0 10px;
+    background: var(--vc-bg-sidebar);
+    border-bottom: 1px solid var(--vc-border-subtle);
+    gap: 4px;
+  }
+  .dd .dd-left-new-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    min-height: 28px;
+    padding: 0 10px;
+    font-size: 12.5px;
+    font-weight: var(--vc-fw-medium, 500);
+    border-radius: var(--vc-r-sm);
+    border: 1px solid var(--vc-border-subtle);
+    background: var(--vc-bg-surface);
+    color: var(--vc-ink);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .dd .dd-left-new-btn:hover {
+      background: var(--vc-hover);
+      border-color: var(--vc-border);
+    }
+  }
+  .dd-left-head-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  /* Popover menu for + 新建 (unscoped from .dd because non-dialog Portals render into document.body) */
+  .dd-new-menu {
+    display: grid;
+    gap: 2px;
+    min-width: 248px;
+  }
+  button.dd-new-menu-item {
+    display: flex;
+    align-items: flex-start;
+    justify-content: flex-start;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: var(--vc-r-sm);
+    background: transparent;
+    color: var(--vc-ink);
+    text-align: left;
+    white-space: normal;
+    cursor: pointer;
+    font: inherit;
+  }
+  button.dd-new-menu-item svg {
+    margin-top: 2px;
+    color: var(--vc-ink-2);
+    flex: none;
+  }
+  button.dd-new-menu-item span {
+    display: grid;
+    gap: 2px;
+  }
+  button.dd-new-menu-item b {
+    font-size: 13px;
+    font-weight: var(--vc-fw-medium, 500);
+    color: var(--vc-ink);
+  }
+  button.dd-new-menu-item small {
+    font-size: 11.5px;
+    color: var(--vc-ink-3);
+    line-height: 1.4;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    button.dd-new-menu-item:hover {
+      background: var(--vc-hover);
+    }
+  }
+  .dd-new-menu-sep {
+    height: 1px;
+    background: var(--vc-border-subtle);
+    margin: 4px 8px;
+  }
+
+  /* Status-grouped project navigation */
+  .dd-left-projects {
+    padding: 8px;
+    gap: 12px;
+  }
+  .dd-nav-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .dd-nav-group-label {
+    padding: 4px 8px;
+    font-size: 11px;
+    font-weight: var(--vc-fw-medium, 500);
+    color: var(--vc-ink-3);
+    letter-spacing: 0.02em;
+  }
+  .dd button.dd-left-proj {
+    padding: 7px 9px;
+    border-radius: var(--vc-r-sm);
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    gap: 2px;
+  }
+  .dd button.dd-left-proj[aria-current="true"] {
+    background: var(--vc-bg-surface);
+    box-shadow: 0 0 0 1px var(--vc-border-subtle);
+    border-color: transparent;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .dd button.dd-left-proj:hover:not([aria-current="true"]) {
+      background: var(--vc-row-tint);
+    }
+  }
+  .dd-left-proj-sub em {
+    color: var(--vc-ink-3);
+    font-family: var(--vc-mono);
+    font-size: 10.5px;
+  }
+  .dd-left-proj-sub em.tone-pending { color: var(--vc-warn); }
+  .dd-left-proj-sub em.tone-missing { color: var(--vc-crimson); }
+  .dd-left-proj-sub em.tone-approved { color: var(--vc-emerald); }
+  .dd-left-proj-sub em.tone-working { color: var(--vc-ink-2); }
+
+  /* Production record */
+
+  .dd-message {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 0;
+    border-bottom: 0;
+  }
+  .dd-user-turn {
+    align-self: flex-end;
+    max-width: 92%;
+    display: grid;
+    gap: 6px;
+  }
+  .dd-user-turn .dd-request {
+    margin: 0;
+    padding: 9px 13px;
+    border-radius: var(--vc-r-lg);
+    background: var(--vc-chat-user-bg);
+    border: 1px solid var(--vc-border-subtle);
+    color: var(--vc-ink);
+    font-size: 13px;
+    line-height: 1.6;
+  }
+  .dd-turn-time {
+    font-size: 12px;
+    color: var(--vc-ink-3);
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .dd-assistant-turn {
+    display: grid;
+    gap: 8px;
+    padding: 2px 0 10px;
+    border-bottom: 1px solid var(--vc-border-subtle);
+  }
+  .dd-message:last-of-type .dd-assistant-turn {
+    border-bottom: 0;
+  }
+  .dd-step-line {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--vc-ink-2);
+  }
+  .dd-step-line strong {
+    font-weight: var(--vc-fw-semibold);
+    color: var(--vc-ink);
+    font-size: 14px;
+  }
+  .dd-step-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--vc-ink-3);
+    flex: none;
+  }
+  .dd-step-dot.running,
+  .dd-step-dot.queued { background: var(--vc-accent); }
+  .dd-step-dot.error,
+  .dd-step-dot.interrupted { background: var(--vc-crimson); }
+  .dd-step-dot.waiting { background: var(--vc-warn); }
+  .dd-step-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+    font-size: 12px;
+    color: var(--vc-ink-2);
+  }
+  .dd-step-msg {
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--vc-ink-2);
+  }
+  .dd-reply-body {
+    min-width: 0;
+  }
+  .dd-turn-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .dd .dd-turn-actions button {
+    font-size: 12px;
+    min-height: 24px;
+    padding: 2px 8px;
+  }
+
+
+  /* Model & Agent Popover inside Composer (unscoped from .dd for body Portals) */
+  .dd-model-popover {
+    display: grid;
+    gap: 12px;
+    padding: 6px;
+    min-width: 264px;
+  }
+  .dd-mp-section {
+    display: grid;
+    gap: 6px;
+  }
+  .dd-mp-label {
+    font-size: 11px;
+    font-weight: var(--vc-fw-medium, 500);
+    color: var(--vc-ink-3);
+  }
+  .dd-model-popover .dd-recipients {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0;
+  }
+  .dd-model-popover .dd-recipients button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border-radius: var(--vc-r-sm);
+    border: 1px solid var(--vc-border-subtle);
+    background: var(--vc-bg-canvas);
+    color: var(--vc-ink-2);
+    padding: 4px 10px;
+    min-height: 28px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .dd-model-popover .dd-recipients button[aria-pressed="true"] {
+    background: var(--vc-bg-elevated);
+    border-color: var(--vc-border-strong);
+    color: var(--vc-ink);
+  }
+  .dd-model-popover .dd-recipients button[aria-pressed="true"]::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--vc-emerald);
+  }
+  .dd-model-popover select.dd-effort-select {
+    width: 100%;
+    max-width: none;
+    height: 30px;
+    font-size: 12px;
+    padding: 0 8px;
+    border-radius: var(--vc-r-sm);
+    border: 1px solid var(--vc-border);
+    background: var(--vc-bg-canvas);
+    color: var(--vc-ink);
+  }
+
+  /* Quiet neutral focus & selection inside SettingsDialog */
+  .dd button.fc-theme-card[aria-pressed="true"] {
+    background: var(--vc-bg-elevated);
+    border-color: var(--vc-border-strong);
+  }
+  .dd .fc-motion-options button[aria-pressed="true"] {
+    background: var(--vc-bg-elevated);
+    border-color: var(--vc-border-strong);
+  }
+  .dd .fc-motion-options button[aria-pressed="true"] b {
+    color: var(--vc-ink);
+  }
+  .dd button.fc-theme-card[aria-pressed="true"] .fc-theme-meta b svg {
+    color: var(--vc-ink);
+  }
+
+  /* Suppress inner outline for borderless input inside composite CommandPalette search bar */
+  .dd [role="dialog"][aria-label="命令面板"] input:focus-visible {
+    outline: none;
+  }
+
+  /* Neutral task indicator dot & badge in topbar */
+  .dd .dd-tasks-button.active .dd-live-dot {
+    background: var(--vc-warn);
+  }
+
+  /* Inline Settings save feedback */
+  .fc-save-ok {
+    color: var(--vc-emerald);
+  }
+  .fc-save-error {
+    color: var(--vc-crimson);
+  }
+
+}

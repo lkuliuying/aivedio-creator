@@ -1,0 +1,248 @@
+@layer features {
+  .timeline {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--vc-bg-canvas);
+    padding-bottom: 8px;
+    color: var(--vc-ink-2);
+    font-size: 12px;
+    --wave-height: 28px;
+    --locator: var(--vc-locator, var(--vc-accent));
+  }
+  .meta {
+    display: grid;
+    grid-template-columns: 1fr minmax(0, 1fr) 1fr;
+    align-items: center;
+    height: 24px;
+  }
+  .meta span {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    white-space: nowrap;
+  }
+  .meta span:nth-child(2) { justify-content: center; }
+  .meta span:last-child { justify-content: end; color: var(--vc-ink-3); }
+  .meta b {
+    padding-inline: 5px;
+    font: 12px var(--vc-mono);
+    background: var(--vc-elevated);
+    border-radius: 3px;
+  }
+  .meta em, .cell em {
+    font-style: normal;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tracks { position: relative; flex: 1; min-height: 0; }
+  .slider {
+    cursor: pointer;
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template-rows: 24px minmax(0, 1fr) var(--wave-height);
+    gap: 3px;
+    touch-action: none;
+  }
+  .slider > * { pointer-events: none; }
+  .ruler, .strip, .wave { position: relative; min-width: 0; min-height: 0; }
+  .ruler { color: var(--vc-ink-3); font-family: var(--vc-mono); }
+  .ruler canvas, .wave canvas, .cell canvas, .cell img {
+    position: absolute;
+    display: block;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  .cut { position: absolute; bottom: 0; height: 11px; width: 1px; background: var(--vc-ink-2); }
+  .strip {
+    overflow: hidden;
+    background: var(--vc-void);
+    border-radius: var(--vc-r-xs);
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / 16%);
+  }
+  .cell {
+    position: absolute;
+    inset-block: 0;
+    container-type: inline-size;
+    overflow: hidden;
+    border-radius: var(--vc-r-xs);
+    background: var(--vc-elevated);
+  }
+  .cell::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px var(--vc-canvas);
+  }
+  .cell[aria-current="true"]::after {
+    box-shadow: inset 0 0 0 2px var(--locator), inset 0 0 0 3px rgb(0 0 0 / 50%);
+  }
+  .cell canvas, .cell img { object-fit: cover; object-position: 50% 40%; }
+  .cell span {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    max-width: calc(100% - 12px);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border-radius: 4px;
+    padding: 2px 6px;
+    color: var(--vc-on-matte);
+    background: var(--dp-overlay);
+    white-space: nowrap;
+    line-height: 1.4;
+  }
+  .cell span b { font: 500 12px var(--vc-mono); }
+  /* 让字形位于播放头前方，保留竖线在镜带上的连续坐标。 */
+  .cell span :is(b, em) {
+    position: relative;
+    z-index: 2;
+    text-shadow: 0 0 2px var(--vc-matte), 0 1px 1px var(--vc-matte);
+  }
+  .wave {
+    border-radius: var(--vc-r-xs);
+    overflow: hidden;
+    background: var(--vc-cyan-soft);
+    color: color-mix(in srgb, var(--vc-cyan) 50%, var(--vc-ink-2));
+  }
+  .wave[data-muted="true"] { background: var(--vc-elevated); color: var(--vc-ink-3); }
+  .wave span {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    left: 4px;
+    padding-inline: 4px;
+    border-radius: 3px;
+    background: var(--vc-surface);
+    color: var(--vc-ink-2);
+  }
+  .elapsed { position: absolute; inset: 0; transform-origin: left; background: color-mix(in srgb, currentColor 6%, transparent); }
+  .loop {
+    position: absolute;
+    bottom: 0;
+    height: var(--wave-height);
+    border-inline: 2px solid var(--vc-ink);
+    background: color-mix(in srgb, var(--vc-ink) 10%, transparent);
+  }
+  .loop::before, .loop::after {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    border-block: 2px solid var(--vc-ink);
+    width: 6px;
+  }
+  .loop::before { left: 0; }
+  .loop::after { right: 0; }
+  .cursor {
+    position: absolute;
+    inset: 0 auto -3px -1px;
+    width: 2px;
+    color: var(--locator);
+    z-index: 1;
+  }
+  .cursor::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    height: 100%;
+    width: 2px;
+    background: currentColor;
+    box-shadow: 0 0 1px rgb(0 0 0 / 60%);
+  }
+  .cursor i {
+    position: absolute;
+    left: -5px;
+    width: 12px;
+    height: 15px;
+    background: currentColor;
+    clip-path: polygon(16% 0, 100% 0, 90% 67%, 50% 100%, 0 67%);
+  }
+  .slider .hover {
+    position: absolute;
+    bottom: calc(100% + 3px);
+    z-index: 2;
+    transform: translateX(-50%);
+    background: var(--dp-overlay);
+    color: var(--vc-on-matte);
+    border-radius: 4px;
+    padding: 4px 8px;
+    white-space: nowrap;
+    font: 12px var(--vc-mono);
+  }
+  .pin {
+    position: absolute;
+    bottom: calc(var(--wave-height) / 2);
+    color: var(--vc-warn);
+    pointer-events: none;
+    z-index: 2;
+  }
+  .pin[data-range="true"] {
+    height: 2px;
+    background: currentColor;
+    box-shadow: 0 0 0 1px var(--vc-matte);
+  }
+  .pin[data-range="true"]::after {
+    content: "";
+    position: absolute;
+    top: -5px;
+    right: 0;
+    width: 3px;
+    height: 12px;
+    background: currentColor;
+    box-shadow: 0 0 0 1px var(--vc-matte);
+  }
+  .pin button {
+    pointer-events: auto;
+    position: absolute;
+    top: -9px;
+    width: 16px;
+    height: 18px;
+    min-height: 0;
+    color: inherit;
+    border: none;
+    background: transparent;
+    padding: 0;
+  }
+  .pin button::before {
+    content: "";
+    width: 9px;
+    height: 9px;
+    background: currentColor;
+    border: 1px solid var(--vc-matte);
+    transform: rotate(45deg);
+  }
+  .timeline[data-board="true"] {
+    --wave-height: 52%;
+    padding-block: 4px 12px;
+  }
+  .timeline[data-board="true"] .slider { grid-template-rows: 1fr var(--wave-height); }
+  .timeline[data-board="true"] .cell span {
+    position: relative;
+    top: 0;
+    height: 100%;
+    background: none;
+    color: var(--vc-ink);
+  }
+  .timeline[data-board="true"] .cell span :is(b, em) { text-shadow: 0 0 2px var(--vc-elevated); }
+  .timeline[data-board="true"] .cell[aria-current="true"] {
+    background: color-mix(in srgb, var(--locator) 17%, var(--vc-canvas));
+    box-shadow: inset 0 2px var(--locator);
+  }
+  .timeline[data-board="true"] .cell[aria-current="true"]::after { box-shadow: none; }
+  .timeline[data-board="true"] .cursor { top: -4px; }
+  @container (max-width: 88px) {
+    .cell span { left: 3px; padding-inline: 3px; }
+    .cell span em { display: none; }
+  }
+  @container (max-width: 32px) { .cell span { visibility: hidden; } }
+  @media (max-height: 850px) {
+    .meta { display: none; }
+    .timeline { padding-block: 3px 7px; --wave-height: 25px; }
+    .timeline[data-board="true"] { padding-bottom: 8px; }
+  }
+}

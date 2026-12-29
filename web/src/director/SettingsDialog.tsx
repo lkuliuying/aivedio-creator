@@ -2,19 +2,20 @@ import './settings.css';
 import { useState } from 'react';
 import { LayoutGroup, motion } from 'motion/react';
 import {
-  ArrowClockwise, Check, FolderOpen, Keyboard, Palette, Robot, X,
+  ArrowClockwise, Check, FolderOpen, Keyboard, Palette, Robot, WarningCircle,
 } from '@phosphor-icons/react';
 import {
-  AGENT_EFFORTS,
-  EFFORT_LABELS,
+  isCodexQuotaPolicy,
   type AgentId,
   type AgentInfo,
   type AppSettings,
+  type CodexQuotaPolicy,
   type MotionMode,
   type Project,
-  type ReasoningEffort,
-  type ThemeId,
 } from '../../../shared/desktop.ts';
+import { THEME_ORDER, THEME_SPECS } from '../../../shared/themes.ts';
+import { ModelFields } from '../features/agents/MemberModels.tsx';
+import { ShortcutEditor } from '../features/shortcuts/ShortcutEditor.tsx';
 import { PANEL_VARIANTS } from '../lib/motion.ts';
 import { SlideThumb } from '../lib/motionUi.tsx';
 import { Dialog, DialogCloseButton } from './ui.tsx';
@@ -22,38 +23,14 @@ import type { Run } from './model.ts';
 
 const studio = window.studio!;
 type SectionId = 'appearance' | 'storage' | 'agents' | 'shortcuts';
+export type SaveSettingsResult = { ok: true; settings: AppSettings } | { ok: false; error: string };
+type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
 const NAV_ITEMS: ReadonlyArray<{ id: SectionId; label: string; icon: typeof Palette }> = [
   { id: 'appearance', label: '外观与交互', icon: Palette },
   { id: 'storage', label: '存储与工作区', icon: FolderOpen },
   { id: 'agents', label: 'Agent 与模型', icon: Robot },
-  { id: 'shortcuts', label: '快捷键速查', icon: Keyboard },
-];
-
-const THEMES: ReadonlyArray<{
-  id: ThemeId;
-  name: string;
-  desc: string;
-  preview: { canvas: string; chrome: string; surface: string; matte: string; accent: string; line: string };
-}> = [
-  {
-    id: 'studio-slate',
-    name: '石墨工作室',
-    desc: '通透中性深灰，默认推荐',
-    preview: { canvas: '#1e222a', chrome: '#242933', surface: '#292f3b', matte: '#101216', accent: '#5e7ce2', line: '#454f63' },
-  },
-  {
-    id: 'daylight',
-    name: '清朗浅色',
-    desc: '白天办公与文案改编友好',
-    preview: { canvas: '#f3f5f8', chrome: '#e9edf3', surface: '#ffffff', matte: '#111317', accent: '#4965d6', line: '#cdd5e2' },
-  },
-  {
-    id: 'darkroom',
-    name: '深邃暗房',
-    desc: '低亮度沉浸审片环境',
-    preview: { canvas: '#16171a', chrome: '#1a1b1e', surface: '#1e2024', matte: '#0c0d0f', accent: '#4c8bf5', line: '#353841' },
-  },
+  { id: 'shortcuts', label: '快捷键', icon: Keyboard },
 ];
 
 const MOTION_MODES: ReadonlyArray<{ id: MotionMode; label: string; desc: string }> = [
@@ -62,39 +39,15 @@ const MOTION_MODES: ReadonlyArray<{ id: MotionMode; label: string; desc: string 
   { id: 'reduced', label: '减弱动效', desc: '移除位移与缩放，仅留柔和淡换' },
 ];
 
-const SHORTCUT_GROUPS: ReadonlyArray<{ title: string; items: ReadonlyArray<readonly [string, string]> }> = [
-  {
-    title: '播放与帧控制',
-    items: [
-      ['空格', '播放 / 暂停'],
-      ['← / →', '上一帧 / 下一帧'],
-      ['Shift + ← / →', '后退 / 前进一秒'],
-      ['M', '静音 / 取消静音'],
-    ],
-  },
-  {
-    title: '区间与 A/B 对比',
-    items: [
-      ['Shift + 拖动时间轴', '设置循环区间'],
-      ['L', '循环当前镜头 / 清除'],
-      ['R', '从选区或片头播放'],
-      ['1 / 2 / 按住 Q', '单看 A / B / 暂看 B'],
-    ],
-  },
-  {
-    title: '批注与工作区',
-    items: [
-      ['D', '开启框选批注'],
-      ['Ctrl + Enter', '保存批注或发送'],
-      ['P', '收起 / 展开右侧栏'],
-      ['F / Esc', '进入 / 退出沉浸放映'],
-    ],
-  },
-];
+const QUOTA_HELP: Record<CodexQuotaPolicy, string> = {
+  subscription: '只有确认订阅额度可用时，才会向 Codex 发送任务。',
+  ask: '订阅额度不足或无法确认时，每次调用 Codex 前都会询问是否使用余额。',
+  allow: '优先使用订阅额度。额度不足或无法确认时，Codex 可能直接扣减账户现有余额。',
+};
 
 export function SettingsDialog({
   settings,
-  onUpdateSettings,
+  onSaveSettings,
   agents,
   checking,
   onDetect,
@@ -104,7 +57,7 @@ export function SettingsDialog({
   close,
 }: {
   settings: AppSettings;
-  onUpdateSettings: (patch: Partial<AppSettings>) => Promise<AppSettings | undefined>;
+  onSaveSettings: (patch: Partial<AppSettings>) => Promise<SaveSettingsResult>;
   agents: AgentInfo[];
   checking: boolean;
   onDetect: () => Promise<void>;
@@ -115,32 +68,61 @@ export function SettingsDialog({
 }) {
   const [section, setSection] = useState<SectionId>('appearance');
   const [modelDrafts, setModelDrafts] = useState<Partial<Record<AgentId, string>>>({});
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<AgentId, string>>>({});
+  const [saveState, setSaveState] = useState<SaveStatus>('idle');
+  const [saveError, setSaveError] = useState('');
   const [pickingRoot, setPickingRoot] = useState(false);
+
+  const commitPatch = async (patch: Partial<AppSettings>, agentId?: AgentId, submittedModel?: string) => {
+    setSaveState('saving');
+    setSaveError('');
+    if (agentId && submittedModel !== undefined) {
+      setFieldErrors((prev) => {
+        if (!prev[agentId]) return prev;
+        const next = { ...prev };
+        delete next[agentId];
+        return next;
+      });
+    }
+    const res = await onSaveSettings(patch);
+    if (!res.ok) {
+      setSaveState('error');
+      setSaveError(res.error);
+      if (agentId && submittedModel !== undefined) {
+        setFieldErrors((prev) => ({ ...prev, [agentId]: res.error }));
+      }
+      return res;
+    }
+    setSaveState('saved');
+    if (agentId && submittedModel !== undefined) {
+      setModelDrafts((drafts) => {
+        if ((drafts[agentId]?.trim() ?? '') !== submittedModel) return drafts;
+        const copy = { ...drafts };
+        delete copy[agentId];
+        return copy;
+      });
+    }
+    return res;
+  };
 
   const changeWorksRoot = async () => {
     setPickingRoot(true);
     try {
       const picked = await run(() => studio.pickFolder('选择默认作品保存目录', settings.worksRoot));
-      if (picked) await onUpdateSettings({ worksRoot: picked });
+      if (picked) await commitPatch({ worksRoot: picked });
     } finally {
       setPickingRoot(false);
     }
   };
 
-  const updateAgentDefault = async (id: AgentId, next: { model?: string; effort?: ReasoningEffort }) => {
-    await onUpdateSettings({
-      agentDefaults: { [id]: next },
-    });
-    if (next.model !== undefined) {
-      const submitted = next.model;
-      setModelDrafts((drafts) => {
-        if ((drafts[id]?.trim() ?? '') !== submitted) return drafts;
-        const copy = { ...drafts };
-        delete copy[id];
-        return copy;
-      });
-    }
-  };
+  const hasFieldErrors = Object.keys(fieldErrors).length > 0;
+  const effectiveFooterState: SaveStatus = hasFieldErrors ? 'error' : saveState;
+  const firstFieldError = Object.values(fieldErrors)[0];
+  const footerText =
+    effectiveFooterState === 'saving' ? '正在保存…'
+      : effectiveFooterState === 'saved' ? '设置已保存'
+        : effectiveFooterState === 'error' ? (firstFieldError || saveError || '保存失败，请检查提示')
+          : '修改后自动保存';
 
   return (
     <Dialog
@@ -149,7 +131,7 @@ export function SettingsDialog({
       wide
       close={close}
     >
-      <div className="fc-settings-shell">
+      <div className="fc-settings-shell" data-section={section}>
         <LayoutGroup id="dd-settings-nav">
           <nav className="fc-settings-nav" aria-label="设置分类">
             {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
@@ -167,7 +149,7 @@ export function SettingsDialog({
           </nav>
         </LayoutGroup>
 
-        <div className="fc-settings-body">
+        <div key={section} className="fc-settings-body">
           <motion.div
             key={section}
             className="fc-settings-pane"
@@ -183,30 +165,31 @@ export function SettingsDialog({
                     <small>所有主题均保持视频监看幕布为深中性色，避免外围亮度干扰画面判断</small>
                   </div>
                   <div className="fc-theme-grid" role="group" aria-label="选择配色主题">
-                    {THEMES.map((item) => {
-                      const active = settings.theme === item.id;
+                    {THEME_ORDER.map((id) => {
+                      const item = THEME_SPECS[id];
+                      const active = settings.theme === id;
                       return (
                         <button
-                          key={item.id}
+                          key={id}
                           type="button"
                           className="fc-theme-card"
                           aria-pressed={active}
-                          onClick={() => void onUpdateSettings({ theme: item.id })}
+                          onClick={() => void commitPatch({ theme: id })}
                         >
                           <span
                             className="fc-theme-swatch"
-                            style={{ background: item.preview.canvas, borderColor: item.preview.line }}
+                            style={{ background: item.preview.canvas, borderColor: item.preview.border }}
                             aria-hidden="true"
                           >
-                            <span className="fc-sw-bar" style={{ background: item.preview.chrome, borderColor: item.preview.line }}>
+                            <span className="fc-sw-bar" style={{ background: item.preview.sidebar, borderColor: item.preview.border }}>
                               <i style={{ background: item.preview.accent }} />
                             </span>
                             <span className="fc-sw-body">
-                              <span className="fc-sw-side" style={{ background: item.preview.surface, borderColor: item.preview.line }} />
+                              <span className="fc-sw-side" style={{ background: item.preview.sidebar, borderColor: item.preview.border }} />
                               <span className="fc-sw-stage" style={{ background: item.preview.matte }}>
                                 <b style={{ background: item.preview.accent }} />
                               </span>
-                              <span className="fc-sw-side" style={{ background: item.preview.surface, borderColor: item.preview.line }} />
+                              <span className="fc-sw-side" style={{ background: item.preview.surface, borderColor: item.preview.border }} />
                             </span>
                           </span>
                           <span className="fc-theme-meta">
@@ -235,7 +218,7 @@ export function SettingsDialog({
                         key={m.id}
                         type="button"
                         aria-pressed={settings.motion === m.id}
-                        onClick={() => void onUpdateSettings({ motion: m.id })}
+                        onClick={() => void commitPatch({ motion: m.id })}
                       >
                         <b>{m.label}</b>
                         <small>{m.desc}</small>
@@ -268,7 +251,7 @@ export function SettingsDialog({
                     )}
                   </div>
                   <p className="dd-help">
-                    更改默认位置不会移动或删除已有作品；此前保存在旧默认目录（如 VideoCut 试片室）及自定义路径下的作品仍会自动出现在作品库中。
+                    更改默认位置不会移动或删除已有作品；此前保存在旧默认目录及自定义路径下的作品仍会自动出现在作品库中。
                   </p>
                 </section>
 
@@ -294,27 +277,37 @@ export function SettingsDialog({
                 <div className="dd-between">
                   <div className="dd-card-head">
                     <h3>本机 Agent 环境与默认偏好</h3>
-                    <small>检测命令行客户端后，可在作品的「团队」面板分配职责</small>
+                    <small>在这里设置全局默认值，也可在导演手记的「成员模型」中单独设置当前作品。</small>
                   </div>
                   <button type="button" className="dd-text" onClick={() => void onDetect()} disabled={checking}>
                     <ArrowClockwise className={checking ? 'dd-spin' : ''} />{checking ? '检测中…' : '重新检测'}
                   </button>
                 </div>
 
+                <div className="fc-codex-quota">
+                  <h3><label htmlFor="codex-quota-policy">Codex 额度使用策略</label></h3>
+                  <select
+                    id="codex-quota-policy"
+                    aria-describedby="codex-quota-help"
+                    value={settings.codexQuotaPolicy}
+                    disabled={saveState === 'saving'}
+                    onChange={e => {
+                      const value = e.currentTarget.value;
+                      if (isCodexQuotaPolicy(value)) void commitPatch({ codexQuotaPolicy: value });
+                    }}
+                  >
+                    <option value="subscription">仅使用订阅额度</option>
+                    <option value="ask">额度不足时询问</option>
+                    <option value="allow">允许使用额外余额</option>
+                  </select>
+                  <small id="codex-quota-help" aria-live="polite">
+                    {QUOTA_HELP[settings.codexQuotaPolicy]}
+                    <span>适用于本机所有作品。不会自动购买额度，也不会使用 API Key。</span>
+                  </small>
+                </div>
+
                 <div className="fc-agent-cards">
                   {agents.map((a) => {
-                    const saved = settings.agentDefaults[a.id] ?? {};
-                    const draftModel = modelDrafts[a.id] ?? saved.model ?? '';
-                    const modelOptions = a.models ?? [];
-                    const effectiveModelId = draftModel.trim() || a.defaultModel || '';
-                    const matchedModel = modelOptions.find((m) => m.id === effectiveModelId);
-                    const efforts: readonly ReasoningEffort[] = matchedModel?.efforts?.length
-                      ? ['default', ...matchedModel.efforts.filter((e) => e !== 'default')]
-                      : AGENT_EFFORTS[a.id];
-                    const listId = `fc-models-${a.id}`;
-                    const placeholder = a.defaultModel
-                      ? `CLI 默认（${a.defaultModel}）`
-                      : (checking ? '正在检测模型…' : '留空使用 CLI 默认，或手动输入');
                     return (
                       <div className="fc-agent-card" key={a.id}>
                         <div className="dd-between">
@@ -326,117 +319,63 @@ export function SettingsDialog({
                             </div>
                           </div>
                           <span className={'dd-pill ' + (a.available ? 'ok' : 'muted')}>
-                            {a.available ? '已检测到' : '未检测到'}
+                            {a.available ? <><Check size={11} weight="bold" aria-hidden="true" />已检测到</> : '未检测到'}
                           </span>
                         </div>
-                        <div className="fc-agent-prefs">
-                          <label>
-                            <span>默认模型</span>
-                            <div className="fc-model-wrap">
-                              <input
-                                type="text"
-                                list={listId}
-                                value={draftModel}
-                                placeholder={placeholder}
-                                maxLength={100}
-                                onChange={(e) => setModelDrafts((prev) => ({ ...prev, [a.id]: e.target.value }))}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur();
-                                }}
-                                onBlur={() => {
-                                  const trimmed = draftModel.trim();
-                                  if (trimmed !== (saved.model ?? '')) {
-                                    const nextId = trimmed || a.defaultModel || '';
-                                    const nextMatched = modelOptions.find((m) => m.id === nextId);
-                                    const nextEfforts: readonly ReasoningEffort[] = nextMatched?.efforts?.length
-                                      ? ['default', ...nextMatched.efforts.filter((e) => e !== 'default')]
-                                      : AGENT_EFFORTS[a.id];
-                                    const curEffort = saved.effort ?? 'default';
-                                    void updateAgentDefault(a.id, nextEfforts.includes(curEffort)
-                                      ? { model: trimmed }
-                                      : { model: trimmed, effort: 'default' });
-                                  }
-                                }}
-                              />
-                              {draftModel && (
-                                <button
-                                  type="button"
-                                  className="fc-model-clear"
-                                  aria-label={`清空 ${a.name} 默认模型`}
-                                  title="清空以查看全部模型或恢复 CLI 默认"
-                                  onClick={() => {
-                                    setModelDrafts((prev) => ({ ...prev, [a.id]: '' }));
-                                    const nextMatched = a.defaultModel
-                                      ? modelOptions.find((m) => m.id === a.defaultModel)
-                                      : undefined;
-                                    const nextEfforts: readonly ReasoningEffort[] = nextMatched?.efforts?.length
-                                      ? ['default', ...nextMatched.efforts.filter((e) => e !== 'default')]
-                                      : AGENT_EFFORTS[a.id];
-                                    const curEffort = saved.effort ?? 'default';
-                                    void updateAgentDefault(a.id, nextEfforts.includes(curEffort)
-                                      ? { model: '' }
-                                      : { model: '', effort: 'default' });
-                                  }}
-                                >
-                                  <X size={12} weight="bold" />
-                                </button>
-                              )}
-                            </div>
-                            <datalist id={listId}>
-                              {modelOptions.map((opt) => (
-                                <option key={opt.id} value={opt.id}>{opt.label || opt.id}</option>
-                              ))}
-                            </datalist>
-                          </label>
-                          <label>
-                            <span>思考强度</span>
-                            <select
-                              value={efforts.includes(saved.effort ?? 'default') ? (saved.effort ?? 'default') : 'default'}
-                              onChange={(e) => void updateAgentDefault(a.id, { effort: e.target.value as ReasoningEffort })}
-                            >
-                              {efforts.map((level) => (
-                                <option key={level} value={level}>{EFFORT_LABELS[level]}</option>
-                              ))}
-                            </select>
-                          </label>
-                        </div>
+                        <ModelFields
+                          agent={a} value={settings.agentDefaults[a.id] ?? {}} draft={modelDrafts[a.id]}
+                          error={fieldErrors[a.id]} checking={checking} disabled={saveState === 'saving'}
+                          onRetryDetect={() => void onDetect()}
+                          onDraft={(draft, error) => {
+                            setModelDrafts(prev => ({ ...prev, [a.id]: draft }));
+                            setFieldErrors(prev => {
+                              const copy = { ...prev };
+                              if (error) copy[a.id] = error;
+                              else delete copy[a.id];
+                              return copy;
+                            });
+                          }}
+                          onCommit={(next, raw) => void commitPatch({ agentDefaults: { [a.id]: next } }, a.id, raw)}
+                        />
                       </div>
                     );
                   })}
                 </div>
                 <p className="dd-help">
-                  默认模型与思考强度将自动应用于对话与交办（也可在对话栏临时覆盖单轮参数）。具体可用模型以你当前订阅账号为准；应用仅复用你的订阅登录，不会修改全局 Agent 配置。
+                  清空模型可恢复 CLI 默认。应用沿用本机登录，不会修改 Agent 的命令行配置。
                 </p>
               </section>
             )}
 
             {section === 'shortcuts' && (
-              <section className="fc-set-group">
-                <div className="dd-card-head">
-                  <h3>审片快捷键速查</h3>
-                  <small>快捷键均为 0ms 瞬时响应，输入框内打字时自动暂停触发</small>
-                </div>
-                <div className="fc-shortcut-groups">
-                  {SHORTCUT_GROUPS.map((group) => (
-                    <div className="fc-shortcut-card" key={group.title}>
-                      <h4>{group.title}</h4>
-                      {group.items.map(([key, action]) => (
-                        <div className="dd-key-item" key={key}>
-                          <span>{action}</span>
-                          <kbd>{key}</kbd>
-                        </div>
-                      ))}
-                    </div>
-                  ))}
-                </div>
-              </section>
+              <ShortcutEditor bindings={settings.shortcuts ?? {}} saving={saveState === 'saving'}
+                onChange={shortcuts => void commitPatch({ shortcuts })} />
             )}
           </motion.div>
         </div>
       </div>
       <footer>
-        <span className="dd-help" style={{ marginRight: 'auto' }}>设置项已自动保存</span>
-        <DialogCloseButton className="dd-primary">完成</DialogCloseButton>
+        <span
+          className={effectiveFooterState === 'error' ? 'dd-help fc-save-error' : effectiveFooterState === 'saved' ? 'dd-help fc-save-ok' : 'dd-help'}
+          style={{ marginRight: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6 }}
+          role={effectiveFooterState === 'error' ? 'alert' : 'status'}
+        >
+          {effectiveFooterState === 'error' && <WarningCircle size={14} weight="fill" />}
+          {effectiveFooterState === 'saved' && <Check size={13} weight="bold" />}
+          <span>{footerText}</span>
+        </span>
+        <DialogCloseButton
+          className="dd-primary"
+          disabled={saveState === 'saving'}
+          onClick={(e) => {
+            if (hasFieldErrors || saveState === 'saving') {
+              e.preventDefault();
+              setSection('agents');
+            }
+          }}
+        >
+          完成
+        </DialogCloseButton>
       </footer>
     </Dialog>
   );

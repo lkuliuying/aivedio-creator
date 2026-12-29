@@ -1,28 +1,11 @@
+@layer legacy {
 /* FrameCraft 帧匠 · Multi-Theme Precision Broadcast Design System
  * Colors & motion tokens are inherited from :root[data-theme] in styles.css. */
 .dd {
-  /* Typography */
-  --vc-sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
-  --vc-mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
-
-  /* Geometry & window chrome (radius tokens inherited from :root in styles.css) */
-  --vc-topbar-h: 40px;
+  --vc-topbar-h: clamp(52px, 6.2vh, 68px);
   --vc-caption-inset: max(144px, calc(100vw - env(titlebar-area-width, calc(100vw - 144px)) + 12px));
 
-  /* Compatibility aliases for sub-stylesheets */
-  --dd-bg: var(--vc-canvas);
-  --dd-panel: var(--vc-surface);
-  --dd-float: var(--vc-elevated);
-  --dd-edge: var(--vc-border-subtle);
-  --dd-line: var(--vc-border);
-  --dd-ink: var(--vc-ink);
-  --dd-soft: var(--vc-ink-2);
-  --dd-muted: var(--vc-ink-3);
-  --dd-gold: var(--vc-accent);
-  --dd-hot: var(--vc-accent);
-  --dd-positive: var(--vc-emerald);
-  --dd-negative: var(--vc-crimson);
-  --dd-code: var(--vc-mono);
+  /* Layout sizing tokens */
   --dd-rail: clamp(328px, 27.5vw, 424px);
   --dd-pad: clamp(12px, 1.25vw, 20px);
 
@@ -54,7 +37,8 @@
 .dd small, .dd-muted, .dd .dd-help { color: var(--vc-ink-2); font-size: 12px; }
 .dd .dd-help { line-height: 1.65; color: var(--vc-ink-3); font-size: 12px; }
 .dd hr { width: 100%; border: 0; border-top: 1px solid var(--vc-border-subtle); margin: 0; }
-.dd :is(code, time, kbd) { font-family: var(--vc-mono); font-size: 11.5px; }
+.dd :is(code, time, kbd) { font-family: var(--vc-mono); }
+.dd :is(code, kbd) { font-size: 12px; }
 .dd svg { flex: none; }
 
 /* Inputs & Controls */
@@ -133,19 +117,20 @@
 }
 
 .dd button.dd-primary {
-  color: #ffffff;
+  color: var(--vc-on-primary);
   background: var(--vc-accent-fill);
+  box-shadow: var(--vc-key-shadow);
   border-color: transparent;
   font-weight: 500;
 }
 @media (hover: hover) and (pointer: fine) {
   .dd button.dd-primary:hover:not(:disabled) {
-    color: #ffffff;
+    color: var(--vc-on-primary);
     background: var(--vc-accent-fill-hover);
     border-color: transparent;
   }
 }
-.dd button.dd-primary:active:not(:disabled) { background: var(--vc-accent-fill-active); }
+.dd button.dd-primary:active:not(:disabled) { background: var(--vc-accent-fill-active); box-shadow: var(--vc-key-pressed); }
 
 .dd button.dd-danger-ghost {
   color: var(--vc-crimson);
@@ -237,7 +222,7 @@
 }
 .dd .dd-tasks-button b {
   font: 600 10.5px var(--vc-mono);
-  color: #ffffff;
+  color: var(--vc-on-primary);
   background: var(--vc-accent-fill);
   border-radius: var(--vc-r-xs);
   padding: 0 5px;
@@ -432,8 +417,8 @@
   background: var(--vc-emerald-soft);
   color: var(--vc-emerald);
 }
-.dd-toast-icon svg { font-size: 12px !important; }
-.dd-toast-close { color: var(--vc-ink-3); font-size: 13px !important; }
+.dd button.dd-toast .dd-toast-icon svg { font-size: 12px; }
+.dd button.dd-toast svg.dd-toast-close { color: var(--vc-ink-3); font-size: 13px; }
 
 .dd-spin { animation: dd-spin 1s linear infinite; }
 @keyframes dd-spin { to { transform: rotate(360deg); } }
@@ -519,29 +504,7 @@
   font-weight: 500;
 }
 .dd .dd-form label :is(input, textarea) { font-size: 13px; color: var(--vc-ink); font-weight: 400; }
-.dd .dd-form .dd-picker {
-  padding: 11px 14px;
-  justify-content: flex-start;
-  text-align: left;
-  gap: 12px;
-  background: var(--vc-canvas);
-  border: 1px dashed var(--vc-border-strong);
-  border-radius: var(--vc-r-md);
-}
-@media (hover: hover) and (pointer: fine) {
-  .dd .dd-form .dd-picker:hover:not(:disabled) {
-    border-color: var(--vc-accent);
-    background: var(--vc-elevated);
-  }
-}
-.dd-picker span { display: grid; min-width: 0; gap: 2px; }
-.dd-picker svg:first-child { color: var(--vc-ink-2); }
-.dd-picker svg:last-child { margin-left: auto; color: var(--vc-ink-3); }
-.dd-picker :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dd-picker small { font-family: var(--vc-mono); font-size: 11px; }
-
 /* Settings Sections (Flat Divided Sections — No Card-in-Card Nesting) */
-.dd-settings { gap: 0 !important; padding: 0 !important; }
 .dd-section-card {
   padding: 15px 18px;
   display: grid;
@@ -655,307 +618,28 @@
   background: #000;
 }
 
-/* ==========================================================================
-   Library · Studio Project Manager
-   ========================================================================== */
-.dd .dd-lobby-top { padding-left: 14px; }
-.dd-library { flex: 1; overflow: auto; background: var(--vc-canvas); }
-.dd-shelf {
-  width: min(1400px, 94%);
-  margin: 0 auto;
-  padding: 24px 0 48px;
-}
-.dd-shelf.empty {
-  width: min(1040px, 92%);
-  padding-top: clamp(28px, 6vh, 64px);
-}
-
-.dd .dd-library-title {
-  padding-bottom: 16px;
-  margin-bottom: 16px;
-  border-bottom: 1px solid var(--vc-border-subtle);
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.dd-library-heading { display: flex; align-items: baseline; gap: 10px; margin-right: auto; }
-.dd-library-heading small {
-  font-family: var(--vc-mono);
-  font-size: 11.5px;
-  color: var(--vc-ink-3);
-}
-
-.dd .dd-search {
-  width: clamp(180px, 20vw, 260px);
-  padding: 0 8px;
-  background: var(--vc-surface);
-  border: 1px solid var(--vc-border);
-  color: var(--vc-ink-3);
-  border-radius: var(--vc-r-sm);
-  height: 29px;
-  transition: border-color var(--dur-hover) ease;
-}
-.dd .dd-search:focus-within { border-color: var(--vc-accent); }
-.dd .dd-search input {
-  padding: 0;
-  background: transparent;
-  border: 0;
-  font-size: 12.5px;
-  color: var(--vc-ink);
-}
-.dd-search .dd-icon { margin-right: -4px; width: 22px; height: 22px; min-height: 22px; }
-
-/* Empty Project Manager Start Panel (No marketing hero, no gradients) */
-.dd-empty-desk {
-  display: grid;
-  gap: 24px;
-}
-.dd-empty-lead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  padding: 24px;
-  background: var(--vc-surface);
-  border: 1px solid var(--vc-border-subtle);
-  border-radius: var(--vc-r-lg);
-}
-.dd-empty-copy { display: grid; gap: 4px; }
-.dd-empty-copy h2 { font-size: 15px; color: var(--vc-ink); font-weight: 600; }
-.dd-empty-copy p { font-size: 12.5px; color: var(--vc-ink-2); line-height: 1.55; }
-.dd-empty-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-
-.dd .dd-section-title { margin: 4px 0 12px; }
-.dd-section-title h2 {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  font-weight: 600;
-  font-size: 12.5px;
-  color: var(--vc-ink-2);
-}
-.dd-section-title svg { color: var(--vc-ink-3); }
-
-/* 4 Utilitarian Creation Entry Tiles — Neutral Matte Grid */
-.dd-starts {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-}
-.dd-starts button {
-  padding: 16px;
-  background: var(--vc-surface);
-  border-radius: var(--vc-r-md);
-  border: 1px solid var(--vc-border-subtle);
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: flex-start;
-  gap: 8px;
-  text-align: left;
-  white-space: normal;
-  min-height: 92px;
-  animation: dd-start-enter var(--dur-dialog) var(--ease-out) backwards;
-}
-.dd-starts button:nth-child(2) { animation-delay: 40ms; }
-.dd-starts button:nth-child(3) { animation-delay: 70ms; }
-.dd-starts button:nth-child(4) { animation-delay: 95ms; }
-@keyframes dd-start-enter {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-.dd-starts button:active:not(:disabled) { transform: scale(0.985); }
-@media (hover: hover) and (pointer: fine) {
-  .dd-starts button:hover:not(:disabled) {
-    background: var(--vc-elevated);
-    border-color: var(--vc-border-strong);
-  }
-  .dd-starts button:hover .dd-start-head svg { color: var(--vc-accent-bright); }
-}
-.dd-start-head {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--vc-ink);
-}
-.dd-start-head svg { color: var(--vc-ink-2); font-size: 16px; transition: color var(--dur-hover) ease; }
-.dd-start-head b { font-size: 13px; font-weight: 500; color: var(--vc-ink); }
-.dd-starts small { font-size: 12px; color: var(--vc-ink-3); line-height: 1.5; }
-
-.dd-empty-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding-top: 12px;
-  border-top: 1px solid var(--vc-border-subtle);
-  color: var(--vc-ink-3);
-  font-size: 12px;
-}
-
-/* Media Pool Contact-Sheet Project Grid */
-.dd-tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(clamp(236px, 21vw, 308px), 1fr));
-  gap: 24px 16px;
-}
-.dd button.dd-tile {
-  background: none;
-  border: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 5px;
-  min-width: 0;
-  text-align: left;
-  white-space: normal;
-}
-.dd button.dd-tile:active:not(:disabled) {
-  background: none;
-  transform: scale(0.985);
-}
-@media (hover: hover) and (pointer: fine) {
-  .dd button.dd-tile:hover:not(:disabled) { background: none; border-color: transparent; }
-  .dd button.dd-tile:hover .dd-cover { border-color: var(--vc-accent); }
-  .dd button.dd-tile:hover .dd-tile-title { color: var(--vc-ink-hover); }
-}
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .dd button.dd-tile:hover .dd-cover :is(img, video) { transform: scale(1.025); }
-}
-.dd-tile-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--vc-ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  margin-top: 2px;
-}
-.dd-tile-meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--vc-ink-3);
-  font-size: 11.5px;
-  min-width: 0;
-}
-.dd-tile-meta i { font-style: normal; opacity: 0.5; }
-.dd-tile-meta svg { font-size: 13px; color: var(--vc-ink-2); }
-.dd-tile-counts {
-  margin-left: auto;
-  font-family: var(--vc-mono);
-  font-size: 11px;
-  color: var(--vc-ink-3);
-}
-
-.dd-cover {
-  display: grid;
-  place-items: center;
-  aspect-ratio: 16 / 9;
-  background: var(--vc-matte);
-  border: 1px solid var(--vc-border-subtle);
-  border-radius: var(--vc-r-md);
-  overflow: hidden;
-  position: relative;
-  isolation: isolate;
-  transition: border-color var(--dur-hover) ease;
-}
-.dd-cover img, .dd-cover video, .dd-cover-type {
-  width: 100%;
-  height: 100%;
-  position: absolute;
-  inset: 0;
-  object-fit: cover;
-  z-index: -1;
-  transition: transform 240ms var(--ease-out);
-}
-.dd-cover-type {
-  display: grid;
-  place-items: center;
-  color: var(--vc-on-matte-3);
-  background: var(--vc-cover-empty);
-}
-.dd-cover :is(time, .dd-badge) {
-  position: absolute;
-  font-size: 10.5px;
-  font-weight: 500;
-  background: rgba(12, 13, 18, 0.86);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: #d6dce6;
-  border-radius: var(--vc-r-xs);
-  padding: 2px 6px;
-  line-height: 1.4;
-}
-.dd-cover time { right: 8px; bottom: 8px; color: #f4f6fa; }
-.dd-badge { left: 8px; top: 8px; display: inline-flex; align-items: center; gap: 4px; }
-.dd-badge.working { color: #a6bcfb; border-color: rgba(124, 152, 248, 0.52); }
-.dd-badge.pending { color: #7adce8; border-color: rgba(122, 220, 232, 0.48); }
-.dd-badge.approved { color: #7be0b4; border-color: rgba(123, 224, 180, 0.45); }
-.dd-badge.missing { color: #f59a9a; border-color: rgba(245, 154, 154, 0.52); }
-
-/* Import / Create Mode Cards */
-.dd-import-modes {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-.dd-import-modes button {
-  flex-direction: column;
-  align-items: flex-start;
-  text-align: left;
-  white-space: normal;
-  padding: 9px 11px;
-  gap: 3px;
-  background: var(--vc-canvas);
-}
-.dd-import-modes button b { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--vc-ink); }
-.dd-import-modes button small { font-size: 11.5px; color: var(--vc-ink-3); line-height: 1.5; }
-.dd-import-modes button[aria-pressed="true"] {
-  background: var(--vc-accent-soft);
-  border-color: var(--vc-accent-border);
-}
-.dd-import-modes button[aria-pressed="true"] b { color: var(--vc-accent-bright); }
-
 /* Responsive adjustments */
 @media (max-width: 1100px) {
   .dd { --dd-rail: 312px; --dd-pad: 12px; }
-  .dd-starts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
 }
 @media (max-height: 680px) {
-  .dd-shelf.empty { padding-top: 18px; }
+
   .dd-dialog .dd-form { gap: 11px; padding: 14px 16px; }
   .dd-dialog > header, .dd-dialog footer { padding: 10px 16px; }
   .dd-keys-grid { grid-template-columns: 1fr; }
 }
 
-:root[data-motion="reduced"] .dd button:active:not(:disabled),
-:root[data-motion="reduced"] .dd button.dd-icon:active:not(:disabled),
-:root[data-motion="reduced"] .dd button.dd-tile:active:not(:disabled),
-:root[data-motion="reduced"] .dd-starts button:active:not(:disabled) { transform: none; }
-:root[data-motion="reduced"] .dd-live-dot { animation: none; }
-:root[data-motion="reduced"] .dd-starts button { animation: dd-start-fade 160ms ease backwards; animation-delay: 0ms; }
-:root[data-motion="reduced"] .dd-cover img,
-:root[data-motion="reduced"] .dd-cover video { transform: none; transition: none; }
-:root[data-motion="reduced"] .dd-dialog { transform: none; transition: opacity 160ms ease; }
-:root[data-motion="reduced"] .dd-dialog[data-closing="true"] { opacity: 0; transform: none; transition: opacity 80ms ease; }
+:root[data-effective-motion="reduced"] .dd button:active:not(:disabled),
+:root[data-effective-motion="reduced"] .dd button.dd-icon:active:not(:disabled) { transform: none; }
+:root[data-effective-motion="reduced"] .dd-live-dot { animation: none; }
+:root[data-effective-motion="reduced"] .dd-dialog { transform: none; transition: opacity 160ms ease; }
+:root[data-effective-motion="reduced"] .dd-dialog[data-closing="true"] { opacity: 0; transform: none; transition: opacity 80ms ease; }
 
 @media (prefers-reduced-motion: reduce) {
   .dd button:active:not(:disabled),
-  .dd button.dd-icon:active:not(:disabled),
-  .dd button.dd-tile:active:not(:disabled),
-  .dd-starts button:active:not(:disabled) { transform: none; }
+  .dd button.dd-icon:active:not(:disabled) { transform: none; }
   .dd-live-dot { animation: none; }
-  .dd-starts button {
-    animation: dd-start-fade 160ms ease both;
-    animation-delay: 0ms;
-  }
-  @keyframes dd-start-fade {
-    from { opacity: 0; }
-    to { opacity: 1; }
-  }
-  .dd-cover img, .dd-cover video { transform: none; transition: none; }
   .dd-dialog {
     transform: none;
     transition: opacity 160ms ease;
@@ -974,4 +658,8 @@
   .dd-dialog[data-closing="true"]::backdrop {
     transition: opacity 80ms ease;
   }
+}
+
+:root[data-effective-motion="reduced"] .dd-dialog::backdrop { transition: opacity 80ms ease; }
+:root[data-effective-motion="reduced"] .dd-dialog[data-closing="true"]::backdrop { transition: opacity 80ms ease; }
 }

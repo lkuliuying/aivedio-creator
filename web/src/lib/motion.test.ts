@@ -14,6 +14,7 @@ import {
   TOAST_VARIANTS,
   UI_EASE_OUT,
   prefersReducedMotion,
+  resolveEffectiveMotion,
 } from './motion.ts';
 
 describe('motion presets contract', () => {
@@ -72,5 +73,16 @@ describe('prefersReducedMotion', () => {
       if (prev === undefined) delete (globalThis as { window?: unknown }).window;
       else (globalThis as { window?: unknown }).window = prev;
     }
+  });
+});
+
+describe('resolveEffectiveMotion', () => {
+  it('resolves all combinations of app preference and system reduced-motion', () => {
+    assert.equal(resolveEffectiveMotion('system', false), 'standard');
+    assert.equal(resolveEffectiveMotion('system', true), 'reduced');
+    assert.equal(resolveEffectiveMotion('standard', false), 'standard');
+    assert.equal(resolveEffectiveMotion('standard', true), 'standard');
+    assert.equal(resolveEffectiveMotion('reduced', false), 'reduced');
+    assert.equal(resolveEffectiveMotion('reduced', true), 'reduced');
   });
 });

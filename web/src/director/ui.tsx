@@ -3,6 +3,7 @@ import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { X } from '@phosphor-icons/react';
 import { BrandMark } from '../components/BrandMark.tsx';
 import { DIALOG_EXIT_MS, DIALOG_EXIT_REDUCED_MS, prefersReducedMotion } from '../lib/motion.ts';
+import { OverlayHostProvider } from '../ui/OverlayHost.tsx';
 
 const DialogCloseContext = createContext<(() => void) | null>(null);
 
@@ -32,8 +33,9 @@ export function IconButton({ title, children, className = '', ...props }: IconPr
 }
 
 /** Keep keyboard focus and Escape local to the topmost native dialog with symmetric exit transition. */
-export function Dialog({ title, subtitle, children, close, wide, busy }: {
+export function Dialog({ title, subtitle, children, close, wide, busy, className }: {
   title: string; subtitle?: string; children: ReactNode; close: () => void; wide?: boolean; busy?: boolean;
+  className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const closeRef = useRef(close);
@@ -41,6 +43,7 @@ export function Dialog({ title, subtitle, children, close, wide, busy }: {
   const closingRef = useRef(false);
   const timerRef = useRef<number | null>(null);
   const [closing, setClosing] = useState(false);
+  const [hostEl, setHostEl] = useState<HTMLDialogElement | null>(null);
   const id = useId();
 
   const requestClose = useCallback(() => {
@@ -68,22 +71,27 @@ export function Dialog({ title, subtitle, children, close, wide, busy }: {
 
   return <DialogCloseContext.Provider value={requestClose}>
     <dialog
-      ref={ref}
-      className={'dd-dialog' + (wide ? ' wide' : '')}
+      ref={(node) => {
+        ref.current = node;
+        setHostEl(node);
+      }}
+      className={['dd-dialog', wide && 'wide', className].filter(Boolean).join(' ')}
       data-closing={closing ? 'true' : undefined}
       inert={closing || undefined}
       aria-labelledby={id}
       onCancel={(event) => { event.preventDefault(); requestClose(); }}
       onClick={(event) => { if (event.target === ref.current) requestClose(); }}
     >
-      <header>
-        <div className="dd-dialog-head">
-          <h2 id={id}>{title}</h2>
-          {subtitle && <small>{subtitle}</small>}
-        </div>
-        <IconButton title="关闭" onClick={requestClose} disabled={busy}><X /></IconButton>
-      </header>
-      {children}
+      <OverlayHostProvider container={hostEl}>
+        <header>
+          <div className="dd-dialog-head">
+            <h2 id={id}>{title}</h2>
+            {subtitle && <small>{subtitle}</small>}
+          </div>
+          <IconButton title="关闭" onClick={requestClose} disabled={busy}><X /></IconButton>
+        </header>
+        {children}
+      </OverlayHostProvider>
     </dialog>
   </DialogCloseContext.Provider>;
 }

@@ -1,6 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
-import { CaretLeft, CaretRight, FilmSlate, ListPlus, NotePencil, SquaresFour } from '@phosphor-icons/react';
+import { useEffect, useState } from 'react';
+import { ChatText, FilmSlate, ListPlus, NotePencil } from '@phosphor-icons/react';
 import type { Project, Shot, Version } from '../../../shared/desktop.ts';
+import { timelineShots } from '../features/player/timeScale.ts';
+import { useFrameQueue } from '../features/player/useFrameQueue.ts';
+import type { Pending } from '../features/notebook/direction.ts';
+import styles from '../features/storyboard/Board.module.css';
 import { currentShot } from './model.ts';
 import { Dialog, DialogCloseButton, IconButton, ordinal, time } from './ui.tsx';
 
@@ -8,62 +12,12 @@ const studio = window.studio!;
 type Props = {
   project: Project; version?: Version; position: number; board: boolean;
   seek: (t: number) => void; writeShots: (shots: Shot[]) => Promise<Project | undefined>;
-  setBoard: () => void;
+  marker?: Pending;
 };
 
-/** Seek one muted decoder per strip. A feature film should not instantiate a video per shot. */
-function useFrames(source: string | undefined, shots: Shot[]) {
-  const strip = useRef<HTMLDivElement>(null);
-  const key = shots.map(s => [s.start, s.end, s.image].join(',')).join('|');
-  useEffect(() => {
-    const container = strip.current;
-    if (!source || !container) return;
-    const frames = Array.from(container.querySelectorAll('canvas'));
-    if (!frames.length) return;
-    const film = document.createElement('video');
-    film.muted = true;
-    film.preload = 'auto';
-    let drawing: HTMLCanvasElement | undefined;
-    const queue = new Set<HTMLCanvasElement>();
-    function next() {
-      if (drawing || film.readyState < 1) return;
-      const frame = queue.values().next().value;
-      if (!frame) return;
-      drawing = frame;
-      queue.delete(frame);
-      film.currentTime = Math.min(Number(frame.dataset.at), Math.max(0, film.duration - .04));
-    }
-    film.onloadedmetadata = next;
-    film.onseeked = () => {
-      if (!drawing) return;
-      const { videoWidth: w, videoHeight: h } = film;
-      const factor = Math.min(drawing.width / w, drawing.height / h);
-      if (w && h) drawing.getContext('2d')?.drawImage(film, (drawing.width - w * factor) / 2, (drawing.height - h * factor) / 2, w * factor, h * factor);
-      observer.unobserve(drawing);
-      drawing = undefined;
-      next();
-    };
-    const observer = new IntersectionObserver(entries => {
-      for (const entry of entries) {
-        const target = entry.target as HTMLCanvasElement;
-        if (entry.isIntersecting && drawing !== target) queue.add(target);
-        else queue.delete(target);
-      }
-      next();
-    }, { root: container, rootMargin: '180px' });
-    for (const frame of frames) observer.observe(frame);
-    film.src = source;
-    return () => {
-      observer.disconnect();
-      film.onseeked = film.onloadedmetadata = null;
-      film.removeAttribute('src');
-      film.load();
-    };
-  }, [source, key]);
-  return strip;
-}
+const shortTime = (seconds: number) => time(seconds).replace(/\.00$/, '');
 
-export function Shots({ project, version, position, board, seek, writeShots, setBoard }: Props) {
+export function Shots({ project, version, position, board, seek, writeShots, marker }: Props) {
   const saved = currentShot(project, version, position).shots;
   const [edit, dialog] = useState(false);
   const [title, name] = useState('');
@@ -71,17 +25,12 @@ export function Shots({ project, version, position, board, seek, writeShots, set
   const [duration, length] = useState('5');
   const [target, choose] = useState<number>();
   const total = version?.duration ?? Math.max(0, ...project.assets.filter(a => a.type === 'audio').map(a => a.duration ?? 0));
-  const slices = Math.min(8, Math.max(1, Math.ceil(total / 1.5)));
-  // These are seek points, never saved as authored shots.
-  const shots: Shot[] = saved.length ? saved : total ? Array.from({ length: slices }, (_, i) => ({
-    id: 'seek-' + i, start: total * i / slices, end: total * (i + 1) / slices, title: time(total * i / slices),
-  })) : [];
-  const index = shots.findLastIndex(s => s.start <= position);
-  const strip = useFrames(version && studio.media(project.id, version.path), shots);
-  const active = shots[index];
-
+  const shots = timelineShots(saved, total);
+  const index = shots.findIndex((s, i) => s.start <= position && (position < s.end || (i === shots.length - 1 && position === s.end)));
+  const strip = useFrameQueue(version && studio.media(project.id, version.path), shots, board);
+  const ratio = (version?.width || 16) / (version?.height || 9);
   useEffect(() => {
-    if (!board) strip.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (board) strip.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
   }, [index, board]);
 
   function form(i?: number) {
@@ -112,59 +61,50 @@ export function Shots({ project, version, position, board, seek, writeShots, set
     if (await writeShots(changed)) dialog(false);
   }
 
-  if (!board && !shots.length) return null;
+  if (!board) return null;
   const canEdit = !version || version.id === project.selected;
-  const totalSavedDuration = saved.reduce((sum, s) => sum + Math.max(0, s.end - s.start), 0);
+  const marks = project.marks.filter(m => m.versionId === version?.id);
 
-  return <section className="dd-shots">
-    <div className="dd-shot-top">
-      <b>{board ? '分镜总览' : !saved.length ? '快速定位' : active ? ordinal(index) + '  ' + active.title : '分镜'}</b>
-      {board && <small>
-        {saved.length ? `${saved.length} 镜 · 共 ${totalSavedDuration.toFixed(1)} 秒` : total ? '时间采样，尚未划分镜头' : '尚未划分镜头'}
-      </small>}
-      {!board && !!saved.length && active && <small>{time(active.start)} – {time(active.end)} · {(active.end - active.start).toFixed(1)}s</small>}
-      <div className="dd-actions">
-        {board && canEdit && <>
-          {!!saved.length && active && <button className="dd-text" onClick={() => form(index)}><NotePencil />编辑当前镜头</button>}
-          <button className="dd-primary" onClick={() => form()}><ListPlus weight="bold" />添加镜头</button>
-        </>}
-        {!board && <>
-          <button onClick={setBoard} className="dd-text"><SquaresFour />{saved.length ? '全部分镜' : '规划分镜'}</button>
-          <IconButton title="上一镜" disabled={index <= 0} onClick={() => seek(shots[index - 1].start)}><CaretLeft /></IconButton>
-          <IconButton title="下一镜" disabled={index >= shots.length - 1} onClick={() => seek(shots[index + 1].start)}><CaretRight /></IconButton>
-        </>}
-      </div>
+  return <section className={'dd-shots ' + styles.board} aria-label="分镜总览">
+    {(canEdit || !saved.length) && <div className={styles.actions}>
+      {!saved.length && <small>{total ? '时间采样，尚未划分镜头' : '尚未划分镜头'}</small>}
+      {canEdit && shots.length > 0 && <button onClick={() => form()}><ListPlus />添加镜头</button>}
+    </div>}
+    <div className={'dd-strip ' + styles.grid} data-many={shots.length > 4} ref={strip}>
+      {shots.map((s, i) => {
+        const count = marks.filter(m => m.time >= s.start && m.time < s.end).length;
+        const rect = i === index ? marker?.rect : undefined;
+        return <div key={s.id} className={styles.card}>
+          <button className={'dd-shot-btn ' + styles.shot} onClick={() => seek(s.start)}
+            title={s.title} aria-label={s.title} aria-current={index === i}>
+            <span className={styles.frame}>
+              <span className={styles.picture} style={{ aspectRatio: ratio, width: Math.min(100, ratio * 56.25) + '%' }}>
+                {s.image ? <img src={studio.media(project.id, s.image)} alt="" /> :
+                  version ? <canvas width={Math.round(640 * Math.min(1, ratio))} height={Math.round(640 / Math.max(1, ratio))}
+                    data-at={s.start + (s.end - s.start) * .5} /> : <strong>{ordinal(i)}</strong>}
+                {rect && <span className="dp-rect" style={{ left: rect.x*100+'%', top: rect.y*100+'%',
+                  width: rect.w*100+'%', height: rect.h*100+'%' }} />}
+              </span>
+              {count > 0 && <span className={styles.count}><ChatText weight="fill" />{String(count).padStart(2, '0')}</span>}
+              <time>{s.end - s.start < .05 ? '<0.1' : (s.end - s.start).toFixed(1)} s</time>
+            </span>
+            <span className={styles.info}>
+              {saved.length > 0 && <strong>{ordinal(i)}</strong>}
+              <b>{s.title}</b>{s.scale && <small>{s.scale}</small>}
+              <time>{shortTime(s.start)} – {shortTime(s.end)}</time>
+            </span>
+            {s.description && <span className={styles.description} title={s.description}>{s.description}</span>}
+          </button>
+          {canEdit && saved.length > 0 && <IconButton className={styles.edit} title={'编辑镜头 ' + ordinal(i)}
+            onClick={() => form(i)}><NotePencil /></IconButton>}
+        </div>;
+      })}
     </div>
-
-    <div className="dd-strip" ref={strip}>
-      {shots.map((s, i) => <div key={s.id} className="dd-shot-card">
-        <button className="dd-shot-btn" onClick={() => seek(s.start)} title={s.title} aria-label={s.title} aria-current={index === i}>
-          <span className="dd-shot-image">
-            {s.image ? <img src={studio.media(project.id, s.image)} alt="" /> :
-              version ? <canvas width={480} height={270} data-at={s.start + (s.end - s.start) * .36} /> :
-              <span>{ordinal(i)}</span>}
-            {saved.length > 0 && (version || s.image) && <i>{ordinal(i)}</i>}
-            {board && saved.length > 0 && <time>{(s.end - s.start).toFixed(1)}s</time>}
-          </span>
-          {!board && !!saved.length && <span className="dd-shot-detail">
-            <b>{s.title}</b>
-            <time>{time(s.start)} – {time(s.end)}</time>
-          </span>}
-          {board && <>
-            <b>{s.title}</b>
-            <small>{s.description || (saved.length ? time(s.start) + ' – ' + time(s.end) : '点击跳至此处')}</small>
-          </>}
-        </button>
-        {board && canEdit && saved.length > 0 && <IconButton className="dd-shot-edit" title={'编辑镜头 ' + ordinal(i)}
-          onClick={e => { e.stopPropagation(); form(i); }}><NotePencil /></IconButton>}
-      </div>)}
-    </div>
-
-    {!shots.length && <div className="dd-board-empty">
+    {!shots.length && <div className={styles.empty}>
       <FilmSlate size={34} weight="light" />
       <h3>从第一镜开始</h3>
-      <p>手动添加镜头规划，或在右侧对话中让 AI 团队先撰写一份完整分镜。</p>
-      <button className="dd-primary" onClick={() => form()}><ListPlus weight="bold" />添加镜头</button>
+      <p>{canEdit ? '手动添加镜头，或在导演手记中让团队先写一份分镜。' : '当前版本尚未划分镜头。'}</p>
+      {canEdit && <button className="dd-primary" onClick={() => form()}><ListPlus />添加镜头</button>}
     </div>}
 
     {edit && <Dialog title={target == null ? '添加镜头' : '编辑镜头 · ' + ordinal(target)} subtitle="调整分镜时长会自动顺移后续镜头起止时间" close={() => dialog(false)}>

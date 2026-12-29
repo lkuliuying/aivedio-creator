@@ -3,24 +3,22 @@ import { dirname, extname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { access, lstat, mkdir, readFile, realpath, stat } from 'node:fs/promises';
 import { BRAND_APP_ID, BRAND_DISPLAY, BRAND_EN, BRAND_ZH, LEGACY_USER_DATA_NAME } from '../shared/brand.ts';
+import { mistDefaults, mistPosition, mistShots } from '../shared/mist.ts';
+import { THEME_SPECS } from '../shared/themes.ts';
 import { streamMedia } from './stream.ts';
 import { createStudioServer } from '../server/server.ts';
 import { Library, sanitizeFolderName } from './library.ts';
 import { Jobs } from './jobs.ts';
-import { detectAgents } from './agents.ts';
+import { createAgentBridge } from './agents.ts';
 import { ATTACHMENT_FILTERS, formatChatMarkdown, importAttachmentFromFile, stageAttachmentFromBytes } from './attachments.ts';
 import { atomicWrite } from '../server/storage.ts';
 import { draw, projectScene, inside } from './render.ts';
 import { poster } from './media.ts';
 import { SettingsStore } from './settings.ts';
-import { MAX_ATTACHMENTS, type AppSettings, type AttachmentRef, type Project, type StagedAttachmentInput, type StudioApi, type ThemeId } from '../shared/desktop.ts';
+import { MAX_ATTACHMENTS, MODEL_NAME_RE, type AppSettings, type AttachmentRef, type Project, type StagedAttachmentInput, type StudioApi, type ThemeId } from '../shared/desktop.ts';
 
 const brand = BRAND_DISPLAY;
-const THEME_CHROME: Record<ThemeId, { background: string; overlay: string; symbol: string; source: 'dark' | 'light' }> = {
-  'studio-slate': { background: '#1e222a', overlay: '#242933', symbol: '#d8dfec', source: 'dark' },
-  daylight: { background: '#f3f5f8', overlay: '#e9edf3', symbol: '#2c3445', source: 'light' },
-  darkroom: { background: '#16171a', overlay: '#1a1b1e', symbol: '#b4b8c0', source: 'dark' },
-};
+const DEFAULT_CHROME = THEME_SPECS['studio-slate'].chrome;
 const web=join(app.getAppPath(),'web','dist');
 const assets=app.isPackaged ? process.resourcesPath : join(app.getAppPath(),'desktop');
 const iconPng=join(assets,'icon.png');
@@ -52,12 +50,12 @@ const folders=new Set<string>();
 
 function applyThemeToWindow(theme: ThemeId) {
   currentTheme = theme;
-  const spec = THEME_CHROME[theme] ?? THEME_CHROME['studio-slate'];
+  const spec = THEME_SPECS[theme]?.chrome ?? DEFAULT_CHROME;
   nativeTheme.themeSource = spec.source;
   if (window && !window.isDestroyed()) {
     window.setBackgroundColor(spec.background);
     if (process.platform === 'win32' && typeof window.setTitleBarOverlay === 'function') {
-      window.setTitleBarOverlay({ color: spec.overlay, symbolColor: spec.symbol, height: 40 });
+      window.setTitleBarOverlay({ color: spec.overlay, symbolColor: spec.symbol, height: 52 });
     }
   }
 }
@@ -94,6 +92,45 @@ function hide(){
   tray.setToolTip(brand+' · '+jobs.count+' 项任务进行中');
   window.hide();
 }
+const { detectAgents, runAgent } = createAgentBridge(undefined, {
+  policy: async () => (await settingsStore.load()).codexQuotaPolicy,
+  async confirm({ reason, activity, model, signal }) {
+    if (quitting || !window || window.isDestroyed() || signal.aborted) return false;
+    if (window.isMinimized() || !window.isVisible()) open();
+    const { response } = await dialog.showMessageBox(window, {
+      type: 'question', title: 'Codex 额度使用确认',
+      message: '允许这一次 Codex 调用使用额外余额吗？',
+      detail: [activity, '模型 · ' + model, '', reason + '。继续可能扣减当前账户的额外余额。',
+        '本次授权仅用于这一步，后续调用会重新检查额度。'].join('\n'),
+      buttons: ['取消', '仅允许本次'], defaultId: 0, cancelId: 0, signal,
+    });
+    return response === 1 && !signal.aborted && !quitting;
+  },
+});
+let detected: Awaited<ReturnType<typeof detectAgents>> = [];
+let detecting: ReturnType<typeof detectAgents>|undefined;
+async function refreshAgents(){
+  const list=await detectAgents();
+  const agy=list.find(info=>info.id==='agy' && info.available);
+  if(agy){
+    // A transient service timeout must not turn a previously verified model family into a raw ID.
+    const path=join(app.getPath('userData'),'agy-models.json');
+    if(agy.models?.length){
+      await atomicWrite(path,JSON.stringify({version:agy.version,models:agy.models})).catch(()=>{});
+    }else{
+      try{
+        const data=JSON.parse(await readFile(path,'utf8'));
+        if(data.version===agy.version && Array.isArray(data.models) && data.models.length<=50 &&
+          data.models.every((m:unknown)=>m && typeof m==='object' && 'id' in m && typeof m.id==='string' &&
+            MODEL_NAME_RE.test(m.id) && 'label' in m && typeof m.label==='string')){
+          agy.models=data.models.map(({id,label}:{id:string;label:string})=>({id,label}));
+          agy.version+=' · 沿用上次模型清单';
+        }
+      }catch{ /* No previously verified inventory for this installation. */ }
+    }
+  }
+  return detected=list;
+}
 const jobs=new Jobs(library,{draw,projectScene},{
   changed(id){
     notifyChange(id);
@@ -106,7 +143,7 @@ const jobs=new Jobs(library,{draw,projectScene},{
       n.on('click',()=>open(id,jobId));n.show();
     }else tray?.displayBalloon({title,content:body,icon:iconPng});
   }
-},undefined,async ()=>(await settingsStore.load()).agentDefaults);
+},runAgent,async ()=>(await settingsStore.load()).agentDefaults,()=>detected);
 const video=['mp4','m4v','mov','webm','mkv','avi'];
 const audio=['mp3','wav','flac','m4a','aac','ogg','opus','wma'];
 const media=[...video,...audio,'jpg','jpeg','png','webp','gif','avif','bmp'];
@@ -140,9 +177,13 @@ async function cover(p:Project){
     return await library.update(p.id,state=>{state.versions.find(item=>item.id===v.id)!.poster=rel});
   } catch{return p}
 }
-async function sample(){
-  const p=await library.create({kind:'linked',title:'雾海来信',brief:'云层散开，守塔人看见了归航的帆。',file:join(assets,'demo'),copy:true});
-  await library.patch(p.id,{shots:[{id:'1',title:'薄雾',start:0,end:3},{id:'2',title:'远航',start:3,end:6},{id:'3',title:'灯塔',start:6,end:9}]});
+async function sample(shotId?:string){
+  const p=await library.create({kind:'linked',...mistDefaults,file:join(assets,'demo'),copy:true});
+  await library.update(p.id, state => {
+    state.sample = 'mist';
+    state.position = mistPosition(shotId);
+    state.shots = structuredClone(mistShots);
+  });
   if(p.selected)return cover(await library.get(p.id));
   return jobs.start(p.id,{preview:true});
 }
@@ -170,7 +211,8 @@ async function legacy(id:string){
 
 function bind(){
   const actions:Omit<StudioApi,'media'|'onChange'>={
-    list:()=>library.list(),agents:detectAgents,pick,pickFolder,sample,legacy,sound:(id,cue)=>jobs.sound(id,cue),
+    list:()=>library.list(),agents:()=>detecting??=refreshAgents().finally(()=>{detecting=undefined}),
+    pick,pickFolder,sample,legacy,sound:(id,cue)=>jobs.sound(id,cue),
     settings:()=>settingsStore.load(),
     async updateSettings(patch:Partial<AppSettings>){
       if(patch.worksRoot && !folders.has(resolve(patch.worksRoot)) && resolve(patch.worksRoot)!==resolve(defaultWorksRoot)){
@@ -178,6 +220,8 @@ function bind(){
       }
       // Never allow renderer IPC to inject arbitrary externalWorks paths.
       const safePatch: Partial<AppSettings> = {
+        ...(patch.codexQuotaPolicy !== undefined ? { codexQuotaPolicy: patch.codexQuotaPolicy } : {}),
+        ...(patch.shortcuts !== undefined ? { shortcuts: patch.shortcuts } : {}),
         ...(patch.theme !== undefined ? { theme: patch.theme } : {}),
         ...(patch.motion !== undefined ? { motion: patch.motion } : {}),
         ...(patch.worksRoot !== undefined ? { worksRoot: patch.worksRoot } : {}),
@@ -241,7 +285,9 @@ function bind(){
       await jobs.start(id,{delivery});
       return true;
     },
-    start:(id,task)=>jobs.start(id,{task}),async cancel(id,job){jobs.cancel(id,job)},
+    start:(id,task)=>jobs.start(id,{task}),async cancel(id,job){await jobs.cancel(id,job)},
+    approve:(id,job,assignee,text)=>jobs.approve(id,job,assignee,text),
+    crew:(id,job,action)=>jobs.crew.act(id,job,action),
     async preview(id){await jobs.start(id,{preview:true})},
     async exportFilm(id,options={}){
       const p=await library.get(id);
@@ -346,7 +392,7 @@ async function start(){
   library.setLegacyRoots([...legacyRoots, ...history]);
   library.setExternalWorks(loadedSettings.externalWorks);
   currentTheme = loadedSettings.theme;
-  const spec = THEME_CHROME[currentTheme] ?? THEME_CHROME['studio-slate'];
+  const spec = THEME_SPECS[currentTheme]?.chrome ?? DEFAULT_CHROME;
   nativeTheme.themeSource = spec.source;
   protocol.handle('videocut',asset);
   session.defaultSession.setPermissionRequestHandler((_c,_p,cb)=>cb(false));
@@ -355,7 +401,7 @@ async function start(){
   bind();
   window=new BrowserWindow({width:1480,height:930,minWidth:940,minHeight:590,title:brand,icon:windowIcon,
     backgroundColor:spec.background,titleBarStyle:'hidden',
-    titleBarOverlay:{color:spec.overlay,symbolColor:spec.symbol,height:40},
+    titleBarOverlay:{color:spec.overlay,symbolColor:spec.symbol,height:52},
     show:false,webPreferences:{preload:join(import.meta.dirname,'preload.cjs'),
       sandbox:true,contextIsolation:true,nodeIntegration:false}});
   applyWinAppDetails(window);

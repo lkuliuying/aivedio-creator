@@ -5,7 +5,7 @@ function call<T>(name:string,...args:unknown[]):Promise<T> {
   return ipcRenderer.invoke('studio:'+name,...args);
 }
 const api:StudioApi = {
-  list:()=>call('list'), agents:()=>call('agents'), sample:()=>call('sample'),
+  list:()=>call('list'), agents:()=>call('agents'), sample:shotId=>call('sample',shotId),
   settings:()=>call('settings'), updateSettings:patch=>call('updateSettings',patch),
   pick:kind=>call('pick',kind), pickFolder:(title,defaultPath)=>call('pickFolder',title,defaultPath),
   pickAttachments:id=>call('pickAttachments',id),
@@ -14,6 +14,8 @@ const api:StudioApi = {
   openPath:target=>call('openPath',target), create:input=>call('create',input),
   relink:id=>call('relink',id),patch:(id,values)=>call('patch',id,values),
   addAsset:id=>call('addAsset',id),start:(id,task)=>call('start',id,task),
+  approve:(id,job,assignee,text)=>call('approve',id,job,assignee,text),
+  crew:(id,job,action)=>call('crew',id,job,action),
   sound:(id,cue)=>call('sound',id,cue),
   receive:id=>call('receive',id),
   cancel:(id,jobId)=>call('cancel',id,jobId), exportFilm:(id,opts)=>call('exportFilm',id,opts),

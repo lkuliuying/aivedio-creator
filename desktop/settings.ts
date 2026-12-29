@@ -1,7 +1,11 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import { atomicWrite, serialized } from '../server/storage.ts';
-import { AGENT_EFFORTS, MODEL_NAME_RE, type AgentDefaults, type AgentId, type AppSettings, type MotionMode, type ReasoningEffort, type ThemeId } from '../shared/desktop.ts';
+import { parseShortcuts, restoreShortcuts } from '../shared/shortcuts.ts';
+import {
+  AGENT_EFFORTS, DEFAULT_CODEX_QUOTA_POLICY, MODEL_NAME_RE, isCodexQuotaPolicy,
+  type AgentDefaults, type AgentId, type AppSettings, type MotionMode, type ReasoningEffort, type ThemeId,
+} from '../shared/desktop.ts';
 
 export { MODEL_NAME_RE };
 
@@ -59,7 +63,10 @@ export function normalizeSettings(raw: unknown, defaultWorksRoot: string): AppSe
     : fallbackRoot;
   const externalWorks = uniqueAbsolutePaths(obj.externalWorks);
   const agentDefaults = sanitizeAgentDefaults(obj.agentDefaults);
-  return { theme, motion, worksRoot, externalWorks, agentDefaults };
+  const shortcuts = restoreShortcuts(obj.shortcuts);
+  const codexQuotaPolicy = !Object.hasOwn(obj, 'codexQuotaPolicy') ? DEFAULT_CODEX_QUOTA_POLICY
+    : isCodexQuotaPolicy(obj.codexQuotaPolicy) ? obj.codexQuotaPolicy : 'subscription';
+  return { theme, motion, worksRoot, externalWorks, agentDefaults, shortcuts, codexQuotaPolicy };
 }
 
 /** Persistent desktop settings stored atomically and serialized under userData/settings.json. */
@@ -75,12 +82,13 @@ export class SettingsStore {
   }
 
   private async readDisk(): Promise<{ settings: AppSettings; historyRoots: string[] }> {
-    let parsed: Record<string, unknown> = {};
+    // A damaged settings file must not silently enable spending an existing balance.
+    let parsed: Record<string, unknown> = { codexQuotaPolicy: 'subscription' };
     try {
       const raw = JSON.parse(await readFile(this.file, 'utf8'));
-      if (raw && typeof raw === 'object') parsed = raw as Record<string, unknown>;
-    } catch {
-      parsed = {};
+      if (raw && typeof raw === 'object' && !Array.isArray(raw)) parsed = raw as Record<string, unknown>;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') parsed = {};
     }
     return {
       settings: normalizeSettings(parsed, this.defaultWorksRoot),
@@ -127,6 +135,11 @@ export class SettingsStore {
 
   async update(patch: Partial<AppSettings>): Promise<AppSettings> {
     return this.mutate(async (current, historyRoots) => {
+      if (Object.hasOwn(patch, 'codexQuotaPolicy') && !isCodexQuotaPolicy(patch.codexQuotaPolicy)) {
+        throw new Error('无效的 Codex 额度使用策略，请重新选择。');
+      }
+      const shortcuts = patch.shortcuts === undefined ? current.shortcuts : parseShortcuts(patch.shortcuts);
+      if (!shortcuts) throw new Error('快捷键无效或存在冲突，请检查后再保存。');
       const nextHistory = [...historyRoots];
       if (patch.worksRoot !== undefined) {
         if (typeof patch.worksRoot !== 'string' || !patch.worksRoot.trim() || !isAbsolute(patch.worksRoot)) {
@@ -160,6 +173,8 @@ export class SettingsStore {
       }
       const next: AppSettings = {
         ...current,
+        shortcuts,
+        codexQuotaPolicy: patch.codexQuotaPolicy ?? current.codexQuotaPolicy,
         ...(patch.theme !== undefined ? { theme: patch.theme } : {}),
         ...(patch.motion !== undefined ? { motion: patch.motion } : {}),
         ...(patch.worksRoot !== undefined ? { worksRoot: resolve(patch.worksRoot) } : {}),

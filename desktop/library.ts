@@ -7,13 +7,14 @@ import { atomicWrite, exists, serialized } from '../server/storage.ts';
 import type { Asset, CreateInput, Project, ProjectPatch, SyncPlan, Track, TrackKind, Version } from '../shared/desktop.ts';
 import { checked, copyTree, inside, manifest, parentBaseline, restoreSource, segment, syncSource } from './library-files.ts';
 import { probe, type MediaInfo } from './media.ts';
-import { appendTrack } from '../shared/desktop.ts';
+import { AGENT_EFFORTS, MODEL_NAME_RE, appendTrack, type AgentId } from '../shared/desktop.ts';
 
 const configPath = 'studio/studio.json';
 const projectId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const kinds = ['music','narration','article','idea','linked','video'];
 const allowed = new Set<string>([
   'title','brief','tracks','selected','team','autonomy','grants','position','marks','shots','stage',
+  'workMode','agentModels',
 ] satisfies (keyof ProjectPatch)[]);
 const RESERVED_WIN_NAME = /^(?:con|prn|aux|nul|(?:com|lpt)[1-9¹²³])(?:\..*)?$/i;
 
@@ -52,6 +53,19 @@ function isProjectShape(value: unknown): value is Project {
 // IPC 输入的类型来自窗口，不能允许经由 patch 改写工程地址、制作记录或版本文件。
 function applyPatch(p: Project, values: ProjectPatch) {
   if (Object.keys(values).some(key => !allowed.has(key))) throw Error('不能修改作品的保留字段');
+  if ('workMode' in values && values.workMode!=='discuss' && values.workMode!=='make') throw Error('请选择讨论或制作');
+  if ('agentModels' in values) {
+    const models=values.agentModels;
+    if (!models || typeof models!=='object'||Array.isArray(models)) throw Error('成员模型设置无效');
+    for (const [agent, config] of Object.entries(models)) {
+      if (!Object.hasOwn(AGENT_EFFORTS,agent) || !config || typeof config!=='object' || Array.isArray(config) ||
+        Object.keys(config).some(key=>key!=='model'&&key!=='effort') ||
+        (config.model!==undefined && (typeof config.model!=='string'||(config.model!==''&&!MODEL_NAME_RE.test(config.model)))) ||
+        (config.effort!==undefined && !AGENT_EFFORTS[agent as AgentId].includes(config.effort))) {
+        throw Error('成员模型或思考等级无效');
+      }
+    }
+  }
   if (values.selected && values.selected !== p.selected) {
     const next = p.versions.find(v => v.id === values.selected);
     if (next) {
@@ -474,14 +488,15 @@ export class Library {
     });
   }
 
-  async prepare(id: string, jobId: string): Promise<string> {
+  async prepare(id: string, jobId: string, handoff?: Pick<Version, 'jobId'>): Promise<string> {
     const { project: p, dir } = await this.record(id);
     const task = await checked(dir, 'jobs/' + segment(jobId));
     const work = join(task, 'work');
     await mkdir(task, { recursive: true });
     await mkdir(work);
     const job = p.jobs.find(j => j.id === jobId);
-    const base = p.versions.find(v => v.id === (job ? job.base : p.selected));
+    // 剧组只传递已完成步骤的工作副本。传空对象表示交办时尚无版本，不能跟随之后的改选。
+    const base = handoff ?? p.versions.find(v => v.id === (job ? job.base : p.selected));
     if (base?.jobId) {
       const parent = await checked(dir, 'jobs/' + segment(base.jobId));
       await copyTree(await checked(parent, 'work'), work, true);

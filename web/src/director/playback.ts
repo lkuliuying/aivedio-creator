@@ -17,6 +17,16 @@ export function onFrame(seconds: number, fps: number, duration: number) {
   return clamp(Math.round(seconds * fps), 0, last) / fps;
 }
 
+export type VersionSeek = { versionId: string; time: number };
+
+/** Only the requested version's own loaded metadata can bound a cross-version jump. */
+export function resolveVersionSeek(target: VersionSeek | null, versionId: string, source: string,
+    media: Pick<HTMLVideoElement, 'currentSrc' | 'readyState' | 'duration'>, fps: number) {
+  if (!target || target.versionId !== versionId || media.currentSrc !== source || media.readyState < 1 ||
+      !Number.isFinite(media.duration) || media.duration <= 0) return undefined;
+  return onFrame(target.time, fps, media.duration);
+}
+
 /** Downsample the real channels together without cancelling out-of-phase stereo. */
 export function waveform(channels: Float32Array[], count: number): number[] {
   const size = channels[0]?.length ?? 0;
@@ -52,4 +62,51 @@ export function follow(media: HTMLMediaElement, time: number, start: number, pla
   if (media.paused) media.play().catch(error => {
     if (error.name !== 'AbortError') onError();
   });
+}
+
+export type CaptureViewMode = 'single' | 'split' | 'wipe' | 'other';
+export type CaptureTarget<V = unknown> =
+  | { kind: 'single'; source: 'primary'; video: V; versionId: string; tag: 'A' }
+  | { kind: 'single'; source: 'secondary'; video: V; versionId: string; tag: 'B' }
+  | { kind: 'composite'; mode: 'split' | 'wipe'; primary: V; secondary: V; primaryVersionId: string; secondaryVersionId: string; tag: 'AB' };
+
+/** Compute object-fit: contain rectangle inside a destination box without stretching aspect ratio. */
+export function containRect(srcW: number, srcH: number, dstW: number, dstH: number): { x: number; y: number; w: number; h: number } {
+  if (srcW <= 0 || srcH <= 0 || dstW <= 0 || dstH <= 0) return { x: 0, y: 0, w: 0, h: 0 };
+  if (srcW * dstH >= dstW * srcH) {
+    const h = (dstW * srcH) / srcW;
+    return { x: 0, y: (dstH - h) / 2, w: dstW, h };
+  }
+  const w = (dstH * srcW) / srcH;
+  return { x: (dstW - w) / 2, y: 0, w, h: dstH };
+}
+
+/** Choose the exact video element(s) and version identifier matching what the viewer currently sees. */
+export function resolveCaptureTarget<V>(
+  viewed: CaptureViewMode,
+  primary: V | null | undefined,
+  secondary: V | null | undefined,
+  primaryVersionId: string | undefined,
+  secondaryVersionId: string | undefined,
+  secondaryAvailable = true,
+): CaptureTarget<V> | null {
+  if (!primaryVersionId) return null;
+  if (viewed === 'other') {
+    if (!secondary || !secondaryVersionId || !secondaryAvailable) return null;
+    return { kind: 'single', source: 'secondary', video: secondary, versionId: secondaryVersionId, tag: 'B' };
+  }
+  if (viewed === 'split' || viewed === 'wipe') {
+    if (!primary || !secondary || !secondaryVersionId || !secondaryAvailable) return null;
+    return {
+      kind: 'composite',
+      mode: viewed,
+      primary,
+      secondary,
+      primaryVersionId,
+      secondaryVersionId,
+      tag: 'AB',
+    };
+  }
+  if (!primary) return null;
+  return { kind: 'single', source: 'primary', video: primary, versionId: primaryVersionId, tag: 'A' };
 }

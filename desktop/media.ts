@@ -2,7 +2,7 @@ import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { promisify } from 'node:util';
 import { join } from 'node:path';
-import { copyFile, mkdir } from 'node:fs/promises';
+import { copyFile, mkdir, readdir } from 'node:fs/promises';
 import type { Project, OutputOptions } from '../shared/desktop.ts';
 
 const exec = promisify(execFile);
@@ -55,6 +55,20 @@ export async function ffmpeg(args:string[], signal?:AbortSignal, progress?:Repor
 
 export async function poster(file:string, out:string, duration:number) {
   await ffmpeg(['-ss',String(Math.min(duration*.3,4)),...local,'-i',file,'-frames:v','1','-vf','scale=640:-2','-q:v','3','-y',out]);
+}
+
+/** 在交接时从实际视频解码连续帧。起点按时间描述，不把可变帧率素材标成精确帧号。 */
+export async function reviewFrames(file:string, dest:string, position:number, signal:AbortSignal) {
+  const {fps,duration,width}=await probe(file);
+  if(!width || !(duration>0)) throw Error('无法确认审片素材的画面与时长');
+  const interval=fps>0?1/fps:1/24;
+  const start=Math.max(0,Math.min(duration-5*interval,position-2*interval));
+  await mkdir(dest);
+  await ffmpeg(['-ss',String(start),...local,'-i',file,'-frames:v','5','-vf','scale='+Math.min(768,width)+':-2',
+    '-fps_mode','passthrough','-q:v','2','-n',join(dest,'%02d.jpg')],signal);
+  const names=(await readdir(dest)).filter(name=>/^\d+\.jpg$/.test(name)).sort();
+  if(!names.length) throw Error('审片素材未解码出参考帧');
+  return {start,files:names.map(name=>join(dest,name))};
 }
 
 export async function encodeFrames(file:string,fps:number, frames:AsyncIterable<Buffer>, signal:AbortSignal){

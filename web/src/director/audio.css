@@ -1,3 +1,4 @@
+@layer legacy {
 /* Audio Mixer Console & Project Assets Rack */
 .da-panel {
   display: flex;
@@ -300,5 +301,6 @@
   .da-fader-wrap input[type="range"]::-webkit-slider-thumb,
   .da-fader-wrap input[type="range"]:active::-webkit-slider-thumb { transform: none; }
 }
-:root[data-motion="reduced"] .da-fader-wrap input[type="range"]::-webkit-slider-thumb,
-:root[data-motion="reduced"] .da-fader-wrap input[type="range"]:active::-webkit-slider-thumb { transform: none; }
+:root[data-effective-motion="reduced"] .da-fader-wrap input[type="range"]::-webkit-slider-thumb,
+:root[data-effective-motion="reduced"] .da-fader-wrap input[type="range"]:active::-webkit-slider-thumb { transform: none; }
+}

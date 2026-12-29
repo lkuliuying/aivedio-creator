@@ -1,5 +1,4 @@
-/* Director Workspace · Three-View Neutral Broadcast Screening Desk
- * Single Player instance migrates seamlessly across desk / board / cinema via CSS Grid areas. */
+@layer features {
 .dd-work {
   display: flex;
   flex-direction: column;
@@ -8,194 +7,204 @@
   position: relative;
   background: var(--vc-canvas);
 }
-.dd-work > .dd-top {
+.dd .dd-work > .dd-top {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  padding: 0 var(--vc-caption-inset) 0 8px;
+  padding: 0 16px;
+  gap: 12px;
+}
+.dd-breadcrumb { display: flex; align-items: center; min-width: 0; gap: 12px; }
+.dd-work > .dd-top .dd-actions { padding-right: var(--vc-caption-inset); gap: 12px; }
+.dd-work button.dd-home { padding: 0; gap: 7px; color: var(--vc-ink); }
+.dd-home strong { font-size: 18px; letter-spacing: -.035em; }
+.dd-home svg.dd-mark { color: var(--vc-ink); width: 32px; height: 32px; }
+.dd-work button.dd-title {
+  color: var(--vc-ink);
+  font-size: 15px;
+  min-width: 0;
+  padding: 4px;
   gap: 10px;
 }
-
-.dd-breadcrumb, .dd-views, .dd-version-line, .dd-shot-top, .dd-panels, .dd-submit, .dd-pin, .dd-recipients, .dd-feed-title {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  gap: 6px;
+.dd-title::before { content: ""; height: 18px; width: 1px; background: var(--vc-border); margin-right: 6px; }
+.dd-title b, .dd-version-trigger b { overflow: hidden; text-overflow: ellipsis; }
+.dd-views {
+  display: inline-flex;
+  padding: 4px;
+  border-radius: var(--vc-r-md);
+  gap: 3px;
+  background: var(--vc-groove);
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 22%), 0 1px var(--vc-border-subtle);
 }
-.dd-breadcrumb { gap: 4px; }
-.dd-breadcrumb .dd-mark { margin: 0 2px; }
-.dd button.dd-title {
-  min-width: 0;
-  font-size: 13px;
-  color: var(--vc-ink);
-  gap: 6px;
-  padding: 3px 7px;
-}
-.dd-title b, .dd-version-line b, .dd-current-shot, .dd-shot-top > b, .dd-strip b, .dd-version-button strong {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.dd button.dd-title svg, .dd-version-line button.dd-text svg { font-size: 12px; color: var(--vc-ink-3); }
-
-.dd-stage-tag {
-  font-size: 10.5px;
-  font-weight: 500;
-  padding: 2px 6px;
-  border-radius: var(--vc-r-xs);
-  background: var(--vc-elevated);
-  border: 1px solid var(--vc-border-subtle);
-  color: var(--vc-ink-2);
-  flex: none;
-}
-.dd-stage-tag.approved { color: var(--vc-emerald); background: var(--vc-emerald-soft); border-color: rgba(62, 168, 124, 0.28); }
-.dd-stage-tag.sample, .dd-stage-tag.film { color: var(--vc-accent-bright); background: var(--vc-accent-soft); border-color: var(--vc-accent-border); }
-
-/* Center View Switcher */
-.dd .dd-views {
-  gap: 2px;
-  padding: 2px;
-  background: var(--vc-canvas);
-  border: 1px solid var(--vc-border-subtle);
-  border-radius: var(--vc-r-sm);
-}
-.dd .dd-views button {
+.dd-views button {
   position: relative;
   isolation: isolate;
-  background: transparent;
-  border: 1px solid transparent;
-  min-height: 24px;
-  padding: 2px clamp(8px, 0.9vw, 12px);
+  border: 0;
+  padding: 5px clamp(8px, .95vw, 20px);
+  gap: 8px;
+  font-size: clamp(13px, 1.4vh, 15px);
+  min-height: clamp(28px, 3.5vh, 38px);
   color: var(--vc-ink-2);
-  font-size: 12px;
-  border-radius: var(--vc-r-xs);
-}
-@media (hover: hover) and (pointer: fine) {
-  .dd .dd-views button[aria-pressed="false"]:hover:not(:disabled) {
-    color: var(--vc-ink);
-    background: var(--vc-elevated);
-  }
-}
-.dd .dd-views button[aria-pressed="true"] {
   background: transparent;
-  border-color: transparent;
-  color: var(--vc-ink);
 }
-
-.dd .dd-export {
-  margin-left: 4px;
+.dd-views button[aria-pressed="true"] { background: transparent; color: var(--vc-ink); }
+.dd-views .dd-slide-pill {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: var(--vc-r-sm);
+  background: var(--vc-hover);
+  box-shadow: var(--vc-key-shadow);
+}
+.dd-views button:not([aria-pressed="true"]):hover, .dd-rail-nav button:hover {
+  color: var(--vc-ink);
+  background: var(--vc-surface);
+}
+.dd-work .dd-export, .dd-adopt-inline {
+  min-height: 31px;
+  padding-inline: 14px;
+  font-size: 13px;
+  box-shadow: var(--vc-key-shadow);
   background: var(--vc-elevated);
-  border-color: var(--vc-border);
-  color: var(--vc-ink);
-  padding: 4px 11px;
-  min-height: 27px;
-  font-size: 12px;
 }
-@media (hover: hover) and (pointer: fine) {
-  .dd .dd-export:hover:not(:disabled) {
-    background: var(--vc-accent-fill);
-    border-color: transparent;
-    color: #ffffff;
-  }
-}
+.dd-work .dd-export { color: var(--vc-on-primary); background: var(--vc-primary); }
+.dd-work .dd-export:hover { background: var(--vc-accent-fill-hover); }
+.dd-adopt-inline:hover { background: var(--vc-hover); }
+.dd-work :is(.dd-export,.dd-adopt-inline):active { box-shadow: var(--vc-key-pressed); }
 
-/* Main Workspace Grid — Broadcast 3-Column Fixed Split (Left Creation Rail + Center Monitor + Right Inspector) */
 .dd-desk {
-  flex: 1;
-  min-height: 0;
+  --vc-stage-pad: clamp(12px, 1.5vw, 28px);
+  --vc-rail-height: clamp(42px, 5.9vh, 64px);
+  --vc-deck-width: calc(100% - 2 * var(--vc-stage-pad));
+  --vc-deck-height: clamp(144px, 19.8vh, 200px);
+  --vc-board-deck-height: clamp(96px, 13.4vh, 144px);
   display: grid;
-  grid-template-columns: 224px minmax(0, 1fr) var(--dd-rail);
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  grid-template-areas:
-    "left info panel"
-    "left player panel"
-    "left shots panel";
-  background: var(--vc-canvas);
+  grid-template-columns: var(--vc-left-w) 0 minmax(0, 1fr) 0 var(--vc-right-w);
+  grid-template-rows: var(--vc-rail-height) minmax(0, 1fr);
+  grid-template-areas: "left splitleft info splitright panel" "left splitleft player splitright panel";
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: var(--vc-matte);
 }
-.dd-work.left-folded .dd-desk {
-  grid-template-columns: 54px minmax(0, 1fr) var(--dd-rail);
+.dd-work.left-folded .dd-desk { grid-template-columns: clamp(56px, 4.5vw, 80px) 0 minmax(0, 1fr) 0 var(--vc-right-w); }
+.dd-work.folded .dd-desk { grid-template-columns: var(--vc-left-w) 0 minmax(0, 1fr) 0 0; }
+.dd-work.folded.left-folded .dd-desk { grid-template-columns: clamp(56px, 4.5vw, 80px) 0 minmax(0, 1fr) 0 0; }
+.dd-work.folded .dd-rail { display: none; }
+.dd-work.board .dd-desk {
+  background: var(--vc-groove);
+  --vc-deck-width: min(100% - 2 * var(--vc-stage-pad), max(540px, (100vh - var(--vc-topbar-h) - var(--vc-rail-height) - var(--vc-board-deck-height) - 183px) * 16 / 9 + 20px));
+  grid-template-areas: "left splitleft info splitright panel" "left splitleft shots splitright panel" "left splitleft player splitright panel";
+  grid-template-rows: var(--vc-rail-height) minmax(0, 1fr) var(--vc-board-deck-height);
 }
-.dd-work.folded .dd-desk {
-  grid-template-columns: 224px minmax(0, 1fr) 0;
-}
-.dd-work.folded.left-folded .dd-desk {
-  grid-template-columns: 54px minmax(0, 1fr) 0;
-}
-
-/* Left Collapsible Creation & Works Rail */
-.dd-left {
-  grid-area: left;
+.dd-stage { grid-area: player; min-height: 0; min-width: 0; }
+.dd-split-left { grid-area: splitleft; }
+.dd-split-right { grid-area: splitright; }
+.dd-left, .dd-rail {
   display: flex;
   flex-direction: column;
   min-height: 0;
   min-width: 0;
-  background: var(--vc-surface);
-  border-right: 1px solid var(--vc-border-subtle);
   overflow: hidden;
 }
-.dd-left-head {
+.dd-left { grid-area: left; background: var(--vc-chrome); border-right: 1px solid var(--vc-border-subtle); }
+.dd-rail { grid-area: panel; background: var(--vc-canvas); border-left: 1px solid var(--vc-border); }
+.dd-rail-nav { display: grid; grid-template-columns: repeat(2, 1fr); align-items: center; gap: 5px; padding: 10px 8px; }
+.dd-rail-nav hr, .dd-rail-nav button:first-child { grid-column: 1 / -1; }
+.dd-rail-nav hr { width: 62%; margin: 5px auto; }
+.dd-rail-nav button {
+  position: relative;
+  border: 0;
+  color: var(--vc-ink-2);
+  background: transparent;
+  font-size: 12px;
+  min-height: 34px;
+  padding-inline: 2px;
+}
+.dd-rail-nav button[aria-pressed="true"] { color: var(--vc-ink); background: var(--vc-elevated); }
+.dd-rail-nav i, .dd-amber-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--vc-warn); }
+.dd-rail-nav i { position: absolute; top: 8px; right: 7px; }
+.left-folded .dd-rail-nav { grid-template-columns: 1fr; gap: clamp(4px, 1vh, 12px); padding-inline: 6px; }
+.left-folded .dd-rail-nav button { flex-direction: column; gap: 6px; min-height: clamp(44px, 6.3vh, 72px); }
+.left-folded .dd-rail-nav button svg { width: 21px; height: 21px; }
+.dd-rail-foot { display: flex; flex-direction: column; align-items: center; margin-top: auto; padding-bottom: 12px; gap: 8px; }
+.dd-rail-foot .dd-icon svg { width: 18px; height: 18px; }
+.dd-left-head { display: flex; justify-content: space-between; align-items: center; flex: none; }
+.dd-version-line {
+  grid-area: info;
+  width: var(--vc-deck-width);
+  margin-inline: auto;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: clamp(8px, 1vw, 18px);
+  font-size: 13px;
+  color: var(--vc-on-matte);
+  overflow: hidden;
+}
+.board .dd-version-line { color: var(--vc-ink); }
+.dd-version-line .dd-text { color: inherit; }
+.dd-version-line .dd-version-trigger { min-width: 0; padding: 4px 0; font-size: clamp(13px, 1.5vh, 17px); gap: 8px; }
+.dd-version-line .dd-text:hover { background: var(--vc-elevated); color: var(--vc-ink); }
+.dd-version-line .dd-actions { flex: none; gap: 8px; }
+.dd-version-line .dd-adopt-inline { color: var(--vc-ink); }
+.dd-status-chip { font-size: 12px; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.dd-status-chip.preview { color: var(--vc-warn-on-matte); }
+.board .dd-status-chip.preview { color: var(--vc-warn); }
+.dd-status-chip.preview::before { content: ""; width: 7px; height: 7px; background: currentColor; border-radius: 50%; }
+.dd-current-shot { font: 12px var(--vc-mono); padding-left: 16px; border-left: 1px solid var(--vc-border-strong); white-space: nowrap; color: var(--vc-on-matte-2); }
+.board .dd-current-shot { color: var(--vc-ink-2); }
+.dd-panels {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  height: 36px;
-  box-sizing: border-box;
-  padding: 0 12px;
-  background: var(--vc-chrome);
-  border-bottom: 1px solid var(--vc-border-subtle);
   flex: none;
+  height: var(--vc-rail-height);
+  gap: 20px;
+  padding: 0 clamp(14px, 1.45vw, 24px);
+  border-bottom: 1px solid var(--vc-border);
+  color: var(--vc-ink-2);
 }
-.dd-left-head span {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  color: var(--vc-ink-3);
-  text-transform: uppercase;
-  white-space: nowrap;
+.dd-panels > button:not(.dd-icon) {
+  position: relative;
+  height: 100%;
+  color: inherit;
+  font-size: clamp(14px, 1.52vh, 17px);
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: none;
 }
-.dd-left-entries {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--vc-border-subtle);
+.dd-panels button:hover, .dd-panels b, .dd-panels button[aria-pressed="true"]:not(.dd-icon) { color: var(--vc-ink); }
+.dd-panels button[aria-pressed="true"] { box-shadow: inset 0 -2px var(--vc-ink); font-weight: 600; }
+.dd-panels .dd-icon { margin-left: auto; }
+.dd-panels .dd-icon + .dd-icon { margin-left: -8px; }
+.dd-work.cinema .dd-desk { display: block; }
+.dd-work.cinema .dd-stage { height: 100%; }
+.dd-work.cinema :is(.dd-version-line, .dd-rail, .dd-left) { display: none; }
+.dd-work.cinema > .dd-top { position: absolute; inset: 0 0 auto; transition: opacity var(--dur-ui) ease; }
+.dd-work.cinema.idle > .dd-top { opacity: 0; pointer-events: none; -webkit-app-region: no-drag; }
+@media (max-width: 1250px) {
+  .dd-work > .dd-top .dd-actions { gap: 4px; }
+  .dd-work .dd-home strong, .dd-current-shot { display: none; }
+  .dd-title::before { display: none; }
 }
-.dd-work.left-folded .dd-left-entries {
-  grid-template-columns: 1fr;
-  padding: 8px;
+@media (max-width: 1100px) {
+  .dd-work > .dd-top .dd-actions { padding-right: calc(var(--vc-caption-inset) - 8px); }
+  .dd-work .dd-tasks-button span, .dd-export span { display: none; }
+  .dd-views button { padding-inline: 7px; gap: 5px; }
+  .dd-work .dd-export { padding-inline: 9px; }
+  .dd-breadcrumb { gap: 5px; }
+  .dd-version-line .dd-actions { gap: 2px; }
 }
-.dd button.dd-left-entry {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: flex-start;
-  gap: 4px;
-  min-height: 54px;
-  padding: 8px;
-  border-radius: var(--vc-r-sm);
-  border: 1px solid transparent;
-  background: var(--vc-canvas);
-  color: var(--vc-ink);
-  text-align: left;
-  white-space: normal;
+@media (max-width: 990px) {
+  .dd-views button:not([aria-pressed="true"]) span { display: none; }
 }
-.dd button.dd-left-entry svg { color: var(--vc-ink-2); }
-.dd button.dd-left-entry b { font-size: 12px; font-weight: 500; line-height: 1.25; }
-.dd button.dd-left-entry small { font-size: 10.5px; color: var(--vc-ink-3); line-height: 1.25; }
-.dd button.dd-left-entry:active:not(:disabled) { transform: scale(0.985); }
-.dd-work.left-folded button.dd-left-entry {
-  align-items: center;
-  justify-content: center;
-  min-height: 36px;
-  padding: 6px 4px;
+@media (max-height: 780px) {
+  .dd-work.board .dd-desk { --vc-deck-width: min(100% - 2 * var(--vc-stage-pad), max(508px, (100vh - var(--vc-topbar-h) - var(--vc-rail-height) - var(--vc-board-deck-height) - 154px) * 16 / 9 + 16px)); }
 }
-@media (hover: hover) and (pointer: fine) {
-  .dd button.dd-left-entry:hover:not(:disabled) {
-    background: var(--vc-elevated);
-    border-color: var(--vc-border);
-  }
-  .dd button.dd-left-entry:hover:not(:disabled) svg { color: var(--vc-accent-bright); }
 }
 
+@layer legacy {
 .dd-left-projects {
   flex: 1;
   min-height: 0;
@@ -254,391 +263,6 @@
   color: var(--vc-accent-bright);
 }
 
-/* Monitor Header Strip */
-.dd .dd-version-line {
-  grid-area: info;
-  padding: 0 var(--dd-pad);
-  background: var(--vc-chrome);
-  border-bottom: 1px solid var(--vc-border-subtle);
-  color: var(--vc-ink-2);
-  gap: 8px;
-  height: 36px;
-  min-height: 36px;
-  box-sizing: border-box;
-}
-.dd .dd-version-trigger {
-  min-width: 0;
-  max-width: 42%;
-  color: var(--vc-ink);
-  padding: 2px 6px 2px 4px;
-  min-height: 25px;
-}
-.dd-status-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  font-weight: 500;
-  padding: 2px 6px;
-  border-radius: var(--vc-r-xs);
-  flex: none;
-  background: var(--vc-elevated);
-  border: 1px solid var(--vc-border-subtle);
-  color: var(--vc-ink-2);
-}
-.dd-status-chip.preview { color: var(--vc-accent-bright); background: var(--vc-accent-soft); border-color: var(--vc-accent-border); }
-.dd-status-chip.compare { color: var(--vc-cyan); background: var(--vc-cyan-soft); border-color: rgba(56, 168, 184, 0.34); }
-.dd-status-chip.approved { color: var(--vc-emerald); background: var(--vc-emerald-soft); border-color: rgba(62, 168, 124, 0.3); }
-
-.dd-current-shot {
-  border-left: 1px solid var(--vc-border-subtle);
-  padding-left: 9px;
-  color: var(--vc-ink-3);
-  font: 11px var(--vc-mono);
-}
-.dd-version-line .dd-actions { flex: none; gap: 4px; }
-.dd .dd-version-line .dd-actions button.dd-text { font-size: 12px; min-height: 25px; padding: 2px 7px; }
-.dd button.dd-adopt-inline {
-  min-height: 25px;
-  padding: 2px 9px;
-  font-size: 12px;
-  color: var(--vc-accent-bright);
-  background: var(--vc-accent-soft);
-  border-color: var(--vc-accent-border);
-}
-@media (hover: hover) and (pointer: fine) {
-  .dd button.dd-adopt-inline:hover:not(:disabled) {
-    background: var(--vc-accent-fill);
-    color: #ffffff;
-    border-color: transparent;
-  }
-}
-
-/* Video Stage */
-.dd-stage {
-  grid-area: player;
-  min-height: 0;
-  min-width: 0;
-  padding: 8px var(--dd-pad) 6px;
-  background: var(--vc-canvas);
-}
-.dd-stage:has(.dp-title) { padding-bottom: 10px; }
-
-/* Right Inspector Rail */
-.dd-rail {
-  grid-area: panel;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  min-width: 0;
-  background: var(--vc-surface);
-  border-left: 1px solid var(--vc-border-subtle);
-}
-.dd-work.folded .dd-rail { display: none; }
-
-/* Board View (Storyboard Light Table) */
-.dd-work.board { --dd-rail: clamp(332px, 31vw, 460px); }
-.board .dd-desk {
-  grid-template-columns: minmax(0, 1fr) var(--dd-rail);
-  grid-template-areas: "shots player" "shots panel";
-  grid-template-rows: clamp(168px, 28vh, 310px) minmax(0, 1fr);
-}
-.board .dd-left, .board .dd-version-line, .cinema .dd-left, .cinema .dd-version-line, .cinema .dd-shots, .cinema .dd-rail { display: none; }
-.board .dd-stage {
-  background: var(--vc-chrome);
-  border-left: 1px solid var(--vc-border-subtle);
-  border-bottom: 1px solid var(--vc-border-subtle);
-  padding: 8px 10px 6px;
-}
-
-/* Cinema View (Immersive Screening) */
-.cinema .dd-desk { display: block; background: #000; }
-.cinema .dd-stage { height: 100%; padding: 0; background: #000; }
-.cinema > .dd-top {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  background: rgba(26, 27, 30, 0.92);
-  border-bottom: 1px solid var(--vc-border-subtle);
-  transition: opacity var(--dur-ui) ease;
-}
-.cinema.idle > .dd-top {
-  opacity: 0;
-  pointer-events: none;
-  -webkit-app-region: no-drag;
-}
-.cinema .dd-views { background: var(--vc-canvas); }
-
-/* ==========================================================================
-   Shots · Filmstrip Dock & Storyboard Grid
-   ========================================================================== */
-.dd-shots {
-  grid-area: shots;
-  min-height: 0;
-  min-width: 0;
-  background: var(--vc-chrome);
-  border-top: 1px solid var(--vc-border-subtle);
-  padding: 8px var(--dd-pad) 12px;
-  display: flex;
-  flex-direction: column;
-}
-.dd .dd-shot-top {
-  gap: 8px;
-  min-height: 28px;
-  font-size: 12px;
-  margin-bottom: 8px;
-}
-.dd-shot-top > b { color: var(--vc-ink); font-size: 12px; }
-.dd-shot-top small { font-family: var(--vc-mono); font-size: 11px; color: var(--vc-ink-3); }
-.dd-shot-top small, .dd-shot-top .dd-actions { flex: none; }
-.dd-shot-top .dd-actions { gap: 4px; }
-.dd .dd-shot-top .dd-icon { width: 25px; height: 25px; min-height: 25px; }
-.dd .dd-shot-top .dd-icon svg { font-size: 14px; }
-.dd .dd-shot-top .dd-text { font-size: 12px; min-height: 25px; padding: 2px 8px; }
-
-.dd-strip {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: clamp(104px, min(16%, 15.5vh), 180px);
-  gap: 8px;
-  min-width: 0;
-  overflow-x: auto;
-  overscroll-behavior: contain;
-  padding-bottom: 2px;
-}
-.dd-shot-card {
-  position: relative;
-  min-width: 0;
-  display: flex;
-}
-.dd-strip button.dd-shot-btn, .dd button.dd-version-button {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 8px;
-  min-width: 0;
-  width: 100%;
-  padding: 4px;
-  text-align: left;
-  border: 1px solid var(--vc-border-subtle);
-  border-radius: var(--vc-r-md);
-  background: var(--vc-surface);
-  white-space: normal;
-}
-.dd-strip button.dd-shot-btn:active:not(:disabled),
-.dd button.dd-version-button:active:not(:disabled) {
-  transform: scale(0.985);
-}
-@media (hover: hover) and (pointer: fine) {
-  .dd-strip button.dd-shot-btn:hover:not(:disabled) {
-    border-color: var(--vc-border-strong);
-    background: var(--vc-elevated);
-  }
-  .dd-strip button.dd-shot-btn[aria-current="true"]:hover:not(:disabled) {
-    border-color: var(--vc-accent);
-    background: var(--vc-accent-soft);
-    color: var(--vc-ink);
-  }
-}
-.dd-strip button.dd-shot-btn[aria-current="true"] {
-  border-color: var(--vc-accent);
-  background: var(--vc-accent-soft);
-  color: var(--vc-ink);
-}
-.dd-strip button.dd-shot-btn:focus-visible { outline-offset: -2px; }
-
-.dd-shot-image {
-  background: var(--vc-matte);
-  border-radius: var(--vc-r-xs);
-  aspect-ratio: 16 / 9;
-  display: grid;
-  place-items: center;
-  position: relative;
-  overflow: hidden;
-  color: var(--vc-ink-3);
-}
-.dd-shot-image :is(canvas, img) {
-  width: 100%;
-  height: 100%;
-  position: absolute;
-  inset: 0;
-  object-fit: contain;
-}
-.dd-shot-image i, .dd-shot-image time {
-  position: absolute;
-  left: 4px;
-  bottom: 4px;
-  color: #e8eaed;
-  font: 500 10px var(--vc-mono);
-  padding: 1px 4px;
-  border-radius: 2px;
-  background: rgba(12, 13, 15, 0.86);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-}
-.dd-shot-image time { left: auto; right: 4px; }
-.dd-shot-image > span { font: 20px var(--vc-mono); color: var(--vc-ink-3); opacity: 0.55; }
-
-.dd-shot-detail { display: none; }
-.desk .dd-shots { container-type: inline-size; }
-@container (min-width: 720px) {
-  .dd-strip:has(.dd-shot-detail) {
-    grid-auto-columns: clamp(256px, 28%, 312px);
-  }
-  .dd-strip:has(.dd-shot-detail) button.dd-shot-btn {
-    display: grid;
-    grid-template-columns: 84px minmax(0, 1fr);
-    align-items: center;
-    gap: 8px;
-    padding: 4px 12px 4px 4px;
-  }
-  .dd-shot-detail { display: grid; gap: 2px; min-width: 0; }
-  .dd-shot-detail b { font-size: 12px; font-weight: 500; color: var(--vc-ink); }
-  .dd-shot-btn[aria-current="true"] .dd-shot-detail b { font-weight: 600; color: var(--vc-accent-bright); }
-  .dd-shot-detail time { color: var(--vc-ink-3); font-size: 10.5px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-}
-
-/* Storyboard Full Grid */
-.board .dd-shots {
-  border-top: 0;
-  padding: 16px var(--dd-pad) 24px;
-  background: var(--vc-canvas);
-}
-.board .dd-shot-top { margin-bottom: 12px; min-height: 32px; }
-.board .dd-shot-top > b { font-size: 15px; }
-.board .dd-strip {
-  grid-auto-flow: row;
-  grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
-  gap: 12px;
-  overflow: auto;
-  align-content: start;
-  padding-right: 4px;
-}
-.board .dd-strip button.dd-shot-btn {
-  padding: 4px 4px 12px;
-  border-radius: var(--vc-r-md);
-  justify-content: flex-start;
-  gap: 8px;
-}
-.board .dd-strip button.dd-shot-btn b { font-size: 13px; padding: 0 8px; color: var(--vc-ink); }
-.board .dd-strip button.dd-shot-btn[aria-current="true"] b { color: var(--vc-accent-bright); }
-.board .dd-strip button.dd-shot-btn small {
-  padding: 0 8px;
-  color: var(--vc-ink-2);
-  font-size: 12px;
-  line-height: 1.5;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-box-line-clamp: 2;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-}
-.dd button.dd-shot-edit {
-  position: absolute;
-  top: 9px;
-  right: 9px;
-  width: 24px;
-  height: 24px;
-  min-height: 24px;
-  background: rgba(16, 17, 20, 0.9);
-  border: 1px solid var(--vc-border);
-  color: var(--vc-ink);
-  opacity: 0;
-  transition:
-    opacity var(--dur-hover) ease,
-    background-color var(--dur-hover) ease,
-    border-color var(--dur-hover) ease,
-    transform var(--dur-press) var(--ease-out);
-  z-index: 2;
-}
-.dd-shot-card:is(:hover, :focus-within) .dd-shot-edit { opacity: 1; }
-.dd button.dd-shot-edit:active:not(:disabled) { transform: scale(0.94); }
-@media (hover: hover) and (pointer: fine) {
-  .dd button.dd-shot-edit:hover:not(:disabled) {
-    background: var(--vc-accent-fill);
-    color: #ffffff;
-    border-color: transparent;
-  }
-}
-
-.dd-board-empty {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  color: var(--vc-ink-2);
-  font-size: 12.5px;
-  border: 1px dashed var(--vc-border);
-  border-radius: var(--vc-r-md);
-  background: var(--vc-surface);
-  margin: 6px 0;
-}
-.dd-board-empty h3 { font-size: 14px; color: var(--vc-ink); }
-
-/* ==========================================================================
-   Right Rail Navigation & Inspector Panels
-   ========================================================================== */
-.dd-panels {
-  flex: none;
-  height: 36px;
-  box-sizing: border-box;
-  border-bottom: 1px solid var(--vc-border-subtle);
-  justify-content: stretch;
-  gap: 0;
-  padding: 0 8px;
-  background: var(--vc-chrome);
-}
-.dd .dd-panels button {
-  flex: 1;
-  border: 0;
-  background: transparent;
-  border-radius: 0;
-  color: var(--vc-ink-3);
-  height: 35px;
-  min-height: 35px;
-  padding: 0 6px;
-  position: relative;
-  font-size: 12px;
-  gap: 5px;
-}
-.dd .dd-panels button svg { font-size: 14px; }
-@media (hover: hover) and (pointer: fine) {
-  .dd .dd-panels button:hover:not(:disabled) { color: var(--vc-ink); background: transparent; }
-}
-.dd .dd-panels button[aria-pressed="true"] { color: var(--vc-ink); background: transparent; }
-.dd-tab-underline {
-  left: 12%;
-  right: 12%;
-  height: 2px;
-  background: var(--vc-accent);
-}
-.dd-tab-count {
-  font: 500 10.5px var(--vc-mono);
-  font-style: normal;
-  color: var(--vc-ink-3);
-  background: var(--vc-canvas);
-  border: 1px solid var(--vc-border-subtle);
-  padding: 0 4px;
-  border-radius: 3px;
-  line-height: 1.45;
-}
-.dd .dd-panels button[aria-pressed="true"] .dd-tab-count {
-  color: var(--vc-accent-bright);
-  background: var(--vc-accent-soft);
-  border-color: var(--vc-accent-border);
-}
-.dd-panels i {
-  position: absolute;
-  top: 7px;
-  right: 10px;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--vc-accent);
-}
-
 .dd-chat-shell {
   display: flex;
   flex-direction: column;
@@ -669,15 +293,6 @@
   padding: 7px 9px;
 }
 
-/* ==========================================================================
-   Director Log & Production Dispatch (Flat Timeline — Zero Chat Bubbles / Left Stripes)
-   ========================================================================== */
-.dd-feed-title { justify-content: space-between; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--vc-border-subtle); }
-.dd-feed-title b { font-size: 12.5px; color: var(--vc-ink); }
-.dd-feed-tools { display: flex; align-items: center; gap: 2px; }
-.dd .dd-feed-title button { font-size: 11.5px; min-height: 24px; padding: 2px 7px; }
-.dd .dd-feed-tools .dd-icon { width: 24px; height: 24px; min-height: 24px; padding: 0; color: var(--vc-ink-3); }
-.dd .dd-feed-tools .dd-icon svg { font-size: 14px; }
 .dd-feed p, .dd-version p {
   user-select: text;
   white-space: pre-wrap;
@@ -686,27 +301,10 @@
   color: var(--vc-ink);
 }
 
-.dd-intent {
-  background: var(--vc-canvas);
-  border: 1px solid var(--vc-border-subtle);
-  border-radius: var(--vc-r-md);
-  padding: 12px 16px;
-  display: grid;
-  gap: 12px;
-}
-.dd-intent-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--vc-ink-2);
-}
-.dd-intent p { font-size: 12.5px; color: var(--vc-ink-2); line-height: 1.65; }
 
 .dd-starters { display: grid; gap: 4px; padding-top: 12px; border-top: 1px solid var(--vc-border-subtle); }
 .dd-starters small {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--vc-ink-3);
   max-width: 100%;
   text-overflow: ellipsis;
@@ -734,44 +332,8 @@
 }
 .dd .dd-starters button svg { color: var(--vc-ink-3); font-size: 13px; }
 
-.dd-message {
-  display: grid;
-  gap: 8px;
-  padding: 11px 0;
-  border-bottom: 1px solid var(--vc-border-subtle);
-}
-.dd-message:last-of-type { border-bottom: 0; }
-.dd-request-wrap {
-  display: grid;
-  gap: 3px;
-}
-.dd-request-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 11px;
-  color: var(--vc-ink-3);
-}
-.dd-request-meta span { font-weight: 600; color: var(--vc-ink-2); }
-.dd-message .dd-request {
-  background: var(--vc-canvas);
-  border: 1px solid var(--vc-border-subtle);
-  border-radius: var(--vc-r-sm);
-  padding: 7px 10px;
-  font-size: 12.5px;
-  line-height: 1.6;
-  color: var(--vc-ink);
-}
-.dd-dispatch {
-  padding: 4px 0 0 10px;
-  border-left: 1px solid var(--vc-border);
-  display: grid;
-  gap: 6px;
-}
-.dd-dispatch-head { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
-.dd-dispatch strong { font-size: 12px; color: var(--vc-ink); }
 .dd-job-model {
-  font: 500 10.5px var(--vc-mono);
+  font: 500 12px var(--vc-mono);
   color: var(--vc-ink-3);
   background: var(--vc-canvas);
   border: 1px solid var(--vc-border-subtle);
@@ -783,9 +345,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.dd-dispatch p { font-size: 12.5px; color: var(--vc-ink-2); line-height: 1.65; }
-.dd-dispatch .dd-row { gap: 5px; padding-top: 2px; }
-.dd-dispatch .dd-row button { font-size: 11.5px; min-height: 25px; padding: 3px 8px; }
 
 /* Message & Pending Multimodal Attachments */
 .dd-att-list {
@@ -816,9 +375,9 @@
   position: absolute;
   inset: auto 0 0 0;
   padding: 3px 5px;
-  font-size: 9.5px;
-  color: #f1f4fa;
-  background: linear-gradient(transparent, rgba(10, 12, 16, 0.88));
+  font-size: 12px;
+  color: var(--vc-on-matte);
+  background: var(--vc-matte);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -834,7 +393,7 @@
   border: 1px solid var(--vc-border-subtle);
   background: var(--vc-canvas);
   color: var(--vc-ink-2);
-  font-size: 11px;
+  font-size: 12px;
 }
 .dd-att-chip b {
   font-weight: 500;
@@ -843,15 +402,16 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.dd-att-chip small { color: var(--vc-ink-3); font-family: var(--vc-mono); font-size: 10px; flex: none; }
+.dd-att-chip small { color: var(--vc-ink-3); font-family: var(--vc-mono); font-size: 12px; flex: none; }
 
 .dd-att-strip {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 5px;
-  margin-bottom: 6px;
-  padding-bottom: 6px;
+  padding: 8px 12px;
+  max-height: 96px;
+  overflow-y: auto;
   border-bottom: 1px solid var(--vc-border-subtle);
 }
 .dd-att-pending {
@@ -864,7 +424,7 @@
   border-radius: var(--vc-r-sm);
   border: 1px solid var(--vc-border-subtle);
   background: var(--vc-surface);
-  font-size: 11px;
+  font-size: 12px;
 }
 .dd button.dd-att-pending-preview {
   width: 22px;
@@ -909,7 +469,7 @@
 }
 .dd-att-count {
   margin-left: auto;
-  font: 500 10.5px var(--vc-mono);
+  font: 500 12px var(--vc-mono);
   color: var(--vc-ink-3);
 }
 
@@ -930,232 +490,6 @@
   border-radius: var(--vc-r-sm);
 }
 
-/* Version Marks List */
-.dd-marks {
-  margin-top: 12px;
-  border-top: 1px solid var(--vc-border-subtle);
-  padding-top: 10px;
-  display: grid;
-  gap: 5px;
-}
-.dd-marks-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 12px;
-  color: var(--vc-ink-2);
-  margin-bottom: 2px;
-}
-.dd-mark-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 4px;
-  background: var(--vc-canvas);
-  border: 1px solid var(--vc-border-subtle);
-  border-radius: var(--vc-r-sm);
-  padding: 2px;
-  transition: border-color var(--dur-hover) ease;
-}
-@media (hover: hover) and (pointer: fine) {
-  .dd-mark-row:hover { border-color: var(--vc-border-strong); }
-}
-.dd .dd-marks button.dd-mark-jump {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  gap: 7px;
-  align-items: baseline;
-  justify-content: flex-start;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  text-align: left;
-  border: 0;
-  background: transparent;
-  padding: 5px 6px;
-  min-height: 0;
-  font-size: 12px;
-  color: var(--vc-ink);
-}
-.dd-marks time {
-  color: var(--vc-accent-bright);
-  font-size: 11px;
-  flex: none;
-  background: var(--vc-accent-soft);
-  padding: 0 5px;
-  border-radius: 2px;
-}
-.dd button.dd-mark-del {
-  width: 24px;
-  height: 24px;
-  min-height: 24px;
-  margin: 2px 2px 0 0;
-  opacity: 0;
-  color: var(--vc-ink-3);
-  transition:
-    opacity var(--dur-hover) ease,
-    color var(--dur-hover) ease,
-    background-color var(--dur-hover) ease,
-    transform var(--dur-press) var(--ease-out);
-}
-.dd-mark-row:is(:hover, :focus-within) .dd-mark-del { opacity: 1; }
-.dd button.dd-mark-del:active:not(:disabled) { transform: scale(0.94); }
-@media (hover: hover) and (pointer: fine) {
-  .dd button.dd-mark-del:hover:not(:disabled) { color: var(--vc-crimson); }
-}
-
-/* Director Composer */
-.dd-compose {
-  padding: 12px;
-  flex: none;
-  background: var(--vc-chrome);
-  border-top: 1px solid var(--vc-border-subtle);
-}
-.dd-recipients { gap: 4px; flex-wrap: wrap; margin: 0 0 6px; }
-.dd .dd-recipients button {
-  font-size: 11.5px;
-  color: var(--vc-ink-3);
-  min-height: 23px;
-  line-height: 1.3;
-  padding: 2px 7px;
-  background: transparent;
-  border: 1px solid var(--vc-border-subtle);
-  border-radius: var(--vc-r-sm);
-}
-@media (hover: hover) and (pointer: fine) {
-  .dd .dd-recipients button:hover { color: var(--vc-ink); background: var(--vc-elevated); }
-}
-.dd .dd-recipients button[aria-pressed="true"] {
-  color: var(--vc-ink);
-  background: var(--vc-elevated);
-  border-color: var(--vc-accent-border);
-}
-.dd .dd-recipients button[aria-pressed="true"]::before {
-  content: "";
-  background: var(--vc-accent);
-  border-radius: 50%;
-  width: 5px;
-  height: 5px;
-}
-.dd-multi-hint { margin-left: auto; font-size: 11px; color: var(--vc-accent-bright); }
-
-.dd-model-bar {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin-bottom: 6px;
-}
-.dd-model-wrap {
-  display: flex;
-  align-items: center;
-  flex: 1;
-  min-width: 0;
-  height: 24px;
-  border-radius: var(--vc-r-sm);
-  border: 1px solid var(--vc-border);
-  background: var(--vc-canvas);
-  transition: border-color var(--dur-hover) ease;
-}
-.dd-model-wrap:focus-within {
-  border-color: var(--vc-accent);
-}
-.dd input.dd-model-input {
-  flex: 1;
-  min-width: 0;
-  height: 22px;
-  min-height: 22px;
-  padding: 0 4px 0 7px;
-  font: 11px var(--vc-mono);
-  border: 0;
-  background: transparent;
-  color: var(--vc-ink-2);
-  outline: none;
-}
-.dd input.dd-model-input:focus { color: var(--vc-ink); }
-.dd button.dd-model-clear {
-  width: 20px;
-  height: 20px;
-  min-height: 20px;
-  padding: 0;
-  margin-right: 2px;
-  border: 0;
-  border-radius: 3px;
-  background: transparent;
-  color: var(--vc-ink-3);
-  flex: none;
-}
-@media (hover: hover) and (pointer: fine) {
-  .dd button.dd-model-clear:hover:not(:disabled) {
-    color: var(--vc-ink);
-    background: var(--vc-elevated);
-  }
-}
-.dd select.dd-effort-select {
-  height: 24px;
-  min-height: 24px;
-  flex: none;
-  min-width: 78px;
-  max-width: 98px;
-  padding: 0 6px;
-  font-size: 11px;
-  border-radius: var(--vc-r-sm);
-  border: 1px solid var(--vc-border);
-  background: var(--vc-canvas);
-  color: var(--vc-ink-2);
-}
-.dd select.dd-effort-select:focus {
-  border-color: var(--vc-accent);
-  color: var(--vc-ink);
-  outline: none;
-}
-.dd-model-multi {
-  font-size: 11px;
-  color: var(--vc-ink-3);
-  padding: 2px 0;
-}
-
-.dd-input {
-  border-radius: var(--vc-r-md);
-  border: 1px solid var(--vc-border);
-  background: var(--vc-canvas);
-  padding: 8px 12px;
-  transition: border-color var(--dur-hover) ease, background-color var(--dur-hover) ease;
-}
-.dd-input:focus-within { border-color: var(--vc-accent); }
-.dd-input.is-dragover {
-  border-color: var(--vc-accent);
-  border-style: dashed;
-  background: var(--vc-accent-soft);
-}
-.dd .dd-input textarea {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  border-radius: 0;
-  line-height: 1.58;
-  font-size: 12.5px;
-  resize: none;
-  display: block;
-}
-.dd-pin {
-  color: var(--vc-accent-bright);
-  background: var(--vc-accent-soft);
-  border: 1px solid var(--vc-accent-border);
-  border-radius: var(--vc-r-sm);
-  font-size: 11px;
-  gap: 5px;
-  padding: 2px 4px 2px 7px;
-  margin-bottom: 6px;
-}
-.dd-pin time { font-size: 11px; }
-.dd-pin .dd-icon { margin-left: auto; width: 20px; height: 20px; min-height: 20px; color: var(--vc-accent-bright); }
-.dd-pin .dd-icon svg { font-size: 12px; }
-
-.dd-submit { margin-top: 8px; justify-content: flex-end; align-items: center; gap: 5px; }
-.dd-compose-tools { display: flex; align-items: center; gap: 2px; margin-right: auto; }
-.dd .dd-compose-tools .dd-icon { width: 26px; height: 26px; min-height: 26px; padding: 0; color: var(--vc-ink-2); }
-.dd .dd-compose-tools .dd-icon svg { font-size: 15px; }
-.dd .dd-submit button { padding: 4px 9px; min-height: 27px; font-size: 12px; }
-.dd .dd-submit .dd-text { padding: 3px 6px; font-size: 12px; color: var(--vc-accent-bright); }
 
 /* ==========================================================================
    Production Inspector: Team, Versions, Stage Pipeline, Export & Sync
@@ -1376,60 +710,4 @@
 }
 .dd-sync code { font-size: 11.5px; color: var(--vc-ink-2); }
 
-/* Responsive Breakpoints — Zero Overflow at 940×590, 1024×640, 1366×768, 125%/150% DPI */
-@media (max-width: 1160px) {
-  .dd .dd-submit { gap: 4px; }
-  .dd .dd-submit button { font-size: 11.5px; padding: 4px 7px; }
-  .dd .dd-submit .dd-text { padding: 3px 2px; }
-  .dd .dd-recipients button { padding: 2px 6px; font-size: 11px; }
-  .dd-input { padding: 7px 8px; }
-  .dd-stage-tag { display: none; }
-}
-@media (max-width: 1120px) {
-  .dd-desk { grid-template-columns: 184px minmax(0, 1fr) var(--dd-rail); }
-  .dd-work.folded .dd-desk { grid-template-columns: 184px minmax(0, 1fr) 0; }
-  .dd-current-shot { display: none; }
-  .dd .dd-version-trigger { max-width: 56%; }
-  .dd-left-entry small { display: none; }
-  .dd button.dd-left-entry { min-height: 40px; }
-}
-@media (max-width: 1060px) {
-  .dd .dd-panels button svg { display: none; }
-  .dd-tab-count { display: none; }
-  .dd-tasks-button span { display: none; }
-}
-@media (max-width: 980px) {
-  .dd .dd-views button:not([aria-pressed="true"]) span { display: none; }
-  .dd .dd-export span { display: none; }
-  .board .dd-strip { grid-template-columns: repeat(auto-fill, minmax(185px, 1fr)); }
-}
-@media (max-height: 760px) {
-  .dd .dd-version-line { min-height: 32px; padding-block: 3px; }
-  .dd-stage { padding-top: 6px; padding-bottom: 4px; }
-  .dd-shots { padding-top: 3px; padding-bottom: 7px; }
-  .dd .dd-shot-top { margin-bottom: 3px; min-height: 25px; }
-  .dd .dd-panels button { height: 34px; min-height: 34px; }
-  .dd .dd-input textarea { height: 48px; }
-  .dd-compose { padding-top: 6px; padding-bottom: 8px; }
-  .dd .dd-submit { margin-top: 6px; }
-  .dd-pin { margin-bottom: 4px; }
-  .dd-feed, .dd-panel-scroll { padding-top: 10px; padding-bottom: 10px; }
-  .dd .dd-feed-title { margin-bottom: 8px; }
-  .dd-work.board .dd-input textarea { height: 40px; }
-}
-
-:root[data-motion="reduced"] .dd button.dd-left-entry:active:not(:disabled),
-:root[data-motion="reduced"] .dd button.dd-left-proj:active:not(:disabled),
-:root[data-motion="reduced"] .dd-strip button.dd-shot-btn:active:not(:disabled),
-:root[data-motion="reduced"] .dd button.dd-version-button:active:not(:disabled),
-:root[data-motion="reduced"] .dd button.dd-shot-edit:active:not(:disabled),
-:root[data-motion="reduced"] .dd button.dd-mark-del:active:not(:disabled) { transform: none; }
-
-@media (prefers-reduced-motion: reduce) {
-  .dd button.dd-left-entry:active:not(:disabled),
-  .dd button.dd-left-proj:active:not(:disabled),
-  .dd-strip button.dd-shot-btn:active:not(:disabled),
-  .dd button.dd-version-button:active:not(:disabled),
-  .dd button.dd-shot-edit:active:not(:disabled),
-  .dd button.dd-mark-del:active:not(:disabled) { transform: none; }
 }

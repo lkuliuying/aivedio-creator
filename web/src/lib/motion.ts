@@ -114,9 +114,22 @@ export const MODAL_VARIANTS = {
 export const DIALOG_EXIT_MS = 160;
 export const DIALOG_EXIT_REDUCED_MS = 80;
 
-/** Safely detect reduced-motion preference (respects app data-motion override and OS media query). */
+export type MotionPreference = 'system' | 'standard' | 'reduced';
+export type EffectiveMotion = 'standard' | 'reduced';
+
+/** Resolve a single canonical motion state from user preference and OS setting. */
+export function resolveEffectiveMotion(mode: MotionPreference, systemReduced: boolean): EffectiveMotion {
+  if (mode === 'reduced') return 'reduced';
+  if (mode === 'standard') return 'standard';
+  return systemReduced ? 'reduced' : 'standard';
+}
+
+/** Safely detect reduced-motion preference (prefers resolved app state, then user override, then OS media query). */
 export function prefersReducedMotion(): boolean {
   if (typeof document !== 'undefined') {
+    const effective = document.documentElement?.dataset?.effectiveMotion;
+    if (effective === 'reduced') return true;
+    if (effective === 'standard') return false;
     const mode = document.documentElement?.dataset?.motion;
     if (mode === 'reduced') return true;
     if (mode === 'standard') return false;

@@ -1,0 +1,24 @@
+@layer features {
+  .proposal {
+    display: grid;
+    gap: 8px;
+    padding: 12px 0 4px;
+    border-top: 1px solid var(--vc-border);
+    color: var(--vc-ink-2);
+    font-size: 12px;
+    grid-template-columns: minmax(0, 1fr);
+    scroll-margin-block: 12px;
+  }
+  .scope, .actions, .previous, .proposal label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .scope, .actions { justify-content: space-between; }
+  .scope span:first-child { color: var(--vc-locator); font-weight: 600; flex: none; }
+  .scope span:last-child { overflow-wrap: anywhere; text-align: right; font-variant-numeric: tabular-nums; }
+  .proposal select { flex: 1; min-width: 0; font-size: 12px; }
+  .actions button { flex: 1; font-size: 12px; padding: 6px 8px; }
+  .previous { font-size: 12px; color: var(--vc-ink-2); flex-wrap: wrap; }
+  .previous button { margin-left: auto; font-size: 12px; padding-inline: 4px; }
+}

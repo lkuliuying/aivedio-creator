@@ -1,179 +1,5 @@
-/* FrameCraft 帧匠 · 多主题精密工作台样式系统
- * Default: Studio Slate (提亮通透的石墨工作室).
- * Also supports Daylight Studio (清朗浅色) and Darkroom (深邃暗房).
- * Video matte (--vc-matte) stays calibrated neutral dark in every theme. */
-:root,
-:root[data-theme="studio-slate"] {
-  --vc-matte: #101216;
-  --vc-void: #101216;
-  --vc-canvas: #1e222a;
-  --vc-chrome: #242933;
-  --vc-surface: #292f3b;
-  --vc-elevated: #323948;
-  --vc-overlay: #394152;
-  --vc-hover: #3f485b;
-  --vc-active: #475267;
-  --vc-border-subtle: #343b4a;
-  --vc-border: #454f63;
-  --vc-border-strong: #5a667e;
-  --vc-ink: #f4f6fa;
-  --vc-ink-2: #c1c9d6;
-  --vc-ink-3: #9aa5b8;
-  --vc-ink-hover: #ffffff;
-  --vc-accent: #5e7ce2;
-  --vc-accent-bright: #849ff6;
-  --vc-accent-fill: #4663c8;
-  --vc-accent-fill-hover: #5472d9;
-  --vc-accent-fill-active: #3a54b2;
-  --vc-accent-soft: rgba(94, 124, 226, 0.16);
-  --vc-accent-border: rgba(94, 124, 226, 0.48);
-  --vc-on-accent: #ffffff;
-  --vc-on-matte: #f4f6fa;
-  --vc-on-matte-2: #c1c9d6;
-  --vc-on-matte-3: #96a0b4;
-  --vc-toggle-ink: #1a1f28;
-  --vc-cover-empty: #171b23;
-  --vc-row-tint: rgba(255, 255, 255, 0.03);
-  --vc-scrollbar: #485164;
-  --vc-scrollbar-hover: #5d687f;
-  --vc-backdrop: rgba(10, 12, 18, 0.62);
-  --vc-shadow-dialog: 0 12px 32px rgba(4, 6, 12, 0.36), 0 2px 8px rgba(4, 6, 12, 0.22);
-  --vc-shadow-toast: 0 6px 18px rgba(4, 6, 12, 0.28);
-  --vc-r-xs: 4px;
-  --vc-r-sm: 6px;
-  --vc-r-md: 8px;
-  --vc-r-lg: 12px;
-  --vc-emerald: #3fbc87;
-  --vc-emerald-soft: rgba(63, 188, 135, 0.15);
-  --vc-cyan: #3db8c9;
-  --vc-cyan-soft: rgba(61, 184, 201, 0.16);
-  --vc-warn: #e0a447;
-  --vc-warn-soft: rgba(224, 164, 71, 0.16);
-  --vc-crimson: #e66a6a;
-  --vc-crimson-hover: #f49090;
-  --vc-crimson-soft: rgba(230, 106, 106, 0.16);
-
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
-  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
-
-  --dur-press: 120ms;
-  --dur-hover: 140ms;
-  --dur-ui: 180ms;
-  --dur-exit: 150ms;
-  --dur-dialog: 220ms;
-  --dur-toast: 220ms;
-
-  /* Compatibility aliases (used by Rehearsal / legacy components) */
-  --bg: var(--vc-canvas);
-  --panel: var(--vc-surface);
-  --panel-2: var(--vc-elevated);
-  --line: var(--vc-border);
-  --text: var(--vc-ink);
-  --muted: var(--vc-ink-2);
-  --accent: var(--vc-accent);
-  --error: var(--vc-crimson);
-  --sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
-  --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
-  color-scheme: dark;
-}
-
-:root[data-theme="daylight"] {
-  --vc-matte: #111317;
-  --vc-void: #111317;
-  --vc-canvas: #f3f5f8;
-  --vc-chrome: #e9edf3;
-  --vc-surface: #ffffff;
-  --vc-elevated: #f6f8fb;
-  --vc-overlay: #ffffff;
-  --vc-hover: #edf1f7;
-  --vc-active: #e2e8f2;
-  --vc-border-subtle: #e2e7f0;
-  --vc-border: #cdd5e2;
-  --vc-border-strong: #aab5c7;
-  --vc-ink: #171b24;
-  --vc-ink-2: #4a5468;
-  --vc-ink-3: #525e73;
-  --vc-ink-hover: #0e1218;
-  --vc-accent: #4965d6;
-  --vc-accent-bright: #3651bf;
-  --vc-accent-fill: #4965d6;
-  --vc-accent-fill-hover: #3b56c4;
-  --vc-accent-fill-active: #3148ad;
-  --vc-accent-soft: rgba(73, 101, 214, 0.11);
-  --vc-accent-border: rgba(73, 101, 214, 0.36);
-  --vc-on-accent: #ffffff;
-  --vc-on-matte: #f4f6fa;
-  --vc-on-matte-2: #c1c9d6;
-  --vc-on-matte-3: #8c96aa;
-  --vc-toggle-ink: #ffffff;
-  --vc-cover-empty: #1c212b;
-  --vc-row-tint: rgba(23, 27, 36, 0.03);
-  --vc-scrollbar: #c2cad8;
-  --vc-scrollbar-hover: #9aa6ba;
-  --vc-backdrop: rgba(15, 20, 30, 0.42);
-  --vc-shadow-dialog: 0 12px 32px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
-  --vc-shadow-toast: 0 6px 16px rgba(15, 23, 42, 0.10);
-  --vc-emerald: #1f8a5b;
-  --vc-emerald-soft: rgba(31, 138, 91, 0.11);
-  --vc-cyan: #127e91;
-  --vc-cyan-soft: rgba(18, 126, 145, 0.12);
-  --vc-warn: #b57111;
-  --vc-warn-soft: rgba(181, 113, 17, 0.12);
-  --vc-crimson: #c93c3c;
-  --vc-crimson-hover: #9e2222;
-  --vc-crimson-soft: rgba(201, 60, 60, 0.11);
-  color-scheme: light;
-}
-
-:root[data-theme="darkroom"] {
-  --vc-matte: #0c0d0f;
-  --vc-void: #0c0d0f;
-  --vc-canvas: #16171a;
-  --vc-chrome: #1a1b1e;
-  --vc-surface: #1e2024;
-  --vc-elevated: #26282e;
-  --vc-overlay: #2d3038;
-  --vc-hover: #31343d;
-  --vc-active: #3a3e48;
-  --vc-border-subtle: #272930;
-  --vc-border: #353841;
-  --vc-border-strong: #494d59;
-  --vc-ink: #e8eaed;
-  --vc-ink-2: #a0a4ae;
-  --vc-ink-3: #8b919f;
-  --vc-ink-hover: #ffffff;
-  --vc-accent: #4c8bf5;
-  --vc-accent-bright: #6ca0f8;
-  --vc-accent-fill: #2563c9;
-  --vc-accent-fill-hover: #3170d6;
-  --vc-accent-fill-active: #1f56b0;
-  --vc-accent-soft: rgba(76, 139, 245, 0.14);
-  --vc-accent-border: rgba(76, 139, 245, 0.45);
-  --vc-on-accent: #ffffff;
-  --vc-on-matte: #e8eaed;
-  --vc-on-matte-2: #a0a4ae;
-  --vc-on-matte-3: #6e737f;
-  --vc-toggle-ink: #121316;
-  --vc-cover-empty: #121316;
-  --vc-row-tint: rgba(255, 255, 255, 0.015);
-  --vc-scrollbar: #383c46;
-  --vc-scrollbar-hover: #4a4f5c;
-  --vc-backdrop: rgba(8, 9, 12, 0.72);
-  --vc-shadow-dialog: 0 14px 36px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.28);
-  --vc-shadow-toast: 0 6px 18px rgba(0, 0, 0, 0.32);
-  --vc-emerald: #3ea87c;
-  --vc-emerald-soft: rgba(62, 168, 124, 0.13);
-  --vc-cyan: #38a8b8;
-  --vc-cyan-soft: rgba(56, 168, 184, 0.14);
-  --vc-warn: #cc9444;
-  --vc-warn-soft: rgba(204, 148, 68, 0.14);
-  --vc-crimson: #de5c5c;
-  --vc-crimson-hover: #f49090;
-  --vc-crimson-soft: rgba(222, 92, 92, 0.14);
-  color-scheme: dark;
-}
-
+/* FrameCraft legacy base & review workbench styles (theme tokens live in styles/tokens.css) */
+@layer legacy {
 *, *::before, *::after { box-sizing: border-box; }
 html, body, #root { margin: 0; width: 100%; height: 100%; overflow: hidden; }
 body {
@@ -216,7 +42,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 button.primary {
   background: var(--vc-accent-fill);
   border-color: transparent;
-  color: #ffffff;
+  color: var(--vc-on-primary);
   font-weight: 500;
 }
 button.ghost {
@@ -1169,4 +995,5 @@ textarea:focus, select:focus { border-color: var(--vc-accent); outline: none; }
   @starting-style {
     .fix-note { opacity: 0; transform: none; }
   }
+}
 }

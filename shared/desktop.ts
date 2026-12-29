@@ -1,3 +1,6 @@
+import type {Crew, CrewAction} from './crew.ts';
+import type { ShortcutOverrides } from './shortcuts.ts';
+
 /** The renderer only receives relative media references, never filesystem handles. */
 export type AgentId = 'codex'|'claude'|'agy';
 export type ThemeId = 'studio-slate'|'daylight'|'darkroom';
@@ -20,7 +23,14 @@ export type AgentModelOption = {
   efforts?: ReasoningEffort[];
 };
 export type AgentDefaults = { model?: string; effort?: ReasoningEffort };
+export type CodexQuotaPolicy = 'subscription' | 'ask' | 'allow';
+export const DEFAULT_CODEX_QUOTA_POLICY: CodexQuotaPolicy = 'allow';
+export function isCodexQuotaPolicy(value: unknown): value is CodexQuotaPolicy {
+  return value === 'subscription' || value === 'ask' || value === 'allow';
+}
 export type AppSettings = {
+  codexQuotaPolicy: CodexQuotaPolicy;
+  shortcuts?: ShortcutOverrides;
   theme: ThemeId;
   motion: MotionMode;
   worksRoot: string;
@@ -70,23 +80,45 @@ export type Role = { agent: AgentId; role: string };
 export type TrackKind = 'original'|'voice'|'music'|'ambience'|'effect';
 export type Asset = {id:string; name:string; path:string; type:'video'|'audio'|'image'; duration?:number; hasAudio?:boolean};
 export type Track = {id:string; assetId:string; kind:TrackKind; gain:number; muted:boolean; start:number};
-export type Shot = {id:string; title:string; start:number; end:number; description?:string; image?:string};
+export type Shot = {id:string; title:string; start:number; end:number; description?:string; image?:string;
+  scale?:string; composition?:string; camera?:string; sound?:string};
 export type Version = {id:string; label:string; path:string; jobId?:string; parent?:string; created:number;
   duration?:number; fps?:number; width?:number; height?:number; hasAudio?:boolean; note?:string; poster?:string; shots?:Shot[]; tracks?:Track[]};
 export type Mark = {id:string; versionId:string; time:number; text:string; end?:number; rect?:{x:number;y:number;w:number;h:number}};
+export type Proposal = {
+  route:'crew'|'single'|'parallel';
+  status:'pending'|'approved'|'superseded';
+  revision:number;
+  previousId?:string;
+  /** The lead who assessed an amendment. The original proposal author remains job.agent. */
+  reviewer?:AgentId;
+  productionId?:string;
+  assignedTo?:AgentId|'crew';
+  relatedCrewId?:string;
+  time?:number;
+  end?:number;
+  rect?:Mark['rect'];
+};
 export type Job = {id:string; type:'chat'|'make'|'export'|'preview'; agent?:AgentId; prompt:string;
+  crew?: Crew;
+  proposal?:Proposal;
+  approvedProposalId?:string;
+  dispatchId?: string;
   status:'queued'|'running'|'done'|'error'|'cancelled'|'interrupted'|'waiting';
   created:number; message?:string; reply?:string; versionId?:string; output?:string; session?:string; base?:string;
   model?:string; effort?:ReasoningEffort; attachments?:AttachmentRef[]};
 export type Grant = {service:string; category:string};
 export type Project = {
+  sample?:'mist';
+  workMode?:'discuss'|'make';
+  agentModels?:AppSettings['agentDefaults'];
   id:string; title:string; kind:Kind; brief:string; created:number; updated:number;
   source?:string; location?:string; missing?:string[]; live?:string; legacy?:boolean;
   assets:Asset[]; tracks:Track[]; versions:Version[]; selected?:string; jobs:Job[]; marks:Mark[];
   team:Role[]; autonomy:'ask'|'key'|'auto'; grants:Grant[];
   position:number; shots:Shot[]; stage:'idea'|'sample'|'film'|'approved';
 };
-export type ProjectPatch = Partial<Pick<Project,'title'|'brief'|'tracks'|'selected'|'team'|'autonomy'|'grants'|'position'|'marks'|'shots'|'stage'>>;
+export type ProjectPatch = Partial<Pick<Project,'title'|'brief'|'tracks'|'selected'|'team'|'autonomy'|'grants'|'position'|'marks'|'shots'|'stage'|'workMode'|'agentModels'>>;
 /** 独立音轨会让播放器静音画面文件。首次叠加时将片中原声转为可独立调节的音轨。 */
 export function appendTrack(p:Project, added:Track):Track[] {
   if (p.tracks.length) return [...p.tracks, added];
@@ -98,6 +130,12 @@ export function appendTrack(p:Project, added:Track):Track[] {
 export type CreateInput = {title:string; kind:Kind; brief?:string; file?:string; copy?:boolean; saveDir?:string};
 export type SyncPlan = {files:string[]; conflicts:string[]; backup?:string};
 export type TaskInput = {
+  mode?:'crew';
+  discussion?:Proposal['route'];
+  proposalId?:string;
+  proposedMaker?:Proposal['assignedTo'];
+  rect?:Mark['rect'];
+  dispatchId?:string;
   type:'chat'|'make'; prompt:string; agent:AgentId;
   time?:number; end?:number; versionId?:string; session?:string;
   model?:string; effort?:ReasoningEffort; attachments?:AttachmentRef[];
@@ -106,7 +144,7 @@ export type OutputOptions = {width?:number; height?:number; fps?:number};
 export type LocalSound = {kind:'voice'|'ambience'|'effect';text:string;duration?:number};
 export type StudioApi = {
   list():Promise<Project[]>;
-  sample():Promise<Project>;
+  sample(shotId?:string):Promise<Project>;
   agents():Promise<AgentInfo[]>;
   settings():Promise<AppSettings>;
   updateSettings(patch:Partial<AppSettings>):Promise<AppSettings>;
@@ -123,6 +161,8 @@ export type StudioApi = {
   sound(id:string,cue:LocalSound):Promise<Project>;
   receive(id:string):Promise<boolean>;
   start(id:string,task:TaskInput):Promise<Project>;
+  approve(id:string,jobId:string,assignee?:AgentId|'crew',text?:string):Promise<Project>;
+  crew(id:string,jobId:string,action:CrewAction):Promise<Project>;
   cancel(id:string,jobId:string):Promise<void>;
   exportFilm(id:string,options?:OutputOptions):Promise<boolean>;
   preview(id:string):Promise<void>;

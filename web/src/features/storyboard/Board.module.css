@@ -1,0 +1,104 @@
+@layer features {
+  .board {
+    grid-area: shots;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    color: var(--vc-ink);
+    background: var(--vc-groove);
+    container-type: inline-size;
+    scroll-padding: 8px;
+  }
+  .grid, .actions {
+    width: var(--vc-deck-width);
+    margin-inline: auto;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: clamp(16px, 2.7vh, 32px) clamp(12px, 2cqw, 24px);
+    padding: 1px 1px 12px;
+  }
+  .actions { display: flex; align-items: center; gap: 8px; padding: 0 0 12px; }
+  .actions button { margin-left: auto; }
+  .card { position: relative; }
+  .card .shot {
+    display: grid;
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr);
+    justify-content: stretch;
+    text-align: left;
+    gap: 4px;
+    background: transparent;
+    border: none;
+    padding: 0;
+    white-space: normal;
+  }
+  .frame {
+    position: relative;
+    display: grid;
+    place-items: center;
+    aspect-ratio: 16/9;
+    overflow: hidden;
+    background: var(--vc-matte);
+    color: var(--vc-on-matte);
+    border-radius: var(--vc-r-sm);
+    font-size: 28px;
+  }
+  .frame::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    border: 1px solid var(--vc-border);
+  }
+  .shot:hover .frame::after { border-color: var(--vc-on-matte); }
+  .shot[aria-current="true"] .frame::after { border: 2px solid var(--vc-locator); }
+  .picture { position: relative; display: grid; place-items: center; }
+  .picture :is(img, canvas) { width: 100%; height: 100%; position: absolute; object-fit: contain; }
+  .frame time, .count {
+    position: absolute;
+    bottom: 9px;
+    right: 10px;
+    background: var(--vc-matte);
+    font: 600 12px/1.5 var(--vc-mono);
+    padding: 2px 7px;
+    border-radius: var(--vc-r-xs);
+  }
+  .count { inset: 10px auto auto 10px; display: flex; align-items: center; gap: 5px; }
+  .count svg { color: var(--vc-warn-on-matte); }
+  .info { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+  .info strong { font: 700 clamp(21px, 2.6cqw, 32px)/1.1 "Bahnschrift", var(--vc-sans); }
+  .shot[aria-current="true"] strong { color: var(--vc-locator); }
+  .info b, .description { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .info b { font-size: clamp(14px, 1.6cqw, 18px); }
+  .info small { background: var(--vc-surface); border-radius: 3px; padding: 2px 6px; }
+  .info time { margin-left: auto; color: var(--vc-ink-2); font: 12px var(--vc-mono); }
+  .info time, .info small { flex: none; }
+  .description { color: var(--vc-ink-2); font-size: clamp(12px, 1.32cqw, 15px); line-height: 1.6; }
+  .card .edit { position: absolute; top: 8px; right: 8px; background: var(--vc-surface); opacity: 0; }
+  .card:is(:hover, :focus-within) .edit { opacity: 1; }
+  .empty { display: grid; justify-items: center; gap: 12px; margin: auto; text-align: center; padding: 24px; }
+  @container (min-width: 940px) {
+    .grid[data-many="true"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  @container (max-width: 700px) {
+    .info { gap: 6px; }
+    .info small { display: none; }
+  }
+  @container (max-width: 506px) {
+    .grid { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-height: 780px) {
+    .grid { row-gap: 14px; }
+    .info { margin-top: 3px; }
+  }
+  @media (max-height: 660px) {
+    .grid { row-gap: 10px; padding-bottom: 4px; }
+    .card .shot { gap: 2px; }
+  }
+}

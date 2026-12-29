@@ -4,7 +4,7 @@ interface BrandMarkProps {
 }
 
 /**
- * Geometric FrameCraft 帧匠 emblem: 16:9 viewfinder corners framing a chamfered indigo frame.
+ * Geometric FrameCraft 帧匠 emblem: 16:9 viewfinder corners framing a chamfered frame.
  * Adapts cleanly from 16px topbar chrome to large splashes across dark and light themes.
  */
 export function BrandMark({ size = 18, className = '' }: BrandMarkProps) {
@@ -28,12 +28,12 @@ export function BrandMark({ size = 18, className = '' }: BrandMarkProps) {
       {/* Chamfered crafted cinema frame */}
       <path
         d="M8.1 7.75H16.65L15.1 16.25H6.55L8.1 7.75Z"
-        fill="var(--vc-accent, #5e7ce2)"
+        fill="var(--vc-locator)"
       />
       {/* Subtle play/aperture cut inside the frame */}
       <path
         d="M10.45 10.15L13.75 12L10.45 13.85V10.15Z"
-        fill="var(--vc-on-accent, #f7f9ff)"
+        fill="var(--vc-on-primary)"
         opacity="0.92"
       />
     </svg>

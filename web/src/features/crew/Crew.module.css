@@ -1,0 +1,180 @@
+@layer features {
+  .member { flex-wrap: wrap; }
+  :global(.dd) :global(.dd-tasks-button) b.badge {
+    background: var(--vc-warn);
+    color: var(--vc-on-primary);
+    padding: 2px 6px;
+    border-radius: var(--vc-r-xs);
+    font-size: 12px;
+  }
+  .group, .question {
+    font-size: 13px;
+    color: var(--vc-warn);
+    overflow-wrap: anywhere;
+  }
+  .controls {
+    max-width: min(320px, 85vw);
+    max-height: min(440px, 72vh);
+    overflow-y: auto;
+    grid-template-columns: minmax(0, 1fr);
+    color: var(--vc-ink);
+  }
+  .modes {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+    border-radius: var(--vc-r-md);
+    padding: 4px;
+    background: var(--vc-groove);
+  }
+  .modes button {
+    font-size: 12px;
+    min-width: 0;
+    padding: 6px;
+    border-radius: var(--vc-r-xs);
+    color: var(--vc-ink-2);
+    background: transparent;
+    border: 1px solid transparent;
+    cursor: pointer;
+  }
+  .modes button[aria-pressed="true"] {
+    box-shadow: var(--vc-key-shadow);
+    background: var(--vc-bg-elevated);
+    color: var(--vc-ink);
+    border-color: var(--vc-border-strong);
+  }
+  .modes button:disabled { opacity: .55; cursor: default; }
+  .controls :is(button, select):focus-visible { outline: 2px solid var(--vc-focus-ring); }
+  .controls small, .receiver {
+    font-size: 12px;
+    color: var(--vc-ink-2);
+    line-height: 1.55;
+  }
+  .receiver { display: grid; gap: 6px; }
+  .receiver select {
+    max-width: 100%;
+    min-width: 0;
+    background: var(--vc-bg-canvas);
+    color: var(--vc-ink);
+    border: 1px solid var(--vc-border);
+    border-radius: var(--vc-r-sm);
+    padding: 6px;
+  }
+  .keys {
+    display: flex;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 0 12px 8px;
+    font-size: 12px;
+    color: var(--vc-ink-2);
+  }
+  .to {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 8px;
+    border-bottom: 1px solid var(--vc-border);
+    background: var(--vc-bg-surface);
+    border-radius: var(--vc-r-sm);
+  }
+  .to button:first-child, .brief button.origin, .thread > button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--vc-ink-2);
+    border: 0;
+    background: transparent;
+    padding: 4px 0;
+    justify-content: flex-start;
+    text-align: left;
+  }
+  .to button:first-child { flex: 1; }
+  .to span, .origin span {
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+  .brief {
+    display: grid;
+    gap: 12px;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    overflow-wrap: anywhere;
+    color: var(--vc-ink);
+    scroll-margin-top: 12px;
+  }
+  .byline, .actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--vc-ink-2);
+  }
+  .byline strong, .byline svg { color: var(--vc-ink); font-size: 14px; }
+  .byline small, .thread > button span { margin-left: auto; }
+  .byline code { font: 12px var(--vc-mono); }
+  .brief button.origin {
+    margin-block: -6px;
+    min-height: 24px;
+  }
+  .brief button.origin:hover, .to button:first-child:hover, .thread > button:hover { color: var(--vc-ink); }
+  .latest, .resume, .decision {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    border-radius: var(--vc-r-md);
+    padding: 12px;
+    background: var(--vc-bg-surface);
+  }
+  .latest p, .resume p { font-size: 12px; }
+  .decision, .resume {
+    border: 1px solid color-mix(in srgb, var(--vc-warn) 32%, transparent);
+    background: var(--vc-warn-soft);
+  }
+  .decision > strong { color: var(--vc-warn); }
+  .decision button[aria-pressed] {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px;
+    white-space: normal;
+    text-align: left;
+    align-items: baseline;
+    line-height: 1.6;
+    padding: 8px;
+  }
+  .decision button[aria-pressed="true"] {
+    background: var(--vc-bg-surface);
+    border-color: var(--vc-ink);
+  }
+  .decision button[aria-pressed="true"] b::after { content: ' ✓'; }
+  .recommend { font-size: 12px; }
+  .decision textarea { resize: vertical; font-size: 13px; }
+  .thread { border-block: 1px solid var(--vc-border); }
+  .thread > button { width: 100%; min-height: 36px; }
+  .thread > button[aria-expanded="true"] svg { transform: rotate(90deg); }
+  .step {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    padding: 12px 0;
+    border-top: 1px solid var(--vc-border-subtle);
+  }
+  .step > p { font-size: 12px; color: var(--vc-ink-2); }
+  .step figure { margin: 0; }
+  .step figcaption { font-size: 12px; color: var(--vc-ink-2); margin-bottom: 4px; }
+  .step :is(audio, video, img) { display: block; width: 100%; max-height: 220px; border-radius: var(--vc-r-sm); }
+  .actions button { font-size: 12px; padding-inline: 8px; }
+  .actions button:last-child { margin-left: auto; }
+  .actions select { flex: 1; min-width: 96px; }
+  @media (max-height: 700px) {
+    .keys { padding: 0 8px 6px; }
+    .brief { gap: 8px; }
+    .decision { gap: 4px; padding: 8px; }
+    .decision button[aria-pressed] { padding: 4px 8px; }
+    .decision textarea { height: 36px; padding: 6px 8px; }
+  }
+}

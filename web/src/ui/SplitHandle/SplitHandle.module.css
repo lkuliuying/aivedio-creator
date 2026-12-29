@@ -1,0 +1,36 @@
+@layer components {
+  .handle {
+    position: relative;
+    width: 8px;
+    margin-inline: -4px;
+    cursor: col-resize;
+    touch-action: none;
+    z-index: 6;
+    background: transparent;
+    outline: none;
+  }
+
+  .handle::after {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    left: 50%;
+    width: 1px;
+    transform: translateX(-50%);
+    background: transparent;
+    transition: background-color 120ms ease, width 120ms ease;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .handle:hover::after {
+      width: 2px;
+      background: var(--vc-border-strong);
+    }
+  }
+
+  .handle[data-dragging="true"]::after,
+  .handle:focus-visible::after {
+    width: 2px;
+    background: var(--vc-accent);
+  }
+}

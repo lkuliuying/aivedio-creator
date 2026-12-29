@@ -1,0 +1,2 @@
+/* Canonical CSS cascade order. Legacy styles stay isolated below newly authored component modules. */
+@layer reset, tokens, base, legacy, components, features, utilities;

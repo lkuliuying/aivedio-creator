@@ -41,7 +41,7 @@ function privateInput(name: string) {
     || /^id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?$|\.(?:pem|key|p12|pfx|ppk|jks|kdbx|keystore)$/i.test(name);
 }
 // 只同步可审阅的工程源码和数据。成片、任务输出、批注和授权始终保留各自的归属。
-function editable(ref: string) {
+export function editable(ref: string) {
   return !output.test(ref) && !ref.split('/').some(s => privateInput(s) || ignored.test(s))
     && /\.(?:[cm]?[jt]sx?|html?|css|svg|py|json|md|txt|toml|ya?ml|srt|vtt|lrc|glsl|wgsl|frag|vert)$/i.test(ref);
 }

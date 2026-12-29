@@ -233,7 +233,7 @@ export function formatChatMarkdown(project: Project): string {
   }
   jobs.forEach((job, index) => {
     const member = job.agent ? AGENT_NAMES[job.agent] : '系统';
-    const mode = job.type === 'chat' ? '讨论' : '交办';
+    const mode = job.crew ? '剧组协作' : job.type === 'chat' ? '讨论' : '交办';
     const status = STATUS_LABELS[job.status] ?? job.status;
     lines.push(`### ${index + 1}. ${member} · ${mode}（${status}）`, '');
     lines.push(`- **时间**：${formatStamp(job.created)}`);
@@ -253,8 +253,20 @@ export function formatChatMarkdown(project: Project): string {
     }
     lines.push('', '**导演要求**', '', job.prompt.trim(), '');
     const reply = (job.reply || job.message || '').trim();
-    if (reply) {
+    if (reply && !job.crew) {
       lines.push(`**${member} 回复**`, '', reply, '');
+    }
+    if (job.crew) {
+      lines.push('**主创简报**', '', job.crew.summary, '');
+      const labels = {plan:'方案',direct:'分工',discuss:'讨论',picture:'画面',sound:'声音',review:'审片',decision:'导演拍板',note:'导演插话'};
+      lines.push('#### 剧组讨论', '');
+      for (const s of job.crew.steps) {
+        lines.push(`**${labels[s.kind]} · 修订 ${s.revision} · ${s.agent ? AGENT_NAMES[s.agent] : '导演'} · ${STATUS_LABELS[s.status]}**`, '', s.instruction, '');
+        if (s.attachments?.length) lines.push(s.attachments.map(a => a.name).join('、'), '');
+        if (s.reply) lines.push(s.reply, '');
+      }
+      const d = job.crew.decision;
+      if (d) lines.push('**待拍板**', '', d.question, ...d.options.map(o => '- ' + o), '', d.recommendation, '');
     }
     lines.push('---', '');
   });

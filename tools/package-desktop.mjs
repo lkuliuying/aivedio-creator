@@ -15,7 +15,7 @@ const appConfig={
   appId:'com.videocut.studio',productName:'FrameCraft 帧匠',
   electronDist:dirname(resolve(runtime)),electronVersion:require('electron/package.json').version,
   artifactName:'FrameCraft-Setup-${version}-x64.exe',
-  directories:{output:'release'},asar:true,npmRebuild:false,compression:'normal',
+  directories:{output:process.env.VIDEOCUT_PACKAGE_DIR || 'release'},asar:true,npmRebuild:false,compression:'normal',
   files:['desktop/dist/**','web/dist/**','package.json','LICENSE','!node_modules/**/*'],
   extraResources:[...resources,{from:'desktop/icon.png',to:'icon.png'},{from:'desktop/icon.ico',to:'icon.ico'},{from:'desktop/demo',to:'demo'}],
   win:{target:'nsis',executableName:'FrameCraft',icon:'desktop/icon.ico',signExecutable:false},

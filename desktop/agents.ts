@@ -7,13 +7,17 @@ import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
 import {
   AGENT_EFFORTS,
+  DEFAULT_CODEX_QUOTA_POLICY,
   MODEL_NAME_RE,
   type AgentId,
   type AgentInfo,
   type AgentModelOption,
+  type CodexQuotaPolicy,
   type ReasoningEffort,
 } from '../shared/desktop.ts';
+import { resolveAgentModel } from '../shared/agentModels.ts';
 import { inside } from './library-files.ts';
+import { serialized } from '../server/storage.ts';
 
 const names: Record<AgentId, string> = { codex: 'Codex', claude: 'Claude Code', agy: 'Antigravity' };
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -21,6 +25,7 @@ const exec = promisify(execFile);
 
 export type AgentOptions = {
   agent: AgentId;
+  activity?: string;
   cwd: string;
   mode: 'chat' | 'make';
   prompt: string;
@@ -167,8 +172,11 @@ function invocation({ agent, cwd, mode, session, prompt, model, effort, images }
   if (!make) deny.push('write_file(*)');
   const args = ['--input-format', 'stream-json', '--output-format', 'stream-json', '--disable-slash-commands', '--no-server',
     '--mode', make ? 'accept-edits' : 'plan', '--settings', JSON.stringify({ permissions: { deny } })];
-  if (trimmedModel) args.push('--model', trimmedModel);
-  if (activeEffort) args.push('--effort', activeEffort);
+  // The job snapshot carries the exact AGY variant ID. An independent level
+  // is only unambiguous if the CLI itself is selecting the model.
+  const agy = resolveAgentModel('agy', { model: trimmedModel, effort: activeEffort });
+  if (agy.model) args.push('--model', agy.model);
+  if (agy.effort) args.push('--effort', agy.effort);
   if (session) args.push('--conversation', session);
   return { args, input: JSON.stringify({ event: 'user', message: { content: prompt } }) + '\n' };
 }
@@ -181,16 +189,60 @@ function message(value: unknown) {
   return typeof value === 'string' ? value : typeof object(value).message === 'string' ? String(object(value).message) : '';
 }
 
-type Quota = 'limited' | 'extra' | 'available' | 'unknown';
+type Quota = 'limited' | 'extra' | 'available' | 'unknown' | 'empty' | 'blocked';
+type CodexBilling = {
+  policy: () => Promise<CodexQuotaPolicy>;
+  confirm?: (request: { reason: string; activity: string; model: string; signal: AbortSignal }) => Promise<boolean>;
+};
+
 function codexQuota(result: Event): Quota {
   // 保留对旧版单桶响应的支持。其他模型或独立审查额度不影响本次制作。
   const limit = object(object(result.rateLimitsByLimitId).codex ?? result.rateLimits);
   const windows = [object(limit.primary), object(limit.secondary)];
-  // 有额外额度余额不等于已在使用额外额度。
-  if (limit.usingCredits === true || limit.isUsingCredits === true || object(limit.credits).inUse === true) return 'extra';
-  if (limit.rateLimitReachedType || limit.limitReached === true ||
-      windows.some(w => w.limitReached === true || Number(w.usedPercent) >= 100)) return 'limited';
-  return windows.some(w => Number.isFinite(w.usedPercent)) ? 'available' : 'unknown';
+  const credits = object(limit.credits);
+  // A positive balance alone does not mean credits are in use.
+  const extra = limit.usingCredits === true || limit.isUsingCredits === true || credits.inUse === true;
+  const limited = result.ordinaryUsageAllowed === false || limit.rateLimitReachedType || limit.limitReached === true ||
+    windows.some(w => w.limitReached === true || Number(w.usedPercent) >= 100);
+  if (!limited && !extra && windows.some(w => Number.isFinite(w.usedPercent))) return 'available';
+  if (limit.spendControlReached === true) return 'blocked';
+  const balance = credits.balance;
+  const zero = (typeof balance === 'number' || (typeof balance === 'string' && balance.trim() !== '')) && Number(balance) <= 0;
+  if (credits.unlimited !== true && (credits.hasCredits === false || zero) && (limited || extra)) return 'empty';
+  return extra ? 'extra' : limited ? 'limited' : 'unknown';
+}
+
+async function authorizeCodex(quota: Quota, options: AgentOptions, billing: CodexBilling) {
+  if (quota === 'available') return;
+  if (quota === 'empty') throw new Error('Codex 订阅额度已用完，额外余额不足，未发送任务。');
+  if (quota === 'blocked') throw new Error('Codex 已达到支出上限，未发送任务。');
+  const reason = {
+    limited: 'Codex 订阅额度已达上限',
+    extra: 'Codex 正在使用额外余额',
+    unknown: '无法读取用量，不能确认 Codex 订阅额度是否充足',
+  }[quota];
+  const { signal } = options;
+  // A director can have several works in flight. Each prompt authorizes one call only.
+  await serialized('codex:credit-dialog', async () => {
+    signal.throwIfAborted();
+    const policy = await billing.policy();
+    signal.throwIfAborted();
+    if (policy === 'allow') {
+      options.onProgress(reason + '，本次可能消耗额外余额');
+      return;
+    }
+    if (policy !== 'ask' || !billing.confirm) {
+      throw new Error(reason + '，未发送任务。为避免额外计费，可稍后重试或在设置中调整额度使用策略。');
+    }
+    options.onProgress('等待确认是否使用 Codex 额外余额');
+    const accepted = await billing.confirm({
+      reason, signal, model: options.model || 'CLI 默认模型',
+      activity: options.activity ?? (options.mode === 'make' ? '制作' : '讨论'),
+    });
+    signal.throwIfAborted();
+    if (!accepted) throw new Error('已取消本次 Codex 额度授权，未发送任务。');
+    if (await billing.policy() === 'subscription') throw new Error('已切换为仅使用订阅额度，未发送任务。');
+  });
 }
 
 // app-server 的只读查询，不创建会话、不调用模型、不消费额度或触发额度重置。
@@ -519,7 +571,7 @@ function parseAgyModels(output: string): AgentModelOption[] {
 }
 
 /** 注入本地替身使协议测试无需账号，也不会误用真实命令。 */
-export function createAgentBridge(find = locateAgent) {
+export function createAgentBridge(find = locateAgent, billing: CodexBilling = { policy: async () => DEFAULT_CODEX_QUOTA_POLICY }) {
   async function detectAgents(): Promise<AgentInfo[]> {
     return Promise.all((Object.keys(names) as AgentId[]).map(async id => {
       const name = names[id];
@@ -562,14 +614,10 @@ export function createAgentBridge(find = locateAgent) {
     }
     options.signal.throwIfAborted();
     if (options.agent !== 'codex') return execute(command, options);
+    if (status !== 'native') throw new Error('未确认 Codex 的 ChatGPT 登录方式，未发送任务。');
     const quota = await readCodexQuota(command, options.signal);
     options.signal.throwIfAborted();
-    if (quota === 'limited') throw new Error('Codex 订阅额度已达上限，未发送任务。请等额度恢复后再试。');
-    if (quota === 'extra') throw new Error('Codex 正在使用额外额度，为避免额外计费，未发送任务。');
-    if (quota === 'unknown') {
-      if (status !== 'native') throw new Error('无法确认 Codex 订阅与额度，未发送任务。');
-      options.onProgress('无法读取用量，仅使用当前 ChatGPT 登录');
-    }
+    await authorizeCodex(quota, options, billing);
     options.signal.throwIfAborted();
     if (options.mode === 'chat') return execute(command, options);
     // 临时 schema 与制作副本分开存放，不会被工作区扫描或同步回原工程。

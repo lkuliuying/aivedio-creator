@@ -1,10 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, copyFile, constants, unlink, readFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
-import { atomicWrite, exists } from '../server/storage.ts';
+import { atomicWrite, exists, serialized } from '../server/storage.ts';
+import { mistNote } from '../shared/mist.ts';
 import { Library } from './library.ts';
-import { AGENT_EFFORTS, MODEL_NAME_RE, appendTrack } from '../shared/desktop.ts';
-import type { AgentId, AppSettings, Asset, Job, LocalSound, OutputOptions, Project, ReasoningEffort, Shot, TaskInput, Track, Version } from '../shared/desktop.ts';
+import { appendTrack } from '../shared/desktop.ts';
+import type { AgentId, AgentInfo, AppSettings, Asset, Job, LocalSound, OutputOptions, Project, Shot, TaskInput, Track, Version } from '../shared/desktop.ts';
+import { approvalIntent } from '../shared/proposals.ts';
+import { assignmentModel } from './assignment.ts';
+import {
+  acceptProposal, amendmentPrompt, approvedTask, pendingProposal, prepareDiscussion, proposalContext,
+  readAmendment, type Approval, type Assignee,
+} from './proposals.ts';
 import { copyAttachmentsToWorkDir, validateAttachmentRefs } from './attachments.ts';
 import { mix, freezeInputs, probe, poster, type Reporter } from './media.ts';
 import { runAgent } from './agents.ts';
@@ -12,13 +19,15 @@ import { brief, parseDelivery, scenePage } from './brief.ts';
 import { checked, manifest, segment } from './library-files.ts';
 import { synthesize } from './voice.ts';
 import type { Scene } from './render.ts';
+import { CrewDirector, recoverCrew } from './crew.ts';
+import { CrewMedia } from './crewMedia.ts';
 
 type Renderer = {
   draw: (root:string,scene:Scene,file:string,signal:AbortSignal,report:Reporter)=>Promise<void>;
   projectScene: (root:string)=>Promise<Scene>;
 };
-type JobResult = {reply?:string;session?:string;version?:Version;assets?:Asset[];output?:string};
-type Action = {task:TaskInput}|{output:string;options:OutputOptions}|{preview:true}|{delivery:string};
+type JobResult = {reply?:string;session?:string;version?:Version;assets?:Asset[];output?:string;detail?:boolean};
+type Action = {task:TaskInput;approval?:Approval;amendment?:Assignee}|{output:string;options:OutputOptions}|{preview:true}|{delivery:string};
 type Events = {changed:(id:string)=>void; notify:(id:string,title:string,message:string,jobId?:string)=>void};
 const active=(j:Job)=>j.status==='running'||j.status==='queued';
 const validAgents:AgentId[]=['codex','claude','agy'];
@@ -26,10 +35,12 @@ const errorText=(e:unknown)=>e instanceof Error?e.message:String(e);
 
 export class Jobs {
   readonly library:Library;
+  readonly crew:CrewDirector;
   private render:Renderer;
   private events:Events;
   private runner:typeof runAgent;
   private getDefaults:()=>Promise<AppSettings['agentDefaults']>;
+  private agentInfo:()=>AgentInfo[];
   private running=new Map<string,{id:string;controller:AbortController}>();
   constructor(
     library:Library,
@@ -37,14 +48,20 @@ export class Jobs {
     events:Events,
     runner=runAgent,
     getDefaults:()=>Promise<AppSettings['agentDefaults']>=async()=>({}),
+    agentInfo:()=>AgentInfo[]=()=>[],
   ) {
     this.library=library; this.render=render; this.events=events; this.runner=runner; this.getDefaults=getDefaults;
+    const media = new CrewMedia({library,finish:this.finish.bind(this),voice:this.voice.bind(this)});
+    this.agentInfo=agentInfo;
+    this.crew = new CrewDirector({library,events,runner,getDefaults,agentInfo,media});
   }
-  get count(){return this.running.size}
+  get count(){return this.running.size+this.crew.count}
   async recover(){
-    for(const p of await this.library.list()) if(p.jobs.some(active)) {
+    const unfinished=(j:Job)=>active(j)||(j.status==='waiting'&&j.crew?.steps.some(s=>s.status==='running'||s.status==='queued'));
+    for(const p of await this.library.list()) if(p.jobs.some(unfinished)) {
       await this.library.update(p.id,state=>{
-        for(const j of state.jobs.filter(active)){
+        for(const j of state.jobs.filter(unfinished)){
+          if(j.crew)recoverCrew(j.crew,'interrupted');
           j.status='interrupted'; j.message='上次运行已中断，请核对外部会话后再重试。';
         }
       });
@@ -53,9 +70,10 @@ export class Jobs {
   cancel(id:string,jobId:string) {
     const run=this.running.get(jobId);
     if(run?.id===id) run.controller.abort();
+    else if(!run) return this.crew.cancel(id,jobId);
   }
-  stop(){for(const run of this.running.values())run.controller.abort()}
-  private async voice(projectId:string,cue:LocalSound,start:number,signal:AbortSignal) {
+  stop(){for(const run of this.running.values())run.controller.abort();this.crew.stop()}
+  async voice(projectId:string,cue:LocalSound,start:number,signal:AbortSignal) {
     const id=randomUUID();
     const path='media/'+id+'.wav';
     await mkdir(join(this.library.dir(projectId),'media'),{recursive:true});
@@ -81,37 +99,59 @@ export class Jobs {
       return result;
     }finally{this.running.delete(token);this.events.changed(id)}
   }
+  approve(id:string,jobId:string,assignee?:Assignee,text?:string):Promise<Project> {
+    return serialized('approve:'+id+':'+jobId,async()=>{
+      const intent=text===undefined?'approve':approvalIntent(text);
+      if(!intent)throw Error('请先明确同意当前方案');
+      const p=await this.library.get(id);
+      const job=p.jobs.find(j=>j.id===jobId);
+      if(job?.proposal?.status==='approved')return p;
+      const source=pendingProposal(p,jobId);
+      const target=assignee??source.proposal.assignedTo??(source.proposal.route==='crew'?'crew':source.agent);
+      const task=approvedTask(p,source,target);
+      if(intent==='amend'){
+        return this.start(id,{task:{type:'chat',agent:source.agent,prompt:text!,proposalId:jobId,
+          discussion:source.proposal.route,proposedMaker:target},amendment:target});
+      }
+      const approval={id:jobId,assignee:target};
+      const activeId=source.proposal.relatedCrewId;
+      const related=activeId && p.jobs.find(j=>j.id===activeId&&j.crew&&['queued','running','waiting'].includes(j.status));
+      if(target==='crew' && related && related.agent===task.agent){
+        return this.crew.act(id,related.id,{type:'note',text:task.prompt,attachments:task.attachments},approval);
+      }
+      return this.start(id,{task,approval});
+    });
+  }
   async start(id:string, action:Action) {
     const task='task' in action?action.task:undefined;
     if(task&&(!validAgents.includes(task.agent)||!['chat','make'].includes(task.type)||!task.prompt.trim()))
       throw new Error('请选择团队成员并输入任务');
-    let resolvedModel:string|undefined;
-    let resolvedEffort:ReasoningEffort|undefined;
+    if(task?.mode!==undefined && (task.mode!=='crew'||task.type!=='make'||task.session))
+      throw new Error('请选择有效的协作方式');
     if(task){
-      const defaults=await this.getDefaults();
-      const agentDefault=defaults?.[task.agent];
-      const rawModel=task.model!==undefined?task.model.trim():(agentDefault?.model??'').trim();
-      if(rawModel){
-        if(!MODEL_NAME_RE.test(rawModel))throw new Error('模型名称格式无效，请检查后重试。');
-        resolvedModel=rawModel;
-      }
-      if(task.effort!==undefined){
-        if(!AGENT_EFFORTS[task.agent].includes(task.effort))throw new Error('所选成员不支持该思考强度：'+task.effort);
-        if(task.effort!=='default')resolvedEffort=task.effort;
-      }else if(agentDefault?.effort&&agentDefault.effort!=='default'&&AGENT_EFFORTS[task.agent].includes(agentDefault.effort)){
-        resolvedEffort=agentDefault.effort;
-      }
+      if([task.time,task.end].some(t=>t!==undefined&&(!Number.isFinite(t)||t<0))||
+        (task.end!==undefined&&task.end<(task.time??0)))throw Error('交办时间范围无效');
+      if(task.type!=='chat'&&(task.proposalId||task.discussion))throw Error('制作不能携带讨论指令');
     }
+    const approval='task' in action?action.approval:undefined;
     const job:Job={id:randomUUID(),created:Date.now(),type:task?.type??('output' in action?'export':'delivery' in action?'make':'preview'),
       agent:task?.agent,prompt:task?.prompt??('output' in action?'导出成片':'delivery' in action?'导入本地制作稿':'生成预览'),status:'queued',
-      ...(resolvedModel?{model:resolvedModel}:{}),
-      ...(resolvedEffort?{effort:resolvedEffort}:{})};
+      ...(approval && {approvedProposalId:approval.id})};
+    if(task?.mode==='crew')return this.crew.start(id,job,task,approval);
+    const defaults=task?await this.getDefaults():{};
+    if(task?.dispatchId && typeof task.dispatchId==='string')job.dispatchId=task.dispatchId.slice(0,80);
     const controller=new AbortController();
     this.running.set(job.id,{id,controller});
     let p:Project;
     try {
       p=await this.library.update(id,async state=>{
         job.base=task?.versionId??state.selected;
+        if(task){
+          prepareDiscussion(state,job,task,'amendment' in action && !!action.amendment);
+          const actor=job.proposal?.reviewer ?? task.agent;
+          Object.assign(job,assignmentModel(state,actor,defaults,this.agentInfo(),task));
+          if(approval)acceptProposal(state,approval,job);
+        }
         if(job.base&&!state.versions.some(v=>v.id===job.base))throw new Error('所选版本不存在');
         if(task?.session&&!state.jobs.some(j=>j.agent===task.agent&&j.session===task.session&&j.type==='chat'))
           throw new Error('会话不属于此作品或成员');
@@ -152,13 +192,36 @@ export class Jobs {
       if(!result.output)signal.throwIfAborted();
       notice=result.version?'新版本已交回，请审阅':result.output?'成片已导出':'收到新的回复';
       await update((j,state)=>{
+        if(j.proposal){
+          if(!result.reply?.trim())throw Error('未收到有效方案，请重试');
+          if(j.proposal.previousId){
+            const prior=state.jobs.find(entry=>entry.id===j.proposal!.previousId);
+            if(prior?.proposal?.status!=='pending')throw Error('原方案已失效，请重新讨论');
+            prior.proposal.status='superseded';
+          }
+          notice=result.detail?'主创确认仅调整细节，准备制作':'已收到方案，等待你确认';
+        }
         j.status='done';j.message=notice;j.reply=result.reply;j.session=result.session;j.output=result.output;
         if(result.version){
           state.assets.push(...(result.assets??[]));
+          if (state.sample === 'mist' && j.type === 'preview' && !state.versions.length) {
+            result.version.label = '初版样片 v1';
+            state.marks.push({id: randomUUID(), versionId: result.version.id, ...structuredClone(mistNote)});
+          }
           state.versions.push(result.version);
           j.versionId=result.version.id;
         }
       });
+      if(result.detail && 'amendment' in action && action.amendment && !signal.aborted){
+        try {await this.approve(p.id,job.id,action.amendment);}
+        catch(error){
+          notice='修订方案已保留，未能开工：'+errorText(error);
+          await this.library.update(p.id,state=>{
+            const j=state.jobs.find(item=>item.id===job.id);
+            if(j?.proposal?.status==='pending')j.message=notice;
+          });
+        }
+      }
     }catch(e){
       notice=signal.aborted?'已取消任务':errorText(e).slice(0,1500);
       await update(j=>{j.status=signal.aborted?'cancelled':'error';j.message=notice});
@@ -170,6 +233,8 @@ export class Jobs {
   }
   private async agent(p:Project,job:Job,task:TaskInput,signal:AbortSignal,report:Reporter):Promise<JobResult>{
     const chat=task.type==='chat';
+    const amend=job.proposal?.reviewer;
+    if(amend)task={...task,agent:amend,session:undefined};
     const projectDir=this.library.dir(p.id);
     let chatRelDir='';
     if(chat){
@@ -203,7 +268,10 @@ export class Jobs {
       ? {...p,selected:base.id,tracks:base.tracks??p.tracks,shots:base.shots??p.shots} : p;
     const before=chat?{}:await manifest(cwd);
     let prior:Scene|undefined;
-    let prompt=brief(versionState,task,copied?.items);
+    const previous=task.proposalId && p.jobs.find(item=>item.id===task.proposalId);
+    const request=previous?{...task,prompt:proposalContext(p,previous)+'\n本轮导演意见：'+task.prompt}:task;
+    let prompt=brief(versionState,request,copied?.items);
+    if(amend)prompt+='\n'+amendmentPrompt();
     if(!chat&&base?.jobId){
       const path=await checked(this.library.dir(p.id),'jobs/'+segment(base.jobId)+'/scene.json');
       if(await exists(path)) {
@@ -216,11 +284,13 @@ export class Jobs {
     }
     const result=await this.runner({
       agent:task.agent,mode:task.type,prompt,cwd,signal,onProgress:report,
+      activity:'《'+p.title+'》 · '+(amend?'评估修改':chat?'讨论':'制作'),
       session:chat?task.session:undefined,
       model:job.model,
       effort:job.effort,
       images:task.agent==='codex'?copied?.imageAbsPaths:undefined,
     });
+    if(amend)return readAmendment(result.text);
     if(chat)return {reply:result.text,session:result.session};
     signal.throwIfAborted();
     return this.finish(versionState,job,cwd,before,prior,result,signal,report);
@@ -230,7 +300,7 @@ export class Jobs {
     const cwd=await this.library.prepare(p.id,job.id);
     return this.finish(p,job,cwd,{},undefined,{text},signal,report);
   }
-  private async finish(p:Project,job:Job,cwd:string,before:Record<string,string>,prior:Scene|undefined,
+  async finish(p:Project,job:Job,cwd:string,before:Record<string,string>,prior:Scene|undefined,
       result:{text:string;session?:string},signal:AbortSignal,report:Reporter):Promise<JobResult>{
     const base=p.versions.find(v=>v.id===job.base);
     await atomicWrite(join(dirname(cwd),'response.txt'),result.text);

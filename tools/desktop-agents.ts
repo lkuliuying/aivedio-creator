@@ -3,10 +3,12 @@
 import { mkdtemp, rmdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { hasCustomRoute, loginStatus, runAgent } from '../desktop/agents.ts';
+import { createAgentBridge, hasCustomRoute, loginStatus } from '../desktop/agents.ts';
 import type { AgentId } from '../shared/desktop.ts';
 
 const agents: AgentId[] = ['codex', 'claude', 'agy'];
+// This standalone connectivity check is explicitly subscription-only.
+const { runAgent } = createAgentBridge(undefined, { policy: async () => 'subscription' });
 
 // 不读取配置文件或密钥，不记录 CLI 的原始输出，无法确认订阅时不发请求。
 async function status(id: AgentId, cwd: string) {

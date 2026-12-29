@@ -18,10 +18,13 @@ export function brief(
 ){
   const base=p.versions.find(v=>v.id===(task.versionId??p.selected));
   const role=p.team.find(a=>a.agent===task.agent)?.role||'制作';
-  const previous=p.jobs.filter(j=>j.reply&&j.status==='done').slice(-6).map(j=>({agent:j.agent,prompt:j.prompt,reply:j.reply!.slice(0,2000)}));
+  const previous=task.type==='chat'&&!task.discussion
+    ? p.jobs.filter(j=>j.reply&&j.status==='done'&&!j.proposal&&j.agent===task.agent).slice(-6)
+      .map(j=>({agent:j.agent,prompt:j.prompt,reply:j.reply!.slice(0,2000)}))
+    : [];
   const context={
     片名:p.title,创意:p.brief,制作阶段:p.stage,职责:role,团队:p.team,此前讨论:previous,
-    时刻:task.time,出点:task.end,镜头:base?.id===p.selected?p.shots:base?.shots??p.shots,选中版本:base?.label,画面时长:base?.duration,
+    时刻:task.time,出点:task.end,框选:task.rect,镜头:base?.id===p.selected?p.shots:base?.shots??p.shots,选中版本:base?.label,画面时长:base?.duration,
     批注:p.marks.filter(m=>m.versionId===base?.id),素材:p.assets.map(a=>({名称:a.name,相对路径:a.path.replace(/^source\//,''),时长:a.duration,类别:a.type})),
   };
   const attachmentSection = attachments?.length ? [
@@ -36,7 +39,7 @@ export function brief(
     ...(attachmentSection ? [attachmentSection] : []),
     '导演要求：'+task.prompt,
   ];
-  if(task.type==='chat') return [...message,'用中文回答，提出明确的创作方案和关键取舍。不要修改文件。'].join('\n');
+  if(task.type==='chat') return [...message,'用中文回答，提出可独立交接的完整创作方案和关键取舍。指出对已有方案的修改。仅讨论，等待导演确认，不要制作或修改文件。'].join('\n');
   const stage=p.autonomy==='auto'?'按已确认的要求做到完整候选片，留待导演验收。':
     p.stage==='idea'?'制作方向小样，保留故事及声音提案，候选片等待导演确认方向。':
     p.stage==='sample'?'制作有声粗分镜和可审阅的关键戏，等导演确认样片。':'按已确认的分镜完成整片或指定的返修。';

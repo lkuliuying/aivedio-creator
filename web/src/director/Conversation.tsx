@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
+import { Menu } from '@base-ui/react/menu';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  ArrowRight, ArrowUpLeft, Camera, ChatCircle, ClockCounterClockwise, DownloadSimple,
-  FileAudio, FileText, FileVideo, FolderOpen, Note, Paperclip, PushPin, Trash, X,
+  Aperture, ArrowUpLeft, ArrowUpRight, Camera, CaretDown, ChatCircle, Check, ClockCounterClockwise,
+  Columns, DotsThree, DownloadSimple, Eye, FileAudio, FileText, FileVideo, FilmSlate, FolderOpen, FrameCorners,
+  Plus, PushPin, Selection, Trash, VideoCamera, Waveform, X,
 } from '@phosphor-icons/react';
 import {
-  AGENT_EFFORTS,
   EFFORT_LABELS,
   MAX_ATTACHMENTS,
-  type AgentId,
   type AgentInfo,
   type AppSettings,
   type AttachmentRef,
@@ -16,30 +16,41 @@ import {
   type Job,
   type Mark,
   type Project,
-  type ReasoningEffort,
   type Shot,
   type Version,
 } from '../../../shared/desktop.ts';
+import { approvalIntent } from '../../../shared/proposals.ts';
+import { CrewBrief, type CrewActions } from '../features/crew/CrewBrief.tsx';
+import { chooseMode, crewTarget, groupDispatches, proposalTarget, recipients, submitShortcut, workAction, type Action } from '../features/crew/dispatch.ts';
+import crewStyles from '../features/crew/Crew.module.css';
+import { directionRange, directionTime, removeAttachment, type DirectionTarget, type Draft } from '../features/notebook/direction.ts';
+import styles from '../features/notebook/Conversation.module.css';
+import { ModelsPicker, RecipientPicker, SaveState, WorkModes } from '../features/notebook/ComposerControls.tsx';
+import { makerFor, makerName, proposalName, proposalScope, ProposalActions, shortName } from '../features/notebook/ProposalActions.tsx';
+import type { ComposerPreferences } from '../features/notebook/preferences.ts';
+import { timecode } from '../features/player/timeScale.ts';
 import { INLINE_REVEAL_VARIANTS } from '../lib/motion.ts';
-import { agents, jobLabel, running, sessionFor, states } from './model.ts';
+import { useShortcuts } from '../lib/shortcuts.ts';
+import menu from '../ui/ContextMenu/ContextMenu.module.css';
+import { Markdown } from '../ui/Markdown/Markdown.tsx';
+import { Popover } from '../ui/Popover/Popover.tsx';
+import { DirectorNote } from './DirectorNote.tsx';
+import { agents, currentShot, jobLabel, running, states } from './model.ts';
 import { Dialog, DialogCloseButton, IconButton, time, when } from './ui.tsx';
 
-export type Pending = Omit<Mark, 'id' | 'text'>;
-export type Draft = {
-  text: string;
-  marker?: Pending;
-  targets: AgentId[];
-  session?: string;
-  fresh?: boolean;
-  model?: string;
-  effort?: ReasoningEffort;
-  attachments: AttachmentRef[];
-};
+export type { Draft, Pending } from '../features/notebook/direction.ts';
 
-type Props = {
+type Props = CrewActions & ComposerPreferences & {
   project: Project;
   version?: Version;
   shot?: Shot;
+  board?: boolean;
+  activeMarkId?: string;
+  marksOpen?: boolean;
+  onMarksChange?: (open: boolean) => void;
+  target: DirectionTarget;
+  onClearRange: () => void;
+  onCompare: (base: Version, candidate: Version) => void;
   draft: Draft;
   change: (fields: Partial<Draft>) => void;
   settings: AppSettings;
@@ -47,18 +58,43 @@ type Props = {
   checkingAgents?: boolean;
   busy: boolean;
   staging?: boolean;
-  submit: (kind: 'chat' | 'make' | 'save') => void;
+  submit: (kind: Action | { approve: string }) => void;
+  focusJob?: Job;
   goTo: (mark: Mark) => void;
   deleteMark?: (id: string) => void;
   resume: (job: Job) => void;
   watch: (version: Version) => void;
-  cancel: (job: Job) => void;
   onPickAttachments: () => Promise<void>;
   onStageFiles: (files: File[]) => Promise<void>;
   onSnapshotFrame?: () => Promise<void>;
-  onOpenDir: () => void;
-  onExportChat: () => void;
+  onRetryDetect?: () => void;
 };
+
+export function ConversationTools({
+  project, draft, change, onOpenDir, onExportChat,
+}: Pick<Props, 'project' | 'draft' | 'change'> & { onOpenDir: () => void; onExportChat: () => void }) {
+  const hasJobs = project.jobs.some(job => job.agent);
+  const route = recipients(project, draft);
+  return (
+    <Menu.Root>
+      <Menu.Trigger className="dd-icon" aria-label="对话操作" title="对话操作"><DotsThree size={20} weight="bold" /></Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Positioner align="end" sideOffset={4} style={{ zIndex: 80 }}>
+          <Menu.Popup className={menu.popup}>
+            <Menu.Item className={menu.item} disabled={!route.session && !route.reply && !route.stale && !hasJobs}
+              onClick={() => change({ session: undefined, fresh: true, replyTo: null, proposalId: undefined, approvalTarget: undefined })}>
+              <ChatCircle />新对话
+            </Menu.Item>
+            <Menu.Item className={menu.item} onClick={onOpenDir}><FolderOpen />打开记录目录</Menu.Item>
+            <Menu.Item className={menu.item} disabled={!hasJobs} onClick={onExportChat}>
+              <DownloadSimple />导出对话为 Markdown
+            </Menu.Item>
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.Root>
+  );
+}
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -72,18 +108,188 @@ function AttachmentIcon({ type }: { type: AttachmentType }) {
   return <FileText size={14} />;
 }
 
+const shortTime = (value: number) => time(value).replace(/\.00$/, '');
+const two = (value: number) => String(value).padStart(2, '0');
+
+function ShotGuide({ shot }: { shot: Shot }) {
+  const rows = [
+    { label: '构图', Icon: FrameCorners, value: shot.composition },
+    { label: '运镜', Icon: VideoCamera, value: shot.camera },
+    { label: '声音', Icon: Waveform, value: shot.sound },
+  ].filter(row => row.value);
+  if (!rows.length && !shot.description) return null;
+  return (
+    <section className={styles.guide}>
+      <h3>镜头说明<time>{shortTime(shot.start)} – {shortTime(shot.end)}</time></h3>
+      {rows.map(({ label, Icon, value }) => (
+        <div key={label}><Icon size={17} /><span>{label}</span><p>{value}</p></div>
+      ))}
+      {!rows.length && <p>{shot.description}</p>}
+    </section>
+  );
+}
+
+function Notebook({
+  project, version, shot, board, marksOpen, onMarksChange, activeMarkId, goTo, deleteMark,
+}: Pick<Props, 'project' | 'version' | 'shot' | 'board' | 'marksOpen' | 'onMarksChange' | 'activeMarkId' | 'goTo' | 'deleteMark'>) {
+  const { label } = useShortcuts();
+  const markHint = label('mark') ? `按 ${label('mark')} ` : '使用框选工具';
+  const marks = project.marks.filter(mark => mark.versionId === version?.id);
+  const active = marks.find(m => m.id === activeMarkId);
+  const note = active ?? marks.findLast(m => !shot || (m.time >= shot.start && m.time < shot.end));
+  const { index, shot: subject } = currentShot(project, version, note?.time ?? shot?.start ?? project.position);
+  const sketch = board && project.sample === 'mist' && subject?.id === '4' ? 'scene' : undefined;
+  const openMark = (mark: Mark) => {
+    onMarksChange?.(false);
+    goTo(mark);
+  };
+  if (marksOpen) {
+    return (
+      <section className={`dd-marks ${styles.list}`} aria-label="作品批注">
+        {!project.marks.length && <p>在时间轴上定位，{markHint}标出想修改的画面。</p>}
+        {project.marks.map(mark => {
+          const source = project.versions.find(v => v.id === mark.versionId);
+          return (
+            <div key={mark.id} className={styles.row}>
+              <button
+                type="button" className={styles.jump} aria-current={mark.id === activeMarkId}
+                disabled={!source} onClick={() => openMark(mark)}
+              >
+                <span className={styles.byline}>
+                  <time>{timecode(mark.time, source?.fps)}</time>
+                  <span>{source?.label ?? '原版本已移除'}</span>
+                </span>
+                <span>{mark.text}</span>
+              </button>
+              {deleteMark && <IconButton title="删除批注" onClick={() => deleteMark(mark.id)}><Trash /></IconButton>}
+            </div>
+          );
+        })}
+      </section>
+    );
+  }
+  const heading = { title: subject?.title ?? project.title, index: index + 1 };
+  return (
+    <>
+      {note ? (
+        <div className="dd-marks">
+          <button type="button" className={styles.pin} aria-current={!!active}
+            title="回到批注帧并显示框选" onClick={() => openMark(note)}>
+            <DirectorNote {...heading} label={`批注 ${two(marks.indexOf(note) + 1)}`}
+              time={timecode(note.time, version?.fps)} text={note.text} sketch={sketch} />
+          </button>
+        </div>
+      ) : (
+        <DirectorNote {...heading} time={subject && timecode(subject.start, version?.fps)}
+          label={subject ? '分镜' : '创作简报'}
+          text={subject?.description || project.brief || (version
+            ? markHint + '标出想调整的画面，写下第一条批注。'
+            : '想让观众记住哪个画面？写下第一幕，和团队聊聊。')}
+          sketch={sketch} />
+      )}
+      {board && shot && (note || shot.composition || shot.camera || shot.sound) && <ShotGuide shot={shot} />}
+    </>
+  );
+}
+
+function ReturnPreview({
+  project, version, watch, onCompare, candidate, job,
+}: Pick<Props, 'project' | 'version' | 'watch' | 'onCompare'> & { candidate: Version; job: Job }) {
+  const base = project.versions.find(v => v.id === (candidate.parent ?? job.base) && v.id !== candidate.id);
+  const pair = base ? [base, candidate] : [candidate];
+  // Both stills come from the same review around the handoff time. A general
+  // version poster can be from an entirely different shot.
+  const review = job.crew?.steps.findLast(step =>
+    step.kind === 'review' && step.status === 'done' && step.inputs?.includes(candidate.jobId ?? ''))?.reviewPath;
+  const posterFor = (item: Version) => review?.endsWith('/review.mp4')
+    ? review.slice(0, -'review.mp4'.length) + 'attachments/crew/' + (item === base ? 'base-frames' : 'frames') + '/01.jpg'
+    : item.poster;
+  const message = candidate.note?.trim() || job.reply?.trim() || job.message?.trim();
+  const summary = message?.match(/^[^。！？!?\n]+[。！？!?]?/)?.[0];
+  return (
+    <section className={styles.review}>
+      {summary && !job.crew && <Markdown content={summary} />}
+      <div className={styles.pair}>
+        {pair.map(item => (
+          <button key={item.id} type="button" aria-current={version?.id === item.id}
+            aria-label={item === candidate ? '查看交回版本' : '查看原版本'} title={item.label} onClick={() => watch(item)}>
+            <span className={styles.poster}>
+              {posterFor(item) ? <img src={window.studio!.media(project.id, posterFor(item)!)} alt="" loading="lazy" /> : <FilmSlate size={24} />}
+              {base && <b>{item === base ? 'A' : 'B'}</b>}
+            </span>
+            <span className={styles.version}>
+              <span>{item.label}</span>
+              {version?.id === item.id ? <em><Eye size={14} />预览中</em> : <em>查看</em>}
+            </span>
+          </button>
+        ))}
+      </div>
+      {base && (
+        <button type="button" className={styles.compare} onClick={() => onCompare(base, candidate)}>
+          <Columns size={17} />A/B 对照播放
+        </button>
+      )}
+      {message && !job.crew && message !== summary && (
+        <details><summary>完整制作说明</summary><Markdown content={message} /></details>
+      )}
+    </section>
+  );
+}
+
+function DirectionBar({ target, draft, change, onClearRange }: Pick<Props, 'target' | 'draft' | 'change' | 'onClearRange'>) {
+  const { index, title, versionLabel, kind } = target;
+  const disabled = directionRange(target, draft).time == null;
+  const Icon = kind === 'mark' ? PushPin : kind === 'snapshot' ? Camera : Selection;
+  const subject = index ? two(index) + ' ' + title : title;
+  const range = directionTime(target);
+  const description = `本次交办 · ${subject} · ${range.full} · ${versionLabel}`;
+  function clear() {
+    if (kind === 'mark') change({ marker: undefined });
+    else if (kind === 'loop') onClearRange();
+    else if (kind === 'snapshot') change({ snapshotMeta: undefined });
+    else change({ omitTarget: true });
+  }
+  if (disabled) {
+    return <button type="button" className={styles.restore} onClick={() => change({ omitTarget: false })}>
+      <Selection size={15} />恢复交办范围
+    </button>;
+  }
+  return (
+    <motion.div className={styles.scope} variants={INLINE_REVEAL_VARIANTS}
+      initial="hidden" animate="visible" exit="exit" aria-label={description} title={description}>
+      <Icon size={15} weight="bold" />
+      <strong>{subject}</strong>
+      <time>{range.short}</time>
+      <span>{versionLabel}</span>
+      <IconButton title={kind === 'mark' ? '取消标记' : '取消当前交办范围'} onClick={clear}><X size={13} /></IconButton>
+    </motion.div>
+  );
+}
+
 export function Conversation({
   project: p,
   version,
   shot,
+  board,
+  activeMarkId,
+  marksOpen,
+  onMarksChange,
+  target,
+  onClearRange,
+  onCompare,
   draft,
   change,
   settings,
+  pendingPreferences,
+  savePreferences,
   agentList,
   checkingAgents = false,
   busy,
   staging = false,
   submit,
+  openCrew,
+  crewAction,
+  focusJob,
   goTo,
   deleteMark,
   resume,
@@ -92,41 +298,42 @@ export function Conversation({
   onPickAttachments,
   onStageFiles,
   onSnapshotFrame,
-  onOpenDir,
-  onExportChat,
+  onRetryDetect,
 }: Props) {
   const feed = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
+  const shortcutsFor = useShortcuts();
+  const { label, hint } = shortcutsFor;
   const input = useRef<HTMLTextAreaElement>(null);
   const [dragOver, setDragOver] = useState(false);
   const [lightbox, setLightbox] = useState<AttachmentRef>();
   const [capturing, setCapturing] = useState(false);
-  const jobs = p.jobs.filter(j => j.agent);
-  const marks = p.marks.filter(m => m.versionId === version?.id);
-  const last = jobs.at(-1);
-  const single = draft.targets.length === 1;
-  const activeAgent = single ? draft.targets[0] : undefined;
-  const activeDefaults = activeAgent ? settings.agentDefaults[activeAgent] : undefined;
-  const activeInfo = activeAgent ? agentList.find(a => a.id === activeAgent) : undefined;
-  const modelOptions = activeInfo?.models ?? [];
-  const modelValue = draft.model !== undefined ? draft.model : (activeDefaults?.model ?? '');
-  const effectiveModelId = modelValue.trim() || activeInfo?.defaultModel || '';
-  const matchedModel = modelOptions.find(m => m.id === effectiveModelId);
-  const effortOptions: readonly ReasoningEffort[] = activeAgent
-    ? (matchedModel?.efforts?.length
-        ? ['default', ...matchedModel.efforts.filter(e => e !== 'default')]
-        : AGENT_EFFORTS[activeAgent])
-    : [];
-  const effortValue: ReasoningEffort = draft.effort ?? (activeDefaults?.effort ?? 'default');
-  const modelPlaceholder = activeInfo?.defaultModel
-    ? `CLI 默认（${activeInfo.defaultModel}）`
-    : (checkingAgents ? '正在检测模型…' : 'CLI 默认模型');
-  const session = draft.session ?? (!draft.fresh && single && sessionFor(p, draft.targets[0]));
-  const other = draft.marker && draft.marker.versionId !== version?.id;
+  const [choosing, setChoosing] = useState(false);
+  const jobs = groupDispatches(p.jobs);
+  const last = jobs.at(-1)?.at(-1);
+  const route = recipients(p, draft);
+  const { mode, session, reply } = route;
+  const replyTarget = reply && crewTarget(p, reply);
+  const action = workAction(p, draft);
+  const updating = new Set(p.jobs.filter(running).map(j => j.proposal?.previousId));
+  const pending = p.jobs.filter(j => j.status === 'done' && j.proposal?.status === 'pending' && j.agent && j.reply?.trim()
+    && !updating.has(j.id));
+  const intent = action === 'chat' && !draft.replyTo && approvalIntent(draft.text);
+  const selected = proposalTarget(p, draft, target);
+  const maker = selected && makerFor(selected, draft);
+  const staleProposal = !!draft.proposalId && !selected;
+  const ambiguous = !!intent && !selected;
+  const independent = () => change({ fresh: true, proposalId: undefined, approvalTarget: undefined, session: undefined, replyTo: null });
+
   const subject = shot ? '「' + shot.title + '」' : '这一镜';
-  const blocked = busy || staging;
-  const canAddMore = draft.attachments.length < MAX_ATTACHMENTS && !busy;
+  const blocked = busy || staging || capturing;
+  const canAddMore = draft.attachments.length < MAX_ATTACHMENTS && !blocked;
   const media = (ref: string) => window.studio!.media(p.id, ref);
-  const starters = version ? [
+  const directLight = p.sample === 'mist' && version && version.id === p.versions[0]?.id && shot?.id === '4' && action === 'chat';
+  const starters = directLight ? [
+    ['她抬头时', '她抬头时，让灯塔亮起来，就当是海给她的回信。我们讨论一下这一镜的节奏。'],
+    ['等她转身以后', '等她转身以后，灯塔才亮起来。怎样让观众感到她错过了这封回信？'],
+  ] : version ? [
     ['试另一种拍法', '保留' + subject + '的主体和时长，试一种不同的构图和运镜。'],
     ['调整动作节奏', '调整' + subject + '的动作节奏，保留原声和切镜时间。'],
   ] : [
@@ -135,8 +342,21 @@ export function Conversation({
   ];
 
   useEffect(() => {
-    if (feed.current && (last || marks.length)) feed.current.scrollTop = feed.current.scrollHeight;
-  }, [last?.id, last?.status, marks.length]);
+    if (feed.current) feed.current.scrollTop = 0;
+  }, [activeMarkId, marksOpen, board, p.marks.length, version?.id]);
+  useEffect(() => {
+    if (last && following.current && !marksOpen && feed.current) feed.current.scrollTop = feed.current.scrollHeight;
+  }, [last?.id, last?.status, last?.crew?.steps.length, last?.crew?.decision?.id]);
+  function locate(id: string) {
+    const row = Array.from(feed.current?.querySelectorAll<HTMLElement>('article[data-job]') ?? [])
+      .find(node => node.dataset.job === id);
+    (row?.querySelector('.dd-crew,[data-proposal]') ?? row)?.scrollIntoView({ block: 'center' });
+  }
+  useEffect(() => { if (focusJob) locate(focusJob.id); }, [focusJob]);
+  useEffect(() => {
+    if (!marksOpen || !activeMarkId) return;
+    feed.current?.querySelector('.dd-marks [aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, [activeMarkId, marksOpen]);
   useEffect(() => { if (draft.marker || draft.session) input.current?.focus(); }, [draft.marker, draft.session]);
 
   async function handlePaste(e: ClipboardEvent<HTMLTextAreaElement>) {
@@ -179,297 +399,301 @@ export function Conversation({
     }
   }
 
-  function removeAttachment(attId: string) {
-    change({ attachments: draft.attachments.filter(a => a.id !== attId) });
+  const send = draft.replyTo ? '发送插话' : action === 'make' ? '开始制作'
+    : selected && intent ? intent === 'amend' ? '确认并调整' : '同意并制作' : '发送讨论';
+  const status = route.stale ? '本次协作已结束或受阻' : staleProposal ? '方案已更新或已确认'
+    : reply ? draft.marker ? '请先保存批注' : '仅发送给本次协作的主创'
+      : !route.canChat && !route.canMake ? '请至少选择两名比稿成员'
+        : ambiguous ? pending.length ? '选择后再发送，尚未授权制作' : '没有匹配的待确认方案'
+          : intent === 'amend' ? '若改变创意方向，将再次请你确认'
+            : intent && maker ? '仅授权 ' + makerName(maker) + ' 制作这份方案'
+              : action === 'make' ? mode === 'parallel' ? '每位成员各制作一版' : '发送后直接开始制作'
+                : mode === 'parallel' ? '各自提案，选定后再制作' : '先出方案，等你同意后再制作';
+  const shortcut = draft.marker ? label('save-mark') : label('send');
+  const canSend = !blocked && !pendingPreferences && !!draft.text.trim() && !staleProposal && !(reply && draft.marker)
+    && (action === 'chat' ? route.canChat : route.canMake);
+  function follow(job: Job) {
+    if (!job.agent || !job.proposal) return;
+    const mode = job.proposal.route === 'crew' && p.team[0]?.agent === job.agent ? 'crew' : 'single';
+    if (p.workMode === 'make') savePreferences({ workMode: 'discuss' });
+    change({ ...chooseMode(p, mode, [job.agent]), session: job.session, proposalId: job.id });
+    setChoosing(false);
+    input.current?.focus();
+  }
+  function dispatch(kind: Action) {
+    if (blocked || !draft.text.trim()) return;
+    if (kind !== 'save' && !canSend) return;
+    if (kind === 'chat' && ambiguous && pending.length) { setChoosing(true); return; }
+    following.current = true;
+    submit(kind);
   }
 
-  return <>
-    <div className="dd-feed" ref={feed}>
-      <div className="dd-feed-title">
-        <b>{jobs.length ? '制作记录' : '导演通讯台'}</b>
-        <div className="dd-feed-tools">
-          {session && <button type="button" className="dd-text" onClick={() => change({ session: undefined, fresh: true })}>
-            <ChatCircle />新对话
-          </button>}
-          <IconButton title="打开记录目录" onClick={onOpenDir}><FolderOpen /></IconButton>
-          <IconButton title={jobs.length ? '导出对话为 Markdown' : '暂无可导出的对话'} disabled={!jobs.length} onClick={onExportChat}>
-            <DownloadSimple />
-          </IconButton>
-        </div>
-      </div>
-
-      {!jobs.length && <div className="dd-intent">
-        <div className="dd-intent-head"><Note size={14} />创作简报</div>
-        {p.brief ? <p>{p.brief}</p> : <p>{version
-          ? '播放时按 D 键在画面框出需要修改的区域，或直接告诉团队你想保留的动作与节奏。'
-          : '先和团队讨论故事方向与美术风格，也可以直接交办第一版样片。'}</p>}
-        {!marks.length && !draft.text && !draft.marker && <section className="dd-starters">
-          <small>{version ? '针对 ' + subject + ' 的快捷指令' : '从这里开始'}</small>
-          {starters.map(([label, text]) => <button key={label} onClick={() => {
-            change({ text }); input.current?.focus();
-          }}><span>{label}</span><ArrowUpLeft /></button>)}
-        </section>}
-      </div>}
-
-      {jobs.map(j => {
-        const candidate = p.versions.find(v => v.id === j.versionId || v.jobId === j.id);
-        const paramParts = [
-          j.model ?? '',
-          j.effort ? EFFORT_LABELS[j.effort] ?? j.effort : '',
-        ].filter(Boolean);
-        return <article className="dd-message" key={j.id}>
-          <div className="dd-request-wrap">
-            <div className="dd-request-meta">
-              <span>导演要求</span>
-              <time>{when(j.created)}</time>
-            </div>
-            <p className="dd-request">{j.prompt}</p>
-            {!!j.attachments?.length && <div className="dd-att-list">
-              {j.attachments.map(att => att.type === 'image' ? (
-                <button
-                  key={att.id}
-                  type="button"
-                  className="dd-att-thumb"
-                  title={`放大查看 ${att.name}（${formatBytes(att.size)}）`}
-                  onClick={() => setLightbox(att)}
-                >
-                  <img src={media(att.path)} alt={att.name} loading="lazy" />
-                  <span>{att.name}</span>
-                </button>
-              ) : (
-                <span key={att.id} className="dd-att-chip" title={`${att.name} · ${formatBytes(att.size)}`}>
-                  <AttachmentIcon type={att.type} />
-                  <b>{att.name}</b>
-                  <small>{formatBytes(att.size)}</small>
-                </span>
-              ))}
-            </div>}
-          </div>
-          <div className={'dd-dispatch ' + j.status}>
-            <div className="dd-between">
-              <div className="dd-dispatch-head">
-                <strong>{jobLabel(j)}</strong>
-                {paramParts.length > 0 && <code className="dd-job-model">{paramParts.join(' · ')}</code>}
-              </div>
-              <small title={when(j.created)} className={'dd-pill dd-state ' + j.status}>
-                {running(j) && <span className="dd-live-dot" aria-hidden="true" />}
-                {states[j.status]}
-              </small>
-            </div>
-            <p>{j.reply || j.message || (running(j) ? '正在等待成员接单并读取工程…' : '')}</p>
-            <div className="dd-row">
-              {candidate && <button className="dd-adopt-inline" onClick={() => watch(candidate)}>查看交回版本<ArrowRight /></button>}
-              {running(j) ? <button className="dd-text" onClick={() => cancel(j)}>取消任务</button>
-                : <button className="dd-text" onClick={() => { resume(j); input.current?.focus(); }}>
-                  <ClockCounterClockwise />{j.status === 'done' ? '接着聊' : '重新编辑'}
-                </button>}
-            </div>
-          </div>
-        </article>;
-      })}
-
-      {marks.length > 0 && <div className="dd-marks">
-        <div className="dd-marks-head">
-          <b>此版批注</b>
-          <span className="dd-tab-count">{marks.length}</span>
-        </div>
-        {marks.map(m => <div key={m.id} className="dd-mark-row">
-          <button className="dd-mark-jump" title="回到批注帧并显示框选" onClick={() => goTo(m)}>
-            <time>{time(m.time)}</time>
-            <span>{m.text}</span>
-          </button>
-          {deleteMark && <IconButton className="dd-mark-del" title="删除批注" onClick={() => deleteMark(m.id)}><Trash /></IconButton>}
-        </div>)}
-      </div>}
-    </div>
-
-    <div className="dd-compose">
-      <div className="dd-recipients">
-        {p.team.map(member => {
-          const id = member.agent;
-          const chosen = draft.targets.includes(id);
-          return <button key={id} title={member.role + ' · 可多选并行制作'} aria-pressed={chosen}
-            onClick={() => {
-              const targets = chosen ? draft.targets.filter(x => x !== id) : [...draft.targets, id];
-              if (targets.length) {
-                change({ targets, session: undefined, fresh: false, model: undefined, effort: undefined });
-              }
-            }}>{agents[id]}</button>;
-        })}
-        {!single && <span className="dd-multi-hint">并行各做一版</span>}
-      </div>
-
-      <div className="dd-model-bar" aria-label="本轮模型与思考强度">
-        {single && activeAgent ? <>
-          <div className="dd-model-wrap">
-            <input
-              type="text"
-              className="dd-model-input"
-              list={`dd-model-list-${activeAgent}`}
-              aria-label="本轮模型"
-              title="本轮临时模型（留空使用 CLI 默认；清空后点击下拉查看全部可用模型）"
-              placeholder={modelPlaceholder}
-              maxLength={100}
-              value={modelValue}
-              disabled={busy}
-              onChange={e => {
-                const nextModel = e.target.value;
-                const nextEffective = nextModel.trim() || activeInfo?.defaultModel || '';
-                const nextMatched = modelOptions.find(m => m.id === nextEffective);
-                const nextEfforts: readonly ReasoningEffort[] = nextMatched?.efforts?.length
-                  ? ['default', ...nextMatched.efforts.filter(lv => lv !== 'default')]
-                  : AGENT_EFFORTS[activeAgent];
-                change(nextEfforts.includes(effortValue) ? { model: nextModel } : { model: nextModel, effort: 'default' });
-              }}
-            />
-            {modelValue && !busy && (
-              <button
-                type="button"
-                className="dd-model-clear"
-                aria-label="清空模型"
-                title="清空以查看全部模型或恢复 CLI 默认"
-                onClick={() => {
-                  const nextMatched = activeInfo?.defaultModel
-                    ? modelOptions.find(m => m.id === activeInfo.defaultModel)
-                    : undefined;
-                  const nextEfforts: readonly ReasoningEffort[] = nextMatched?.efforts?.length
-                    ? ['default', ...nextMatched.efforts.filter(lv => lv !== 'default')]
-                    : AGENT_EFFORTS[activeAgent];
-                  change(nextEfforts.includes(effortValue) ? { model: '' } : { model: '', effort: 'default' });
-                }}
-              >
-                <X size={11} weight="bold" />
-              </button>
+  return (
+    <>
+      <div className={`dd-feed ${styles.feed}`} ref={feed}
+        onScroll={({ currentTarget: el }) => { following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24; }}>
+        <Notebook project={p} {...{ version, shot, board, marksOpen, onMarksChange, activeMarkId, goTo, deleteMark }} />
+        {!marksOpen && !jobs.length && (!board || !shot) && (
+          <div className={styles.intent}>
+            {p.brief && (shot || p.marks.length > 0) && <><h3><Aperture size={20} weight="fill" />创作简报</h3><p>{p.brief}</p></>}
+            {!draft.text && !draft.marker && (
+              <section className="dd-starters">
+                <small>{directLight ? '你想让灯塔什么时候亮？' : version ? '针对 ' + subject + ' 的快捷指令' : '从这里开始'}</small>
+                {starters.map(([label, text]) => (
+                  <button key={label} onClick={() => { change({ text }); input.current?.focus(); }}>
+                    <span>{label}</span>
+                    <ArrowUpLeft />
+                  </button>
+                ))}
+              </section>
             )}
           </div>
-          <datalist id={`dd-model-list-${activeAgent}`}>
-            {modelOptions.map(opt => (
-              <option key={opt.id} value={opt.id}>{opt.label || opt.id}</option>
-            ))}
-          </datalist>
-          <select
-            className="dd-effort-select"
-            aria-label="本轮思考强度"
-            title="本轮思考强度"
-            value={effortOptions.includes(effortValue) ? effortValue : 'default'}
-            disabled={busy}
-            onChange={e => change({ effort: e.target.value as ReasoningEffort })}
-          >
-            {effortOptions.map(level => (
-              <option key={level} value={level}>{EFFORT_LABELS[level]}</option>
-            ))}
-          </select>
-        </> : (
-          <span className="dd-model-multi">并行按各成员默认模型执行</span>
         )}
+
+        {jobs.flatMap(group => group.map((j, index) => {
+          const candidate = p.versions.find((v) => v.id === j.versionId || v.jobId === j.id);
+          const source = j.approvedProposalId && p.jobs.find(original => original.id === j.approvedProposalId);
+          const previous = j.proposal?.previousId && p.jobs.find(original => original.id === j.proposal?.previousId);
+          const attachments = j.attachments?.filter(file => !(previous && previous.attachments?.some(old => old.path === file.path)));
+          const paramParts = [
+            j.model ?? '',
+            j.effort ? EFFORT_LABELS[j.effort] ?? j.effort : '',
+          ].filter(Boolean);
+          const replyText = j.reply || j.message || (running(j) ? '正在等待成员接单并读取工程…' : '');
+          return (
+            <article className="dd-message" key={j.id} data-job={j.id}>
+              {!index && <div className="dd-user-turn">
+                {group.length > 1 && <small>并行比稿 · {group.map(job => job.agent && agents[job.agent]).join('、')}</small>}
+                {source ? <button type="button" className={styles.trace} onClick={() => locate(source.id)}>
+                  已确认 {source.agent && agents[source.agent]} · {proposalName(p, source)}<ArrowUpRight />
+                </button> : <p className="dd-request">{j.prompt}</p>}
+                {!source && !!attachments?.length && (
+                  <div className="dd-att-list">
+                    {attachments.map((att) =>
+                      att.type === 'image' ? (
+                        <button
+                          key={att.id}
+                          type="button"
+                          className="dd-att-thumb"
+                          title={`放大查看 ${att.name}（${formatBytes(att.size)}）`}
+                          onClick={() => setLightbox(att)}
+                        >
+                          <img src={media(att.path)} alt={att.name} loading="lazy" />
+                          <span>{att.name}</span>
+                        </button>
+                      ) : (
+                        <span key={att.id} className="dd-att-chip" title={`${att.name} · ${formatBytes(att.size)}`}>
+                          <AttachmentIcon type={att.type} />
+                          <b>{att.name}</b>
+                          <small>{formatBytes(att.size)}</small>
+                        </span>
+                      ),
+                    )}
+                  </div>
+                )}
+                <time className="dd-turn-time">{when(j.created)}</time>
+              </div>}
+
+              <div className={'dd-assistant-turn ' + j.status}>
+                {j.crew ? (
+                  <CrewBrief project={p} job={{ ...j, crew: j.crew }} {...{ cancel, crewAction, openCrew }}
+                    reply={() => { change({ replyTo: j.id, proposalId: undefined, approvalTarget: undefined }); input.current?.focus(); }} />
+                ) : <div className="dd-step-line">
+                  <Aperture size={20} weight="fill" />
+                  <strong>{j.proposal?.reviewer ? shortName(j.proposal.reviewer) + ' 评估 · ' + proposalName(p, j)
+                    : j.proposal && j.agent ? agents[j.agent] + ' · ' + proposalName(p, j)
+                    : candidate && j.agent ? agents[j.agent] + ' / 回片' : jobLabel(j)}</strong>
+                  {paramParts.length > 0 && <code className="dd-job-model" title={paramParts.join(' · ')}>{paramParts.join(' · ')}</code>}
+                  <span className="dd-step-status">
+                    {j.status === 'done' ? <Check size={14} weight="bold" /> : <span className={'dd-step-dot ' + j.status} />}
+                    {states[j.status]}
+                  </span>
+                </div>}
+                {candidate && <ReturnPreview project={p} version={version} candidate={candidate}
+                  job={j} watch={watch} onCompare={onCompare} />}
+                {!j.crew && replyText && (!candidate || (j.reply && candidate.note && !candidate.note.includes(j.reply))) && (
+                  <div className="dd-reply-body">
+                    {j.reply ? <Markdown content={j.reply} /> : <p className="dd-step-msg">{replyText}</p>}
+                  </div>
+                )}
+                {j.proposal && j.status === 'done' ? (
+                  <ProposalActions job={j} project={p} draft={draft} disabled={blocked || !!pendingPreferences}
+                    change={change} follow={() => follow(j)} locate={locate}
+                    approve={() => {
+                      following.current = true;
+                      submit({ approve: j.id });
+                    }} />
+                ) : (!j.crew || j.status === 'cancelled') && <div className="dd-turn-actions">
+                  {running(j) ? (
+                    <button className="dd-text" onClick={() => cancel(j)}>取消任务</button>
+                  ) : (
+                    <button className="dd-text" onClick={() => { resume(j); input.current?.focus(); }}>
+                      <ClockCounterClockwise />{j.status === 'done' ? '接着聊' : '重新编辑'}
+                    </button>
+                  )}
+                </div>}
+              </div>
+            </article>
+          );
+        }))}
       </div>
 
-      <div
-        className={'dd-input' + (dragOver ? ' is-dragover' : '')}
-        onDragOver={handleDragOver}
-        onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(false); }}
-        onDrop={e => void handleDrop(e)}
-      >
-        <AnimatePresence initial={false}>
-          {draft.marker && (
-            <motion.div
-              key="marker-pin"
-              className="dd-pin"
-              variants={INLINE_REVEAL_VARIANTS}
-              initial="hidden"
-              animate="visible"
-              exit="exit"
-            >
-              <PushPin weight="fill" />
-              <time>{time(draft.marker.time)}{draft.marker.end != null && ' – ' + time(draft.marker.end)}</time>
-              <span>{other ? '先前版本' : draft.marker.rect ? '框选批注' : '时间批注'}</span>
-              <IconButton title="取消标记" onClick={() => change({ marker: undefined })}><X /></IconButton>
-            </motion.div>
+      <div className={`dd-compose ${styles.compose}`}>
+        <div
+          className={`dd-input ${styles.input} ${dragOver ? styles.drag : ''}`}
+          onDragOver={handleDragOver}
+          onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(false); }}
+          onDrop={(e) => void handleDrop(e)}
+        >
+          <AnimatePresence initial={false}>
+            {(draft.marker || (!draft.replyTo && !selected)) && (target.versionId || target.index || target.kind !== 'position') &&
+              <DirectionBar key="direction" {...{ target, draft, change, onClearRange }} />}
+          </AnimatePresence>
+          {reply && (
+            <div className={crewStyles.to}>
+              <button type="button" title={reply.prompt} onClick={() => openCrew(reply)}>
+                <ChatCircle size={15} />
+                <span>插话给 {reply.agent && agents[reply.agent]} · {replyTarget && replyTarget.versionLabel + ' · ' + directionTime(replyTarget).short + ' · '}{reply.prompt}</span>
+              </button>
+              <IconButton title="退出插话" onClick={independent}><X /></IconButton>
+            </div>
           )}
-        </AnimatePresence>
+          {(route.stale || staleProposal) && (
+            <button type="button" className={styles.restore} onClick={independent}>
+              {route.stale ? '本次协作已结束或受阻 · 退出插话' : '原方案已失效 · 退出讨论'}
+            </button>
+          )}
+          {selected && (
+            <div className={styles.anchor}>
+              <button type="button" title={selected.prompt} onClick={() => locate(selected.id)}>
+                <ChatCircle size={15} />
+                <span className={styles.context}>
+                  <b>{shortName(selected.agent)} · {proposalName(p, selected)}</b>
+                  <small>{proposalScope(p, selected)}</small>
+                </span>
+              </button>
+              <button type="button" onClick={independent}>另行讨论</button>
+            </div>
+          )}
+          {!selected && !staleProposal && !draft.replyTo && action === 'chat' && pending.length > 0 && (!draft.fresh || ambiguous) && (
+            <div className={styles.anchor}>
+              <Popover open={choosing} onOpenChange={setChoosing} side="top" align="start" ariaLabel="待确认方案"
+                trigger={<button type="button" aria-label="选择方案"><ChatCircle size={15} />
+                  <span>{ambiguous ? '请先选择要确认的方案' : '选择方案继续讨论 · ' + pending.length}</span><CaretDown size={12} />
+                </button>}>
+                <div className={styles.choices}>
+                  {pending.slice().reverse().map(job => (
+                    <button type="button" key={job.id} onClick={() => follow(job)}>
+                      <strong>{job.agent && agents[job.agent]} · {proposalName(p, job)}</strong>
+                      <small>{proposalScope(p, job)}</small>
+                      <span>{(job.reply || job.prompt).replace(/(^|\n)#{1,6}\s+|\*\*|`/g, '')}</span>
+                    </button>
+                  ))}
+                </div>
+              </Popover>
+              {!ambiguous && <button type="button" onClick={independent}>另行讨论</button>}
+            </div>
+          )}
 
-        {draft.attachments.length > 0 && (
-          <div className="dd-att-strip" aria-label="待发送附件">
-            {draft.attachments.map(att => (
-              <div key={att.id} className={'dd-att-pending ' + att.type}>
-                {att.type === 'image' ? (
+          {draft.attachments.length > 0 && (
+            <div className="dd-att-strip" aria-label="待发送附件">
+              {draft.attachments.map((att) => (
+                <div key={att.id} className={'dd-att-pending ' + att.type}>
+                  {att.type === 'image' ? (
+                    <button
+                      type="button"
+                      className="dd-att-pending-preview"
+                      title={`预览 ${att.name}`}
+                      onClick={() => setLightbox(att)}
+                    >
+                      <img src={media(att.path)} alt={att.name} />
+                    </button>
+                  ) : (
+                    <span className="dd-att-pending-icon"><AttachmentIcon type={att.type} /></span>
+                  )}
+                  <span className="dd-att-pending-name" title={`${att.name} · ${formatBytes(att.size)}`}>{att.name}</span>
                   <button
                     type="button"
-                    className="dd-att-pending-preview"
-                    title={`预览 ${att.name}`}
-                    onClick={() => setLightbox(att)}
+                    className="dd-att-remove"
+                    aria-label={`移除附件 ${att.name}`}
+                    title="移除附件"
+                    onClick={() => change(removeAttachment(draft, att.id))}
                   >
-                    <img src={media(att.path)} alt={att.name} />
+                    <X size={11} weight="bold" />
                   </button>
-                ) : (
-                  <span className="dd-att-pending-icon"><AttachmentIcon type={att.type} /></span>
-                )}
-                <span className="dd-att-pending-name" title={`${att.name} · ${formatBytes(att.size)}`}>{att.name}</span>
-                <button
-                  type="button"
-                  className="dd-att-remove"
-                  aria-label={`移除附件 ${att.name}`}
-                  title="移除附件"
-                  onClick={() => removeAttachment(att.id)}
-                >
-                  <X size={11} weight="bold" />
-                </button>
-              </div>
-            ))}
-            <span className="dd-att-count">{draft.attachments.length} / {MAX_ATTACHMENTS}</span>
-          </div>
-        )}
+                </div>
+              ))}
+              <span className="dd-att-count">{draft.attachments.length}/{MAX_ATTACHMENTS}</span>
+            </div>
+          )}
 
-        <textarea ref={input} rows={3} value={draft.text} aria-label="导演要求"
-          disabled={busy} onChange={e => change({ text: e.target.value })}
-          onPaste={e => void handlePaste(e)}
-          onKeyDown={e => {
-            if (e.key === 'Enter' && e.ctrlKey && !e.nativeEvent.isComposing && !blocked && draft.text.trim()) {
-              e.preventDefault(); submit(draft.marker ? 'save' : single ? 'chat' : 'make');
+          <textarea
+            ref={input}
+            rows={3}
+            value={draft.text}
+            aria-label="导演要求"
+            disabled={busy}
+            onChange={(e) => change({ text: e.target.value })}
+            onPaste={(e) => void handlePaste(e)}
+            onKeyDown={event => submitShortcut(event, shortcutsFor, !!draft.marker, dispatch, action)}
+            placeholder={
+              dragOver ? '松开鼠标添加参考附件…'
+                : draft.marker ? '写下这里的修改意见，也可先保存批注…'
+                  : reply ? '补充要求或向主创提问…'
+                    : selected ? '继续提问，或说「就按这版做」…'
+                    : mode === 'parallel' ? action === 'make' ? '同一份要求，所选成员各交一版…' : '写下想法，所选成员分别提案…'
+                      : session ? '继续讨论细节，或粘贴截图 / 拖入文件…'
+                      : '说说你的画面构想，可粘贴截图或拖入文件…'
             }
-          }}
-          placeholder={dragOver ? '松开鼠标添加参考附件…' : draft.marker ? '写下这里的修改意见，也可先保存批注…' : !single ? '同一份导演要求，所选成员将各自独立交片…' :
-            session ? '继续讨论细节，或粘贴截图 / 拖入参考文件…' : '说说你的画面构想，可粘贴截图或拖入参考文件…'} />
-        <div className="dd-submit">
-          <div className="dd-compose-tools">
-            <IconButton
-              title={canAddMore ? `添加附件（最多 ${MAX_ATTACHMENTS} 个）` : `已达附件上限（${MAX_ATTACHMENTS} 个）`}
-              disabled={!canAddMore}
-              onClick={() => void onPickAttachments()}
-            >
-              <Paperclip />
-            </IconButton>
-            {version && onSnapshotFrame && (
-              <IconButton
-                title="截取当前视频帧作为附件"
-                disabled={!canAddMore || capturing}
-                onClick={() => void handleSnapshot()}
-              >
-                <Camera />
+          />
+
+          <div className={styles.tools}>
+            <div className={styles.files}>
+              <IconButton title={canAddMore ? `添加附件（最多 ${MAX_ATTACHMENTS} 个）` : `已达附件上限（${MAX_ATTACHMENTS} 个）`}
+                disabled={!canAddMore} onClick={() => void onPickAttachments()}>
+                <Plus size={20} />
               </IconButton>
-            )}
+              {version && onSnapshotFrame && (
+                <IconButton title={hint('截取当前画面帧作为附件', 'snapshot')}
+                  disabled={!canAddMore || capturing} onClick={() => void handleSnapshot()}>
+                  <Camera size={19} />
+                </IconButton>
+              )}
+            </div>
+            {intent && selected && maker ?
+              <button className={styles.picker} type="button" onClick={() => locate(selected.id)} title="回到方案选择制作人">
+                <span>制作人 · {shortName(maker)}</span><ArrowUpLeft size={13} />
+              </button> : <RecipientPicker {...{ project: p, draft, change, busy }} />}
+            <ModelsPicker {...{ project: p, agentList, settings, pendingPreferences, savePreferences, busy, checkingAgents, onRetryDetect }} />
           </div>
-          {draft.marker && <button className="dd-text" disabled={!draft.text.trim() || blocked} onClick={() => submit('save')}
-            title="仅保存到此版本 · Ctrl + Enter">保存批注</button>}
-          {single && <button className="dd-chat" disabled={!draft.text.trim() || blocked} onClick={() => submit('chat')}
-            title="与所选成员讨论方案">讨论一下</button>}
-          <button className="dd-primary" disabled={!draft.text.trim() || blocked || !draft.targets.length} onClick={() => submit('make')}>
-            {busy ? '提交中…' : staging ? '附件处理中…' : single ? '直接交办' : '并行交办 × ' + draft.targets.length}<ArrowRight weight="bold" />
-          </button>
+          <div className={`dd-submit ${styles.submit}`}>
+            <WorkModes {...{ project: p, draft, change, savePreferences, busy }} />
+            {draft.marker && (
+              <button type="button" className="dd-text" disabled={!draft.text.trim() || blocked}
+                onClick={() => dispatch('save')} title={hint('仅保存到此版本', 'save-mark')}>保存批注</button>
+            )}
+            <button type="button" className={`dd-primary ${styles.send}`} disabled={!canSend}
+              onClick={() => dispatch(action)} title={draft.marker ? status : hint(status, 'send')}>
+              {send}<ArrowUpRight size={15} weight="bold" />
+            </button>
+          </div>
+        </div>
+        <div className={styles.status} aria-live="polite">
+          {pendingPreferences ? <SaveState {...{ pendingPreferences, savePreferences }} /> : <span>{status}</span>}
+          {shortcut && <kbd>{shortcut}{draft.marker && ' 保存批注'}</kbd>}
         </div>
       </div>
-    </div>
-
-    {lightbox && (
-      <Dialog title={lightbox.name} subtitle={`参考图片 · ${formatBytes(lightbox.size)}`} wide close={() => setLightbox(undefined)}>
-        <div className="dd-lightbox">
-          <img src={media(lightbox.path)} alt={lightbox.name} />
-        </div>
-        <footer>
-          <span className="dd-help" style={{ marginRight: 'auto' }}>{lightbox.path}</span>
-          <DialogCloseButton className="dd-primary">关闭</DialogCloseButton>
-        </footer>
-      </Dialog>
-    )}
-  </>;
+      {lightbox && (
+        <Dialog title={lightbox.name} subtitle={`参考图片 · ${formatBytes(lightbox.size)}`} wide close={() => setLightbox(undefined)}>
+          <div className="dd-lightbox">
+            <img src={media(lightbox.path)} alt={lightbox.name} />
+          </div>
+          <footer>
+            <span className="dd-help" style={{ marginRight: 'auto' }}>{lightbox.path}</span>
+            <DialogCloseButton className="dd-primary">关闭</DialogCloseButton>
+          </footer>
+        </Dialog>
+      )}
+    </>
+  );
 }

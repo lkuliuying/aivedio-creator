@@ -1,74 +1,74 @@
 <!doctype html><meta charset="utf-8"><title>雾海来信</title>
-<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000}canvas{display:block;width:100%;height:100%}</style>
+<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:black}canvas{display:block;width:100%;height:100%}</style>
 <canvas width="1280" height="720"></canvas>
 <script>
-const c = document.querySelector('canvas'), g=c.getContext('2d');
-const q=new URLSearchParams(location.search);
-c.width=Number(q.get('w'))||1280;c.height=Number(q.get('h'))||720;
-const {sin,cos,PI}=Math;
-function poly(color,...pts){g.fillStyle=color;g.beginPath();for(const [x,y] of pts)g.lineTo(x,y);g.closePath();g.fill()}
-function rect(col,...xy){g.fillStyle=col;g.fillRect(...xy)}
-function dot(col,x,y,r){g.fillStyle=col;g.beginPath();g.arc(x,y,r,0,2*PI);g.fill()}
-function glow(x,y,r,col){const light=g.createRadialGradient(x,y,0,x,y,r);light.addColorStop(0,col);light.addColorStop(1,'#ffd98a00');dot(light,x,y,r)}
-function grad(y,y2,...cols){const a=g.createLinearGradient(0,y,0,y2);cols.forEach((col,i)=>a.addColorStop(i/(cols.length-1),col));return a}
-function rand(n){const v=sin(n*563.71+9)*7192.11;return v-Math.floor(v)}
-window.renderFrame=t=>{
-  g.setTransform(c.width/1280,0,0,c.height/720,0,0);g.save();
-  const zoom=t<3?1+t*.03:t<6?1.71-(t-3)*.06:1.25-(t-6)*.065;
-  const x=t<3?605:t<6?785:340;
-  g.translate(x,323);g.scale(zoom,zoom);g.translate(-x,-323);
-  rect(grad(0,480,'#263557','#96697a','#f29c74','#ffdd99'),0,0,1280,720);
-  const sun=824-3*t;
-  glow(sun,310,295,'#ffcb71da');dot('#fff5be',sun,310+t*5,70);
-  for(let i=0;i<90;i++) {
-    const cx=(rand(i)*1500+t*(3+rand(i)*4))%1500-180,cy=rand(i+22)*350;
-    poly(i%2?'#ffd2a524':'#363b6321',[cx-160,cy],[cx+5,cy-6*rand(i+5)],[cx+155,cy-3],[cx-65,cy+4]);
+const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d');
+const query = new URLSearchParams(location.search);
+canvas.width = Number(query.get('w')) || 1280;
+canvas.height = Number(query.get('h')) || 720;
+const frames = [1,2,3,4].map(i => {
+  const image = new Image();
+  image.src = 'stills/shot' + i + '.webp';
+  return image;
+});
+const { sin, cos, PI } = Math;
+function random(i) {
+  const seed = sin(i * 563.71 + 9) * 7192.11;
+  return seed - Math.floor(seed);
+}
+// 风吹过海面时，窄小的波峰依次反光。所有运动均由时间决定，支持任意顺序定位。
+function glitter(t, center, horizon) {
+  ctx.fillStyle = 'rgb(255 228 171)';
+  for (let i = 0; i < 260; i++) {
+    const d = random(i + 2);
+    const x = center + (random(i + 401) - .5) * (80 + 210*d) + 5*sin(t + i);
+    const y = horizon + d*174 + 2*sin(x*.07 + t*3);
+    ctx.globalAlpha = .82 * Math.max(0, sin(t*4 + i*.45 + d*10))**5;
+    ctx.fillRect(x, y, 1 + random(i+207)*(2 + d*12), .6 + d*1.4);
   }
-  for(let d=0;d<3;d++){
-    const a=[[0,520]];
-    for(let i=-24;i<=1320;i+=10){
-      const y=394+d*25+sin(i/126+d*5)*31+sin(i/47+d)*13+rand(i)*6;
-      a.push([i,Math.min(464,y+Math.exp(-(((i-840)/175)**2))*84)]);
-    }
-    poly(['#b87976','#855f70','#574f68'][d],...a,[1320,520]);
+  ctx.globalAlpha = 1;
+}
+function beacon(t) {
+  const progress = Math.min(1, Math.max(0, (t-6.85)/.55));
+  const light = ctx.createRadialGradient(1060,239,2,1060,239,94);
+  light.addColorStop(0,'rgb(255 250 211 / .9)');
+  light.addColorStop(.22,'rgb(255 184 90 / .5)');
+  light.addColorStop(1,'transparent');
+  ctx.globalAlpha = progress * (.75 + .16*cos(t*4));
+  ctx.fillStyle = light;
+  ctx.fillRect(960,139,200,200);
+  ctx.save();
+  ctx.translate(1060,239);
+  ctx.rotate(.12*sin((t-7.45)*1.7));
+  const ray = ctx.createLinearGradient(0,0,-920,0);
+  ray.addColorStop(0,'rgb(255 235 185 / .54)');
+  ray.addColorStop(1,'transparent');
+  ctx.fillStyle = ray;
+  ctx.beginPath();
+  ctx.moveTo(0,-4); ctx.lineTo(-920,-45); ctx.lineTo(-920,66); ctx.lineTo(0,4);
+  ctx.fill(); ctx.restore();
+  ctx.globalAlpha = 1;
+}
+window.__ready = false;
+window.renderFrame = t => {
+  ctx.setTransform(canvas.width / 1280,0,0,canvas.height / 720,0,0);
+  const index = t<2 ? 0 : t<4 ? 1 : t<6 ? 2 : 3;
+  ctx.drawImage(frames[index],0,0,1280,720);
+  if (index === 0) glitter(t, 256, 193);
+  if (index === 1) glitter(t, 150, 52);
+  if (index === 3) { glitter(t, 507, 430); beacon(t); }
+  // 逆光里的水雾
+  ctx.fillStyle = 'rgb(255 227 179)';
+  for (let i=0; i<48; i++) {
+    const x = (random(i)*1560 - t*24 + 1560)%1560;
+    const y = random(i+73)*720 + 10*sin(t + i);
+    ctx.globalAlpha = .17 * (1 + cos(i + t*2));
+    ctx.beginPath(); ctx.arc(x,y,random(i+155)*1.8,0,2*PI); ctx.fill();
   }
-  rect(grad(452,720,'#886477','#4f566e','#243652'),0,452,1280,285);
-  for(let i=0;i<1550;i++){
-    const y=453+rand(i)*272,dx=rand(i+444)*1320+sin(i+t*1.05)*15;
-    const w=2+rand(i+63)**3*55*(y-360)/260;
-    rect(Math.abs(dx-sun)<rand(i+2)*(y-248)*.53?'#ffd588aa':i%2?'#ffb68047':'#242e4f57',dx,y,w,.8+(y-450)/156);
-  }
-  g.save();g.translate(947-t*27,492+sin(t*3)*2);g.rotate(.04*sin(t*2));
-  poly('#162c41',[-44,-7],[34,-5],[22,3],[-32,3]);
-  rect('#30354a',-3,-84,2,79);
-  poly('#fff1c7',[-6,-83],[-40,-11],[-6,-15]);
-  poly('#ffbe81',[0,-70],[26,-10],[0,-14]);g.restore();
-  for(let i=0;i<8;i++) {
-    const h=sin(t*4+i)*7,x=1210-i*30-42*t,y=130+sin(i*1.4)*37+sin(t+i)*8;
-    poly('#31334b',[x-12,y-h],[x,y-1],[x+11,y-h],[x,y+3]);
-  }
-  poly('#263449',[0,378],[126,392],[293,416],[391,421],[446,492],[517,507],[552,579],[654,639],[702,720],[0,720]);
-  for(let i=0;i<65;i++){
-    const x=i*9,y=392+Math.pow(x/575,3)*222+rand(i)*23;
-    poly(i%2?'#182b3f':'#203248',[x-61,y+4],[x,y],[x+27,y+15],[x+63,739],[x-71,730]);
-  }
-  // 板岩屋顶、灯室和面向夕阳的一侧。
-  rect('#814858',179,359,124,55);rect('#ffb975',241,360,56,58);
-  poly('#29304a',[147,362],[187,326],[257,326],[296,361]);
-  poly('#fdc792',[236,363],[259,331],[297,363]);rect('#423144',253,372,19,42);
-  poly('#db9272',[274,427],[297,207],[339,207],[356,427]);
-  poly('#ffdaad',[325,422],[323,207],[338,207],[356,425]);
-  poly('#784659',[274,427],[297,207],[310,207],[299,426]);
-  for(const y of [245,327]){
-    poly('#97404c',[292-(y-245)*.1,y],[342+(y-245)*.08,y],[345+(y-245)*.08,y+24],[289-(y-245)*.1,y+24]);
-  }
-  rect('#332e41',285,202,65,11);rect('#382f42',292,165,51,38);
-  rect('#ffce77',300,170,36,27);rect('#482e46',316,167,4,31);
-  poly('#253248',[281,166],[318,138],[355,166]);rect('#1e293d',316,120,3,27);
-  const sweep=Math.pow(Math.max(0,cos(t*2.02)),3);
-  poly('rgba(255,228,160,'+(.04+.26*sweep)+')',[321,183],[1280,100+sin(t*2)*130],[1280,300+sin(t*2)*130]);
-  glow(320,183,106,'rgba(255,197,88,'+(.33+.64*sweep)+')');
-  dot('#fffad3',321,183,5+3*sweep);g.restore();
+  ctx.globalAlpha = 1;
 };
-window.renderFrame(0);window.__ready=true;
+Promise.all(frames.map(image => image.decode())).then(() => {
+  window.renderFrame(0);
+  window.__ready = true;
+});
 </script>

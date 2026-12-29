@@ -6,6 +6,8 @@ import {
 } from '@phosphor-icons/react';
 import type { AgentInfo, Project, SyncPlan, Version } from '../../../shared/desktop.ts';
 import { INLINE_REVEAL_VARIANTS } from '../lib/motion.ts';
+import { useShortcuts } from '../lib/shortcuts.ts';
+import crewStyles from '../features/crew/Crew.module.css';
 import type { Common } from './model.ts';
 import { agents, kinds, linked, running, selected, stages, stamp } from './model.ts';
 import { Dialog, DialogCloseButton, IconButton, when } from './ui.tsx';
@@ -35,7 +37,9 @@ export function TeamPanel({ project: p, patch, agents: available }: Common & { a
       <h3>制作班底</h3>
       <small>{p.team.length} 名成员</small>
     </div>
-    <p className="dd-help">星标成员默认接单。交办时可单选沟通，或多选并行各做一版。</p>
+    <p className="dd-help">{p.team.length > 1
+      ? '剧组协作时，星标主创按需分工，汇总后交回一版。单独交办和并行比稿可在导演手记中选择。'
+      : '当前默认单独交办。加入更多成员后，新交办默认由星标主创组织协作。'}</p>
 
     <div className="dd-team-list">
       {Object.entries(agents).map(([id, name]) => {
@@ -44,15 +48,16 @@ export function TeamPanel({ project: p, patch, agents: available }: Common & { a
         const info = available.find(a => a.id === id);
         const online = !!info?.available;
         return <div key={id} className={'dd-member' + (member ? ' joined' : '')}>
-          <div className="dd-member-head">
+          <div className={`dd-member-head ${crewStyles.member}`}>
             <span className={'dd-dot ' + (online ? 'ok' : 'off')} title={info?.version || info?.error || (online ? '已检测到' : '未检测到')} />
             <b>{name}</b>
+            {index === 0 && <span className="dd-pill">主创</span>}
             {info?.available ? (
               <span className="dd-pill ok"><Check size={11} weight="bold" aria-hidden="true" />已就绪</span>
             ) : info ? (
               <span className="dd-pill muted">未检测到</span>
             ) : null}
-            {member && <IconButton className="dd-star-btn" title={index === 0 ? '主创 Agent' : '设为主创 Agent'} aria-pressed={index === 0}
+            {member && <IconButton className="dd-star-btn" title={index === 0 ? name + ' 是主创' : '设 ' + name + ' 为主创'} aria-pressed={index === 0}
               onClick={() => index > 0 && patch({ team: [member, ...p.team.filter(m => m !== member)] })}>
               <Star weight={index === 0 ? 'fill' : 'regular'} />
             </IconButton>}
@@ -76,6 +81,7 @@ export function TeamPanel({ project: p, patch, agents: available }: Common & { a
 
     <hr />
     <h3>自主程度</h3>
+    <p className="dd-help">出现重大分歧时始终由你拍板。你可以随时叫停，采用和写回都需由你操作。</p>
     <div className="dd-autonomy">{(Object.keys(autonomy) as Project['autonomy'][]).map(k =>
       <button key={k} aria-pressed={p.autonomy === k} onClick={() => patch({ autonomy: k })}>
         <span><b>{autonomy[k][0]}</b><small>{autonomy[k][1]}</small></span>
@@ -111,6 +117,9 @@ export function Versions({ project: p, run, patch, version, compare, watch, pair
   adopt: (v: Version) => void; revise: (versions: Version[]) => void;
 }) {
   const stageIdx = stageOrder.indexOf(p.stage);
+  const { label } = useShortcuts();
+  const switchKeys = [label('compare-a') && label('compare-a') + ' 看 A', label('compare-b') && label('compare-b') + ' 看 B',
+    label('peek') && '按住 ' + label('peek') + ' 暂看 B'].filter(Boolean);
   const previewBusy = p.jobs.some(j => j.type === 'preview' && running(j));
 
   return <>
@@ -147,7 +156,7 @@ export function Versions({ project: p, run, patch, version, compare, watch, pair
             <div><i className="dd-ab-dot a">A</i><span title={version.label}>{version.label}</span></div>
             <div><i className="dd-ab-dot b">B</i><span title={compare.label}>{compare.label}</span></div>
           </div>
-          <small>按 1 / 2 切换，按住 Q 暂看 B。全程沿用 A 的时钟与声音。</small>
+          <small>{switchKeys.length > 0 && switchKeys.join('，') + '。'}全程沿用 A 的时钟与声音。</small>
           <div className="dd-row">
             <button onClick={() => watch(compare)}><ArrowsLeftRight />交换 A / B</button>
             <button onClick={() => revise([version, compare])}>两版都退回</button>

@@ -75,12 +75,15 @@ export function Stem({ engine, track, asset, url, speed, primary, onError, onLen
   return <audio src={url} ref={ref} crossOrigin="anonymous" preload="auto" />;
 }
 
-/** Decode just the selected original at a reduced sample rate. Playback never waits for the graph. */
+const peaks = new Map<string, number[]>();
+const empty: number[] = [];
+
+/** The title and timeline share one overview. Keep only peaks, never the decoded PCM or a video. */
 export function usePeaks(url?: string, seconds?: number) {
-  const [bars, setBars] = useState<number[]>([]);
+  const [result, setResult] = useState<{ url: string; bars: number[] }>();
+  const source = seconds && seconds > 30 * 60 ? undefined : url;
   useEffect(() => {
-    setBars([]);
-    if (!url || (seconds && seconds > 30 * 60)) return;
+    if (!source || peaks.has(source)) return;
     const controller = new AbortController();
     const signal = controller.signal;
     async function load(source: string) {
@@ -92,10 +95,14 @@ export function usePeaks(url?: string, seconds?: number) {
       const buffer = await decoder.decodeAudioData(data);
       if (signal.aborted) return;
       const channels = Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i));
-      setBars(waveform(channels, 200));
+      const bars = waveform(channels, 1280);
+      if (peaks.size >= 16) peaks.delete(peaks.keys().next().value!);
+      peaks.set(source, bars);
+      setResult({ url: source, bars });
     }
-    void load(url).catch(() => { /* A missing overview doesn't prevent the native audio stream from playing. */ });
+    void load(source).catch(() => { /* A missing overview doesn't prevent the native audio stream from playing. */ });
     return () => controller.abort();
-  }, [url, seconds]);
-  return bars;
+  }, [source]);
+  if (!source) return empty;
+  return result?.url === source ? result.bars : peaks.get(source) ?? empty;
 }
