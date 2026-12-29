@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { AnimatePresence, LayoutGroup, motion, useIsPresent } from 'motion/react';
 import {
-  CircleNotch, FileAudio, FilmStrip, Headphones, ImageSquare, Link, Microphone, Plus,
+  Check, CircleNotch, FileAudio, FilmStrip, Headphones, ImageSquare, Link, Microphone, Plus,
   SlidersHorizontal, SpeakerHigh, SpeakerSlash, Trash, WarningCircle, Waveform, X,
 } from '@phosphor-icons/react';
 import type { Asset, Project, Track, TrackKind } from '../../../shared/desktop.ts';
@@ -64,6 +64,7 @@ function LocalSound({ project, update, close, added }: Pick<Common, 'project' | 
           <div className="da-presets" role="group" aria-label="声音预设">
             {(Object.keys(effects) as (keyof typeof effects)[]).map(name =>
               <button type="button" key={name} aria-pressed={preset === name} onClick={() => select(name)}>
+                {preset === name && <Check aria-hidden="true" weight="bold" />}
                 <b>{name}</b>
                 <small>{tracks[effects[name]]}</small>
               </button>)}
@@ -291,7 +292,7 @@ export function AudioPanel({ project, patch, run, update, pause }: Common & { pa
           : 0;
 
         return <div key={track.id} className={'da-strip kind-' + track.kind + (track.muted ? ' muted' : '')}>
-          <div className="dd-between">
+          <div className="dd-between da-strip-head">
             <select aria-label="音轨用途" className="da-kind-select" value={track.kind}
               onChange={e => set({ kind: e.currentTarget.value as TrackKind })}>
               {Object.entries(tracks).map(([id, label]) => <option value={id} key={id}>{label}</option>)}

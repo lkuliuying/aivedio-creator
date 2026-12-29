@@ -33,13 +33,15 @@ export function TeamPanel({ project: p, patch, agents: available }: Common & { a
   const [adding, toggle] = useState(false);
 
   return <>
-    <div className="dd-between">
-      <h3>制作班底</h3>
-      <small>{p.team.length} 名成员</small>
+    <div className="dd-panel-intro">
+      <div className="dd-between">
+        <h3>制作班底</h3>
+        <small className="dd-panel-count">{p.team.length} 名成员</small>
+      </div>
+      <p className="dd-help">{p.team.length > 1
+        ? '剧组协作时，星标主创按需分工，汇总后交回一版。单独交办和并行比稿可在导演手记中选择。'
+        : '当前默认单独交办。加入更多成员后，新交办默认由星标主创组织协作。'}</p>
     </div>
-    <p className="dd-help">{p.team.length > 1
-      ? '剧组协作时，星标主创按需分工，汇总后交回一版。单独交办和并行比稿可在导演手记中选择。'
-      : '当前默认单独交办。加入更多成员后，新交办默认由星标主创组织协作。'}</p>
 
     <div className="dd-team-list">
       {Object.entries(agents).map(([id, name]) => {
@@ -80,8 +82,10 @@ export function TeamPanel({ project: p, patch, agents: available }: Common & { a
     </div>
 
     <hr />
-    <h3>自主程度</h3>
-    <p className="dd-help">出现重大分歧时始终由你拍板。你可以随时叫停，采用和写回都需由你操作。</p>
+    <div className="dd-panel-intro">
+      <h3>自主程度</h3>
+      <p className="dd-help">出现重大分歧时始终由你拍板。你可以随时叫停，采用和写回都需由你操作。</p>
+    </div>
     <div className="dd-autonomy">{(Object.keys(autonomy) as Project['autonomy'][]).map(k =>
       <button key={k} aria-pressed={p.autonomy === k} onClick={() => patch({ autonomy: k })}>
         <span><b>{autonomy[k][0]}</b><small>{autonomy[k][1]}</small></span>
@@ -90,11 +94,13 @@ export function TeamPanel({ project: p, patch, agents: available }: Common & { a
     </div>
 
     <hr />
-    <div className="dd-between">
-      <h3>此作品的素材授权</h3>
-      <IconButton title="登记授权" aria-pressed={adding} onClick={() => toggle(!adding)}><Plus /></IconButton>
+    <div className="dd-panel-intro">
+      <div className="dd-between">
+        <h3>此作品的素材授权</h3>
+        <IconButton title="登记授权" aria-pressed={adding} onClick={() => toggle(!adding)}><Plus /></IconButton>
+      </div>
+      <p className="dd-help">仅登记你同意额外在线服务接收的素材类型。登记不会自动上传文件或启用未验证工具。</p>
     </div>
-    <p className="dd-help">仅登记你同意额外在线服务接收的素材类型。登记不会自动上传文件或启用未验证工具。</p>
     {adding && <form className="dd-grant" onSubmit={async e => {
       e.preventDefault();
       const next = { service: service.trim(), category: category.trim() };
@@ -125,7 +131,7 @@ export function Versions({ project: p, run, patch, version, compare, watch, pair
   return <>
     <div className="dd-between">
       <h3>画面版本</h3>
-      <small>{p.versions.length} 个版本</small>
+      <small className="dd-panel-count">{p.versions.length} 个版本</small>
     </div>
     <div className="dd-ver-actions">
       <button disabled={previewBusy} onClick={() => run(() => studio.preview(p.id), '预览任务已交给后台')}>
@@ -204,7 +210,8 @@ export function Versions({ project: p, run, patch, version, compare, watch, pair
       </div>
       <div className="dd-pipeline" aria-label="制作阶段进度">
         {stageOrder.map((st, idx) => (
-          <div key={st} className={'dd-pipe-step' + (idx < stageIdx ? ' passed' : idx === stageIdx ? ' current' : '')}>
+          <div key={st} aria-current={idx === stageIdx ? 'step' : undefined}
+            className={'dd-pipe-step' + (idx < stageIdx ? ' passed' : idx === stageIdx ? ' current' : '')}>
             <div className="dd-pipe-bar" />
             <span>{idx < stageIdx && <Check size={11} weight="bold" aria-hidden="true" />}{stages[st]}</span>
           </div>
@@ -276,7 +283,7 @@ export function SyncDialog({ project: p, close, run }: Common & Close) {
     <div className="dd-form">
       <p className="dd-path">{p.source}</p>
       {restore ? <p className="dd-help">将还原上次写回前的文件，并撤销当时新增的文件。若写回后原目录又有手动修改，恢复会自动暂停以防覆盖。</p> : <>
-        <div className="dd-between">
+        <div className="dd-between dd-sync-version">
           <h3>当前采用版本</h3>
           <span className="dd-pill ok">{version?.label ?? '尚未采用画面版本'}</span>
         </div>

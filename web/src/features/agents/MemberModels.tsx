@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowCounterClockwise } from '@phosphor-icons/react';
+import { ArrowCounterClockwise, CaretDown } from '@phosphor-icons/react';
 import {
   EFFORT_LABELS, type AgentDefaults, type AgentInfo, type AppSettings, type Project, type ReasoningEffort,
 } from '../../../../shared/desktop.ts';
@@ -69,7 +69,7 @@ export function ModelFields({
           onChange={onDraft} onCommit={raw => commit(raw)}
         />
       </div>
-      <label>
+      <label className={styles.effort}>
         {onRetryDetect && <span>思考强度</span>}
         <select
           aria-label={agent.name + ' 思考强度'}
@@ -81,6 +81,7 @@ export function ModelFields({
             <option key={level} value={level}>{ungraded && !shown.error ? (unknown ? '未探测' : '不分级') : EFFORT_LABELS[level]}</option>
           ))}
         </select>
+        <CaretDown size={12} aria-hidden="true" />
       </label>
       {invalid ? <span role="alert" className={styles.error}>{invalid}</span>
         : draft === undefined && unknown && <span className={styles.hint}>未在清单中找到，将按原 ID 调用。</span>}

@@ -7,11 +7,14 @@
     "npm test",
     "npm run desktop:build"
   ],
-  "viewports": ["1280x800", "1920x1080"],
+  "viewports": ["940x590", "1280x800", "1480x930", "1920x1080"],
   "invariants": [
     "zero_console_and_page_errors",
     "mcp_render_still_returns_real_image_payload",
     "no_main_thread_deadloop_in_preview",
-    "user_mcp_config_untouched"
+    "user_mcp_config_untouched",
+    "review_video_node_and_time_survive_layout_changes",
+    "review_track_boundaries_within_one_pixel",
+    "review_no_horizontal_overflow_and_model_popup_inside_inspector"
   ]
 }

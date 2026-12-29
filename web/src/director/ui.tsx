@@ -79,6 +79,7 @@ export function Dialog({ title, subtitle, children, close, wide, busy, className
       data-closing={closing ? 'true' : undefined}
       inert={closing || undefined}
       aria-labelledby={id}
+      aria-describedby={subtitle ? id + '-subtitle' : undefined}
       onCancel={(event) => { event.preventDefault(); requestClose(); }}
       onClick={(event) => { if (event.target === ref.current) requestClose(); }}
     >
@@ -86,7 +87,7 @@ export function Dialog({ title, subtitle, children, close, wide, busy, className
         <header>
           <div className="dd-dialog-head">
             <h2 id={id}>{title}</h2>
-            {subtitle && <small>{subtitle}</small>}
+            {subtitle && <small id={id + '-subtitle'}>{subtitle}</small>}
           </div>
           <IconButton title="关闭" onClick={requestClose} disabled={busy}><X /></IconButton>
         </header>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft, ArrowRight, Check, FileText, FilmStrip, FolderOpen, Lightbulb,
+  ArrowLeft, ArrowRight, CaretDown, FileText, FilmStrip, FolderOpen, Lightbulb,
   Microphone, MusicNotes, PencilSimple, Waveform,
 } from '@phosphor-icons/react';
 import type { Kind, Project } from '../../../../shared/desktop.ts';
@@ -38,11 +38,14 @@ function SaveLocation({ root, directory, change, run }: {
   }
   return (
     <div className={styles.location}>
-      <button type="button" aria-expanded={expanded} onClick={() => expand(!expanded)} title={path}>
-        <FolderOpen /><span>{directory ? basename(directory) : '默认作品库'}</span>
-      </button>
-      <button type="button" onClick={chooseDirectory}>更改</button>
-      {directory && <button type="button" onClick={() => change()}>默认</button>}
+      保存位置
+      <div className={styles.directory}>
+        <button type="button" aria-expanded={expanded} onClick={() => expand(!expanded)} title={path}>
+          <FolderOpen /><span>{directory ? basename(directory) : '默认作品库'}</span><CaretDown />
+        </button>
+        <button type="button" onClick={chooseDirectory}>更改</button>
+        {directory && <button type="button" onClick={() => change()}>默认</button>}
+      </div>
       {expanded && <div className={styles.path} tabIndex={0} title={path}>{path}</div>}
     </div>
   );
@@ -116,7 +119,7 @@ export function Create({ initial, initialBrief = '', worksRoot, open, close, run
                 : <button type="button" onClick={() => { remember(kind); choose('linked'); }}><FolderOpen />导入已有作品</button>}
             </div>
           </nav>
-          <div className={styles.paper}>
+          <div className={styles.panel}>
             <h3>{headings[kind]}</h3>
             <div className={styles.content}>
               {(importing || audio) && (
@@ -131,15 +134,15 @@ export function Create({ initial, initialBrief = '', worksRoot, open, close, run
                 </button>
               )}
               {link && (
-                <div className={styles.modes} role="group" aria-label="选择加入方式">
-                  <button type="button" aria-pressed={!copy} onClick={() => setCopy(false)}>
-                    <b>{!copy && <Check />}关联原目录</b>
+                <div className={styles.modes} role="radiogroup" aria-label="选择加入方式">
+                  <label>
+                    <b><input type="radio" name="join" checked={!copy} onChange={() => setCopy(false)} />关联原目录</b>
                     <small>新版本保存在本机工作区，采用和导出不会自动写回原工程。</small>
-                  </button>
-                  <button type="button" aria-pressed={copy} onClick={() => setCopy(true)}>
-                    <b>{copy && <Check />}复制为新作</b>
+                  </label>
+                  <label>
+                    <b><input type="radio" name="join" checked={copy} onChange={() => setCopy(true)} />复制为新作</b>
                     <small>复制到独立工作区自由实验，修改完全不影响原目录。</small>
-                  </button>
+                  </label>
                 </div>
               )}
               {info && (
@@ -154,14 +157,13 @@ export function Create({ initial, initialBrief = '', worksRoot, open, close, run
                   onChange={event => update({ title: event.target.value })}
                   onBlur={() => { if (!title?.trim() && title !== undefined) update({ title: undefined }); }}
                   placeholder={link ? '使用工程中的作品名称' : '自动取名，也可直接填写'} />
-                <PencilSimple />
               </label>
               {worksRoot && <SaveLocation root={worksRoot} directory={saveDir} change={setSaveDir} run={run} />}
             </div>
             <footer>
               <DialogCloseButton>取消</DialogCloseButton>
               <button type="submit" disabled={!valid || busy}>
-                {busy ? '正在准备…' : importing ? '加入作品库' : '创建并进入工作台'}<ArrowRight />
+                {busy ? '正在准备…' : importing ? '加入作品库' : '创建并进入工作台'}
               </button>
             </footer>
           </div>

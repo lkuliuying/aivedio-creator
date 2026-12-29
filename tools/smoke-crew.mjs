@@ -77,7 +77,7 @@ export async function exerciseCrew(page, snap) {
   await open();
   assert.match(await picker.textContent(), /剧组协作.*Codex/);
   assert.equal(await button('讨论', workModes).getAttribute('aria-pressed'), 'true');
-  await button('成员模型', composer).click();
+  await button('交办方式与成员', composer).click();
   const model = page.getByLabel('Codex 模型', { exact:true });
   await model.fill('smoke-codex');
   await model.press('Tab');
@@ -249,7 +249,7 @@ export async function exerciseCrew(page, snap) {
   await page.waitForTimeout(250);
   await checkDecision('crew-decision-small');
   await page.setViewportSize(original);
-  for (const [id, name] of [['daylight','日光纸白'],['darkroom','深邃暗房'],['studio-slate','暖炭审片台']]) {
+  for (const [id, name] of [['daylight','清朗白'],['darkroom','深邃暗房'],['studio-slate','专业暗']]) {
     await page.keyboard.press('Control+k');
     await page.getByRole('option', { name:new RegExp('切换为' + name) }).click();
     await page.waitForFunction(id => document.documentElement.dataset.theme === id, id, { timeout:4000 });

@@ -4,8 +4,8 @@ import {
 } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import {
-  ArrowsIn, ArrowsOutSimple, Camera, CaretLeft, CaretRight, ChatText, Columns, FilmSlate, Pause, Play, Repeat,
-  SelectionPlus, SkipBack, SkipForward, SpeakerHigh, SpeakerSlash, SquareHalf, Waveform, X,
+  ArrowsIn, ArrowsOutSimple, Camera, CaretLeft, CaretRight, Columns, FilmSlate, Pause, Play, Repeat,
+  SelectionPlus, SkipBack, SkipForward, SpeakerHigh, SpeakerSlash, SquareHalf, X,
 } from '@phosphor-icons/react';
 import type { Mark, Project, Version } from '../../../shared/desktop.ts';
 import { PlaybackEngine } from '../engine/PlaybackEngine.ts';
@@ -16,13 +16,13 @@ import { isShortcutBlocked } from '../lib/shortcutScope.ts';
 import { useShortcuts } from '../lib/shortcuts.ts';
 import { ReviewTimeline } from '../features/player/ReviewTimeline.tsx';
 import { timecode } from '../features/player/timeScale.ts';
-import { currentShot, kinds, message, running, tracks as trackNames } from './model.ts';
+import { currentShot, kinds, message, running } from './model.ts';
 import {
   containRect, follow, onFrame, rectangle, resolveCaptureTarget, resolveVersionSeek,
   type CaptureViewMode, type Point, type Rect, type VersionSeek,
 } from './playback.ts';
 import { resumeMix, Stem, usePeaks } from './playerAudio.tsx';
-import { IconButton } from './ui.tsx';
+import { IconButton, ordinal } from './ui.tsx';
 import './player.css';
 
 export type PlayerHandle = {
@@ -83,8 +83,6 @@ function TitleFrame({ project, audio, progress, bars }: { project: Project; audi
     finally { setBusy(false); }
   };
   return <div className="dp-title">
-    <div aria-hidden className="dp-lights" />
-    <div aria-hidden className="dp-gate-corners" />
     <div className="dp-opening">
       <span>{kinds[project.kind]}</span>
       <h2>{project.title}</h2>
@@ -123,8 +121,7 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
     : Math.max(0, ...stems.map(({ track, asset }) => track.start + (lengths[asset.id] || asset.duration || 0)));
   const audioSource = original?.url ?? (!tracks.length && version?.hasAudio ? source : undefined);
   const audioLength = original ? lengths[original.asset.id] || original.asset.duration || duration : duration;
-  const audioLabel = original ? trackNames[original.track.kind] + '  ' + original.asset.name :
-    audioSource ? '片中原声' : '无独立音轨';
+  const audioLabel = original?.asset.name ?? (audioSource ? '片中原声' : '无独立音轨');
   const peaks = usePeaks(audioSource, audioLength);
   const titlePeaks = useMemo(() => peaks.filter((_, i) => i % 8 === 0), [peaks]);
   const fps = version?.fps || 30;
@@ -527,66 +524,68 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
     (source || project.jobs.findLast(j => j.type === 'preview')?.status !== 'error');
   const { shots: timelineShots } = currentShot(project, version, time);
   const pending = armed && !draw && '框选批注模式 · 在画面上拖动框出区域，Esc 取消';
-  const labels = viewed !== 'single' && other;
   const overlay = immersive && idle && !armed;
 
   return <div className={'dp-player' + (board ? ' board' : '') + (immersive ? ' cinema' : '') + (compact ? ' compact' : '') + (overlay ? ' idle' : '')}
     onPointerMove={wake} onPointerDown={wake} onFocus={wake} onPointerCancel={releaseDrag}>
     {stems.map(stem => <Stem key={stem.track.id + stem.asset.id} {...stem} primary={!version && original === stem} engine={engine}
       speed={speed} onError={setError} onLength={onLength} />)}
-    <div className={'dp-screen ' + viewed}>
-      {!version && !waiting && <TitleFrame project={project} audio={original?.url} bars={titlePeaks} progress={duration ? time / duration : 0} />}
-      {waiting && <div className="dp-waiting">
-        <img src={poster} alt="所选示例静帧" />
-        <span role="status">{source ? '正在加载画面…' : '正在生成预览…'}</span>
-      </div>}
-      {version && <div className="dp-cell first">
-        <div className={'dp-image' + (armed ? ' marking' : '')}
-          style={{ aspectRatio: String(ratio), width: 'min(100cqw, ' + ratio * 100 + 'cqh)' }}
-          onPointerDown={startMark} onPointerUp={finishMark}
-          onPointerMove={e => { if (drag.current?.type === 'mark') setDraw(rectangle(drag.current.from, point(e))); }}>
-          <video key={version.id} ref={primary} src={source} poster={poster} playsInline preload="auto" aria-label={version.label} />
-          {!board && viewed === 'single' && box && <span className="dp-rect" data-drawing={!!draw} style={bounds(box)}>
-            {!draw && <span className="dp-rect-tag" style={{ [box.y < .12 ? 'top' : 'bottom']: 'calc(100% + 6px)',
-              [box.x > .8 ? 'right' : 'left']: 0 }}>
-              <ChatText size={14} weight="fill" />{markIndex >= 0 ? String(markIndex + 1).padStart(2, '0') : '批注'}
+    <div className="dp-stage">
+      <div className={'dp-screen ' + viewed} style={{ '--dp-ratio': viewed === 'split' ? ratio * 2 : ratio } as CSSProperties}>
+        {!version && !waiting && <TitleFrame project={project} audio={original?.url} bars={titlePeaks} progress={duration ? time / duration : 0} />}
+        {waiting && <div className="dp-waiting">
+          <img src={poster} alt="所选示例静帧" />
+          <span role="status">{source ? '正在加载画面…' : '正在生成预览…'}</span>
+        </div>}
+        {version && <div className="dp-cell first">
+          <div className={'dp-image' + (armed ? ' marking' : '')}
+            style={{ aspectRatio: String(ratio), width: 'min(100cqw, ' + ratio * 100 + 'cqh)' }}
+            onPointerDown={startMark} onPointerUp={finishMark}
+            onPointerMove={e => { if (drag.current?.type === 'mark') setDraw(rectangle(drag.current.from, point(e))); }}>
+            <video key={version.id} ref={primary} src={source} poster={poster} playsInline preload="auto" aria-label={version.label} />
+            {!board && viewed === 'single' && box && <span className="dp-rect" data-drawing={!!draw} style={bounds(box)}>
+              {!draw && <span className="dp-rect-tag" style={{ [box.y < .12 ? 'top' : 'bottom']: 'calc(100% + 4px)',
+                [box.x > .8 ? 'right' : 'left']: 0 }}>
+                {ordinal(markIndex >= 0 ? markIndex : marks.length)} · 批注
+              </span>}
             </span>}
+          </div>
+        </div>}
+        {other && <div className="dp-cell second" style={{ clipPath: viewed === 'wipe' ? 'inset(0 0 0 ' + pct(divider) + ')' : '' }}>
+          <video ref={secondary} src={otherSource} muted playsInline preload="auto" aria-label={other.label}
+            onLoadedMetadata={e => onLength(other.id, e.currentTarget.duration)}
+            onError={() => setError('对照版本无法播放，请检查源文件。')} />
+          {beyond && <div className="dp-end">对照版本已结束</div>}
+        </div>}
+        {viewed === 'wipe' && <div className="dp-divider" data-dragging={wiping ? 'true' : undefined} style={{ left: pct(divider) }}
+          onPointerDown={e => { drag.current = { type: 'wipe' }; setWiping(true); e.currentTarget.setPointerCapture(e.pointerId); }}
+          onPointerMove={e => {
+            if (drag.current?.type !== 'wipe') return;
+            const rect = e.currentTarget.parentElement!.getBoundingClientRect();
+            setDivider(clamp((e.clientX - rect.left) / rect.width, 0, 1));
+          }} onPointerUp={releaseDrag}><span><CaretLeft weight="bold" /><CaretRight weight="bold" /></span></div>}
+        {other && <div className="dp-labels">
+          {viewed !== 'other' && <span className="dp-tag-a">A · {version?.label}</span>}
+          {viewed !== 'single' && <span className="dp-tag-b">
+            <span>B · {other.label}{short && ' · 至 ' + fmtTime2(otherDuration)}</span>（声音 A）
           </span>}
-        </div>
-      </div>}
-      {other && <div className="dp-cell second" style={{ clipPath: viewed === 'wipe' ? 'inset(0 0 0 ' + pct(divider) + ')' : '' }}>
-        <video ref={secondary} src={otherSource} muted playsInline preload="auto" aria-label={other.label}
-          onLoadedMetadata={e => onLength(other.id, e.currentTarget.duration)}
-          onError={() => setError('对照版本无法播放，请检查源文件。')} />
-        {beyond && <div className="dp-end">对照版本已结束</div>}
-      </div>}
-      {viewed === 'wipe' && <div className="dp-divider" data-dragging={wiping ? 'true' : undefined} style={{ left: pct(divider) }}
-        onPointerDown={e => { drag.current = { type: 'wipe' }; setWiping(true); e.currentTarget.setPointerCapture(e.pointerId); }}
-        onPointerMove={e => {
-          if (drag.current?.type !== 'wipe') return;
-          const rect = e.currentTarget.parentElement!.getBoundingClientRect();
-          setDivider(clamp((e.clientX - rect.left) / rect.width, 0, 1));
-        }} onPointerUp={releaseDrag}><span><CaretLeft weight="bold" /><CaretRight weight="bold" /></span></div>}
-      {labels && <div className="dp-labels">
-        {viewed !== 'other' && <span className="dp-tag-a"><i>A</i>{version?.label}</span>}
-        <span className="dp-tag-b"><i>B</i>{other.label}{short && ' · 至 ' + fmtTime2(otherDuration)}</span>
-        <span className="dp-audio-source">{viewed === 'other' ? '画面 B · 声音 A' : '画面 A/B · 声音 A'}</span>
-      </div>}
-      <AnimatePresence>
-        {(error || tip || pending) && (
-          <motion.div
-            key={error ? 'error' : tip ? 'tip' : 'pending'}
-            role="status"
-            className={'dp-toast' + (error ? ' error' : '')}
-            initial={{ opacity: 0, y: 6, x: '-50%', scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, x: '-50%', scale: 1 }}
-            exit={{ opacity: 0, y: 4, x: '-50%', scale: 0.97 }}
-            transition={{ duration: 0.18, ease: UI_EASE_OUT }}
-          >
-            {error || tip || pending}{error && <button title="关闭提示" onClick={() => setError('')}><X /></button>}
-          </motion.div>
-        )}
-      </AnimatePresence>
+        </div>}
+        <AnimatePresence>
+          {(error || tip || pending) && (
+            <motion.div
+              key={error ? 'error' : tip ? 'tip' : 'pending'}
+              role="status"
+              className={'dp-toast' + (error ? ' error' : '')}
+              initial={{ opacity: 0, y: 6, x: '-50%', scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, x: '-50%', scale: 1 }}
+              exit={{ opacity: 0, y: 4, x: '-50%', scale: 0.97 }}
+              transition={{ duration: 0.18, ease: UI_EASE_OUT }}
+            >
+              {error || tip || pending}{error && <button title="关闭提示" onClick={() => setError('')}><X /></button>}
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
     </div>
     {(duration > 0 || version || immersive) && <div className="dp-controls" data-comparing={!!other && !board}>
       <div className="dp-tools">
@@ -618,16 +617,16 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
         </div>
         <div className="dp-transport">
           <IconButton title={shortcuts.hint(loop ? '清除循环' : '循环当前镜头', 'loop')} onClick={toggleLoop} disabled={!duration} aria-pressed={!!loop}>
-            <Repeat size={18} />
+            <Repeat />
           </IconButton>
-          <IconButton title={shortcuts.hint('上一帧', 'previous', 'previous-alt')} disabled={!duration} onClick={() => step(-1)}><SkipBack size={18} weight="fill" /></IconButton>
+          <IconButton title={shortcuts.hint('上一帧', 'previous', 'previous-alt')} disabled={!duration} onClick={() => step(-1)}><SkipBack weight="fill" /></IconButton>
           <IconButton className="dp-toggle" title={shortcuts.hint(paused ? '播放' : '暂停', 'play')} disabled={!duration} onClick={toggle}>
-            {paused ? <Play size={18} weight="fill" /> : <Pause size={18} weight="fill" />}
+            {paused ? <Play weight="fill" /> : <Pause weight="fill" />}
           </IconButton>
-          <IconButton title={shortcuts.hint('下一帧', 'next', 'next-alt')} disabled={!duration} onClick={() => step(1)}><SkipForward size={18} weight="fill" /></IconButton>
+          <IconButton title={shortcuts.hint('下一帧', 'next', 'next-alt')} disabled={!duration} onClick={() => step(1)}><SkipForward weight="fill" /></IconButton>
           <div className="dp-sound">
             <IconButton title={shortcuts.hint(volume ? '静音' : '开启声音', 'mute')} onClick={toggleMute}>
-              {volume ? <SpeakerHigh size={19} /> : <SpeakerSlash size={19} />}
+              {volume ? <SpeakerHigh /> : <SpeakerSlash />}
             </IconButton>
             <input type="range" aria-label="播放音量" min={0} max={1} step={.01} value={volume}
               style={{ '--vol': pct(volume) } as CSSProperties}
@@ -635,17 +634,16 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
           </div>
         </div>
         <div className="dp-options">
-          {board && <span className="dp-origin"><Waveform size={17} />{muted ? '静音' : audioLabel}</span>}
           <button className="dp-rate" title="切换播放速度" onClick={() => {
             const speeds = [1, 1.25, 1.5, 2, .25, .5, .75];
             setSpeed(speeds[(speeds.indexOf(speed) + 1) % speeds.length]);
           }}>{Number.isInteger(speed) ? speed.toFixed(1) : speed}×</button>
           {version && !board && <>
-            {onSnapshot && <IconButton className="dp-snap" title={shortcuts.hint('截取当前画面', 'snapshot')} onClick={onSnapshot}><Camera size={19} /></IconButton>}
-            <IconButton title={shortcuts.hint('框选批注', 'mark')} aria-pressed={armed} onClick={mark}><SelectionPlus size={19} /></IconButton>
+            {onSnapshot && <IconButton className="dp-snap" title={shortcuts.hint('截取当前画面', 'snapshot')} onClick={onSnapshot}><Camera /></IconButton>}
+            <IconButton title={shortcuts.hint('框选批注', 'mark')} aria-pressed={armed} onClick={mark}><SelectionPlus /></IconButton>
           </>}
-          {immersive && onExit && <IconButton title="退出放映　Esc" onClick={onExit}><ArrowsIn size={19} /></IconButton>}
-          {!immersive && !board && onEnterCinema && <IconButton title={shortcuts.hint('进入放映', 'cinema')} onClick={onEnterCinema}><ArrowsOutSimple size={19} /></IconButton>}
+          {immersive && onExit && <IconButton title="退出放映　Esc" onClick={onExit}><ArrowsIn /></IconButton>}
+          {!immersive && !board && onEnterCinema && <IconButton title={shortcuts.hint('进入放映', 'cinema')} onClick={onEnterCinema}><ArrowsOutSimple /></IconButton>}
         </div>
       </div>
       {duration > 0 && <ReviewTimeline engine={engine} duration={duration} fps={version?.fps} time={time}

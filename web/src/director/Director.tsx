@@ -3,11 +3,11 @@ import '../styles/product.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, LayoutGroup, MotionConfig, motion } from 'motion/react';
 import {
-  ArrowUpRight, ChatTeardropText, Check, ClockCounterClockwise, Export,
-  FilmSlate, FilmStrip, FolderOpen, GearSix, Play, WarningCircle, X,
+  ArrowUpRight, ChatTeardropText, Check, Export,
+  FilmSlate, FilmStrip, FolderOpen, Play, WarningCircle, X,
 } from '@phosphor-icons/react';
 import { BRAND_DISPLAY, BRAND_ZH } from '../../../shared/brand.ts';
-import { THEME_ORDER, THEME_SPECS } from '../../../shared/themes.ts';
+import { DEFAULT_THEME, THEME_ORDER, THEME_SPECS } from '../../../shared/themes.ts';
 import { DEFAULT_CODEX_QUOTA_POLICY, type AgentInfo, type AppSettings, type Job, type Kind, type Project } from '../../../shared/desktop.ts';
 import type { CommandItem } from '../lib/commands.ts';
 import { createShortcuts, ShortcutsContext } from '../lib/shortcuts.ts';
@@ -18,12 +18,12 @@ import crewStyles from '../features/crew/Crew.module.css';
 import { TOAST_VARIANTS, resolveEffectiveMotion } from '../lib/motion.ts';
 import { SlideThumb } from '../lib/motionUi.tsx';
 import { CommandPalette } from '../ui/CommandPalette/CommandPalette.tsx';
-import { Tooltip, TooltipProvider } from '../ui/Tooltip/Tooltip.tsx';
+import { TooltipProvider } from '../ui/Tooltip/Tooltip.tsx';
 import { Create } from '../features/library/CreateDialog.tsx';
 import { Library, type VaultFilter } from './Library.tsx';
 import { SettingsDialog, type SaveSettingsResult } from './SettingsDialog.tsx';
 import { Workspace, type ProjectSession, type WorkspaceEntry } from './Workspace.tsx';
-import { Dialog, DialogCloseButton, IconButton, Mark, when } from './ui.tsx';
+import { Dialog, DialogCloseButton, Mark, when } from './ui.tsx';
 import { jobLabel, kinds, mergeProjects, message, running, states } from './model.ts';
 import type { Run } from './model.ts';
 
@@ -33,7 +33,7 @@ const pendingDecision = (job: Job) => job.status === 'waiting' && !!job.crew?.de
 const needsAttention = (job: Job) => !pendingDecision(job) && ['error', 'interrupted', 'cancelled', 'waiting'].includes(job.status);
 
 const DEFAULT_SETTINGS: AppSettings = {
-  theme: 'studio-slate',
+  theme: DEFAULT_THEME,
   motion: 'system',
   worksRoot: '',
   externalWorks: [],
@@ -168,15 +168,15 @@ export default function Director() {
     setFocus(job && { ...job });
   }, []);
 
-  const openSample = useCallback(async (poster = shot4, shotId?: string) => {
+  const openSample = useCallback(async () => {
     if (creatingSample.current) return;
     creatingSample.current = true;
     setSampleBusy(true);
     try {
-      const p = await run(() => studio.sample(shotId));
+      const p = await run(() => studio.sample());
       if (p) {
         open(p);
-        setEntry({ poster, view: 'desk' });
+        setEntry({ poster: shot4, view: 'desk' });
       }
     } finally {
       creatingSample.current = false;
@@ -321,19 +321,24 @@ export default function Director() {
     return list;
   }, [open, openSample, project, projects, saveSettings, shortcuts]);
 
-  const tools = <>
-    <Tooltip label={decisions.length ? `后台任务中心 · ${decisions.length} 项待拍板` : '后台任务中心'}>
-      <button className={'dd-text dd-tasks-button' + (active > 0 ? ' active' : '')}
-        onClick={() => { setTaskFilter(decisions.length ? 'decision' : 'all'); show('tasks'); }} aria-label="后台任务中心">
-        {active > 0 ? <span className="dd-live-dot" aria-hidden="true" /> : <ClockCounterClockwise />}
-        <span>任务</span>
-        {decisions.length > 0 ? <b className={crewStyles.badge}>待拍板 {decisions.length}</b> : active > 0 && <b>{active}</b>}
-      </button>
-    </Tooltip>
-    {!project && <Tooltip label="设置中心" shortcut={shortcuts.label('settings')}>
-      <IconButton title="设置" onClick={() => show('settings')}><GearSix /></IconButton>
-    </Tooltip>}
-  </>;
+  const openTasks = () => {
+    setTaskFilter(decisions.length ? 'decision' : 'all');
+    show('tasks');
+  };
+  const navigation = {
+    onSettings: () => show('settings'),
+    onTasks: openTasks,
+    onOpenPalette: () => setPaletteOpen(true),
+    onToggleTheme: async () => {
+      const result = await saveSettings({ theme: settings.theme === 'daylight' ? 'studio-slate' : 'daylight' });
+      if (!result.ok) setError(result.error);
+    },
+    theme: settings.theme,
+    activeTasks: active,
+    decisions: decisions.length,
+    sessionFor: (id: string) => sessionsRef.current.get(id),
+    onReview: (p: Project, watchId?: string, view?: 'desk' | 'board') => { open(p); setEntry({ watchId, view }); },
+  };
   const close = () => show(undefined);
 
   return (
@@ -344,18 +349,17 @@ export default function Director() {
             <Library
               projects={projects}
               worksRoot={settings.worksRoot}
+              {...navigation}
+              agents={agents}
+              checking={checking}
               search={librarySearch}
               onSearchChange={setLibrarySearch}
               filter={libraryFilter}
               onFilterChange={setLibraryFilter}
               run={run}
-              tools={tools}
               open={open}
-              sessionFor={(id) => sessionsRef.current.get(id)}
               sampleBusy={sampleBusy}
               onOpenSample={openSample}
-              onReview={(p, watchId, view, startAt) => { open(p); setEntry({ watchId, view, startAt }); }}
-              onOpenPalette={() => setPaletteOpen(true)}
             />
           ) : (
             <Workspace
@@ -366,15 +370,12 @@ export default function Director() {
               projects={projects}
               settings={settings}
               entry={entry}
-              onSettings={() => show('settings')}
+              {...navigation}
               initialSession={sessionsRef.current.get(project.id)}
               onSessionChange={(next) => saveSession(project.id, next)}
               onPatchSession={patchSession}
-              selectProject={(p) => open(p)}
               createWork={(kind) => setCreateKind(kind)}
-              onOpenPalette={() => setPaletteOpen(true)}
               run={run}
-              tools={tools}
               agents={agents}
               checkingAgents={checking}
               focus={focus}
@@ -412,7 +413,7 @@ export default function Director() {
           )}
 
           {modal === 'tasks' && (
-            <Dialog title="后台任务中心" subtitle={decisions.length
+            <Dialog className="dd-task-center" title="后台任务中心" subtitle={decisions.length
               ? `${pendingByProject.size} 部作品有 ${decisions.length} 项待拍板`
               : active ? `${active} 项任务正在运行` : `共 ${jobs.length} 条任务记录`} wide close={close}>
               <div className="dd-task-toolbar">
@@ -440,7 +441,7 @@ export default function Director() {
                   </p>
                 )}
                 {visibleJobs.map(({ p, job: j }, index) => (
-                  <article key={j.id} className={'dd-task-card ' + j.status}>
+                  <article key={j.id} className={'dd-task-card ' + j.status} data-decision={pendingDecision(j)}>
                     {pendingDecision(j) && p.id !== visibleJobs[index - 1]?.p.id &&
                       <h3 className={crewStyles.group}>{p.title} · {pendingByProject.get(p.id)} 项待拍板</h3>}
                     <div className="dd-task-head">
@@ -470,7 +471,7 @@ export default function Director() {
                         onClick={() => run(() => studio.cancel(p.id, j.id))}>{j.crew ? '叫停本次协作' : '取消任务'}</button>}
                       {j.output && j.type === 'export' && j.status === 'done' && <button onClick={() => screen({ p, job: j })}><Play weight="fill" />回看成片</button>}
                       {j.output && j.status === 'done' && <button onClick={() => run(() => studio.reveal(p.id, j.id))}><FolderOpen />查看文件</button>}
-                      <button className="dd-text" onClick={() => open(p, j)}>
+                      <button className={pendingDecision(j) ? 'dd-primary' : 'dd-text'} onClick={() => open(p, j)}>
                         {pendingDecision(j) ? '去拍板' : j.versionId ? '查看版本' : j.crew ? '查看主创简报' : j.session ? '继续对话' : '回到作品'}<ArrowUpRight />
                       </button>
                     </div>

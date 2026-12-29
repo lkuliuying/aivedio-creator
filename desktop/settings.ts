@@ -2,6 +2,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import { atomicWrite, serialized } from '../server/storage.ts';
 import { parseShortcuts, restoreShortcuts } from '../shared/shortcuts.ts';
+import { DEFAULT_THEME, THEME_ORDER } from '../shared/themes.ts';
 import {
   AGENT_EFFORTS, DEFAULT_CODEX_QUOTA_POLICY, MODEL_NAME_RE, isCodexQuotaPolicy,
   type AgentDefaults, type AgentId, type AppSettings, type MotionMode, type ReasoningEffort, type ThemeId,
@@ -9,7 +10,7 @@ import {
 
 export { MODEL_NAME_RE };
 
-const THEMES = new Set<ThemeId>(['studio-slate', 'daylight', 'darkroom']);
+const THEMES = new Set(THEME_ORDER);
 const MOTIONS = new Set<MotionMode>(['system', 'standard', 'reduced']);
 const AGENT_IDS: AgentId[] = ['codex', 'claude', 'agy'];
 
@@ -54,7 +55,7 @@ export function normalizeSettings(raw: unknown, defaultWorksRoot: string): AppSe
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const theme: ThemeId = typeof obj.theme === 'string' && THEMES.has(obj.theme as ThemeId)
     ? (obj.theme as ThemeId)
-    : 'studio-slate';
+    : DEFAULT_THEME;
   const motion: MotionMode = typeof obj.motion === 'string' && MOTIONS.has(obj.motion as MotionMode)
     ? (obj.motion as MotionMode)
     : 'system';

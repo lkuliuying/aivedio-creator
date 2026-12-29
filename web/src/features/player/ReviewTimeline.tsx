@@ -1,5 +1,4 @@
 import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import { ChatText, FilmStrip, SpeakerSlash, Waveform } from '@phosphor-icons/react';
 import type { Mark, Shot } from '../../../../shared/desktop.ts';
 import type { PlaybackEngine } from '../../engine/PlaybackEngine.ts';
 import { selection } from '../../rehearsal/playerTime.ts';
@@ -31,39 +30,31 @@ type Props = {
 function drawRuler(ctx: CanvasRenderingContext2D, duration: number, width: number, height: number, color: string, font: string) {
   const x = timeScale(0, duration, width).x;
   const step = rulerStep(duration, width);
-  const compact = width < 640 && duration < 60;
   const label = (time: number) => {
     if (step < 1) return Number(time.toFixed(3)) + 's';
-    if (compact) return Math.round(time) + 's';
     return String(Math.floor(time / 60)).padStart(2, '0') + ':' + String(Math.floor(time % 60)).padStart(2, '0');
   };
   ctx.fillStyle = color;
-  ctx.font = '12px ' + font;
+  ctx.font = '11px ' + font;
   ctx.textBaseline = 'top';
-  const divisions = 10;
+  const divisions = 2;
   const count = Math.floor(duration * divisions / step);
   let last = -Infinity;
-  const end = label(duration);
-  const reserved = width - ctx.measureText(end).width - 8;
   for (let i = 0; i <= count; i++) {
     const t = i * step / divisions;
     const at = x(t);
     const major = i % divisions === 0;
-    const length = major ? 8 : i % 5 === 0 ? 5 : 3;
-    ctx.globalAlpha = major ? .8 : .45;
+    const length = major ? 4 : 2;
+    ctx.globalAlpha = major ? .4 : .25;
     ctx.fillRect(at, height - length, 1, length);
     if (!major) continue;
     const text = label(t);
     const w = ctx.measureText(text).width;
-    const left = i ? at - w / 2 : 0;
-    if (left < last + 8 || left + w > reserved) continue;
+    if (at < last + 8 || at + w > width) continue;
     ctx.globalAlpha = 1;
-    ctx.fillText(text, left, 0);
-    last = left + w;
+    ctx.fillText(text, at, 0);
+    last = at + w;
   }
-  ctx.globalAlpha = 1;
-  ctx.textAlign = 'right';
-  ctx.fillText(end, width, 0);
 }
 
 /** The PCM sample range is local to the source asset. Do not stretch it when the track ends off screen. */
@@ -72,16 +63,24 @@ function drawWave(ctx: CanvasRenderingContext2D, width: number, height: number, 
   if (!peaks.length || length <= 0) return;
   const x = timeScale(0, duration, width).x;
   const index = timeScale(start, start + length, peaks.length).x;
-  const end = x(start + length);
-  ctx.fillStyle = color;
-  for (let i = x(start); i < end; i += 2) {
+  const begin = x(start), end = x(start + length);
+  if (end <= begin) return;
+  const center = height / 2;
+  const envelope = new Path2D();
+  envelope.moveTo(begin, center);
+  for (let i = begin; i < end; i++) {
     const a = Math.floor(index(i * duration / width));
-    const b = Math.ceil(index((i + 2) * duration / width));
+    const b = Math.ceil(index((i + 1) * duration / width));
     let peak = 0;
     for (let j = a; j < b; j++) peak = Math.max(peak, peaks[j]);
-    const h = Math.max(1, peak * peak * (height - 2));
-    ctx.fillRect(i, (height - h) / 2, Math.min(1.4, end - i), h);
+    envelope.lineTo(i, center - Math.max(.5, peak * peak * (center - 3)));
   }
+  envelope.lineTo(end, center);
+  ctx.fillStyle = color;
+  ctx.fill(envelope);
+  ctx.translate(0, height);
+  ctx.scale(1, -1);
+  ctx.fill(envelope);
 }
 
 function useTracks(duration: number, start: number, length: number, peaks: number[], muted: boolean, board: boolean) {
@@ -161,11 +160,11 @@ export function ReviewTimeline({ engine, duration, fps, time, projectId, source,
   }
 
   return <div className={styles.timeline} data-board={board}>
-    {!board && <div className={styles.meta}>
-      <span><FilmStrip size={16} />{saved.length ? '分镜' : '快速定位'}<b>{shots.length}</b></span>
-      <span>{muted ? <SpeakerSlash size={16} /> : <Waveform size={16} />}<em>{audio}</em>{muted && ' · 静音'}</span>
-      <span>{marks.length ? <><ChatText size={16} />批注 {marks.length}</> : 'Shift + 拖动设循环'}</span>
-    </div>}
+    <div className={styles.lanes}>
+      {!board && <span>{fps ? Number(fps.toFixed(2)) + 'fps' : ''}</span>}
+      <span title={(saved.length ? '分镜 ' : '快速定位 ') + shots.length}>V1</span>
+      <span title={audio}>A1</span>
+    </div>
     <div className={styles.tracks}>
       <div className={'dp-time ' + styles.slider} role="slider" tabIndex={0} aria-label="播放位置"
         aria-valuenow={time} aria-valuemin={0} aria-valuemax={duration} aria-valuetext={timecode(time, fps)}
@@ -204,7 +203,7 @@ export function ReviewTimeline({ engine, duration, fps, time, projectId, source,
         <div className={'dp-wave-track ' + styles.wave} data-muted={muted} aria-label={audio + (muted ? ' · 静音' : '')}>
           <canvas ref={wave} />
           <div className={'dp-elapsed ' + styles.elapsed} ref={elapsed} />
-          {(!peaks.length || muted) && <span>{muted ? '静音' : audio}</span>}
+          <span>{muted && '静音 · '}{audio}</span>
         </div>
         {loop && <div className={'dp-span ' + styles.loop} style={span(loop.start, loop.end)} />}
         <div className={'dp-cursor ' + styles.cursor} ref={cursor}><i /></div>

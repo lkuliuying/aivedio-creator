@@ -1,160 +1,45 @@
 @layer features {
   .note {
-    --fold: 16px;
     display: flex;
     flex-direction: column;
-    align-items: stretch;
-    position: relative;
-    isolation: isolate;
+    gap: 4px;
     min-width: 0;
-    padding: clamp(14px, 2vh, 24px) clamp(16px, 1.32vw, 24px);
-    color: var(--vc-paper-ink);
+    padding: 10px 12px;
+    background: var(--vc-bg-sidebar);
+    border: 1px solid var(--vc-border-subtle);
+    border-radius: 10px;
     text-align: left;
     white-space: normal;
-    font: 500 clamp(12px, .86vw, 14px)/1.4 var(--vc-sans);
+    color: var(--vc-ink-2);
+    font: 400 12.5px/1.55 var(--vc-sans);
+  }
+  button:hover .note { border-color: var(--vc-border-strong); }
+  .heading {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    font-size: 12px;
+    color: var(--vc-ink-3);
+  }
+  .number, .clock {
+    flex: none;
+    font: 12px var(--vc-mono);
     font-variant-numeric: tabular-nums;
   }
-  .note::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: var(--vc-paper);
-    border-radius: var(--vc-r-md);
-    clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--fold)), calc(100% - var(--fold)) 100%, 0 100%);
-    z-index: -1;
-  }
-  .note::after {
-    content: '';
-    position: absolute;
-    right: 0;
-    bottom: 0;
-    width: calc(var(--fold) + 1px);
-    height: calc(var(--fold) + 1px);
-    border-top-left-radius: 3px;
-    background: linear-gradient(135deg, var(--vc-paper-crease), color-mix(in srgb, var(--vc-paper) 70%, var(--vc-paper-crease)) 49%, transparent 50%);
-  }
-  .meta, .heading {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .meta { color: var(--vc-paper-secondary); }
-  button[aria-current="true"] .quote {
-    text-decoration: underline;
-    text-decoration-thickness: 1px;
-    text-decoration-color: color-mix(in srgb, var(--vc-paper-crease) 68%, transparent);
-    text-underline-offset: .3em;
-  }
-  .clock {
-    margin-left: auto;
-    font: 500 1em var(--vc-mono);
-    letter-spacing: .02em;
-  }
-  .heading {
-    margin-block: clamp(10px, 1.7vh, 20px) clamp(10px, 1.36vh, 16px);
-    gap: 16px;
-  }
-  .number {
-    display: flex;
-    align-items: center;
-    height: .9em;
-    font: 700 clamp(40px, 5.6vh, 68px)/1 'DIN Next LT Pro', Bahnschrift, 'Segoe UI', sans-serif;
-    letter-spacing: -.05em;
-    transform: translateY(.085em);
-  }
-  .number::after {
-    content: '';
-    margin-left: 16px;
-    width: 1px;
-    height: .6em;
-    transform: translateY(-.085em) rotate(18deg);
-    background: var(--vc-paper-crease);
-  }
-  .heading b {
-    font: 700 clamp(20px, 1.56vw, 28px)/1.3 var(--vc-display-serif);
-    letter-spacing: .08em;
-    white-space: nowrap;
+  .clock { margin-left: auto; }
+  .heading b, .detail {
+    overflow: hidden;
     text-overflow: ellipsis;
-    overflow: hidden;
+    white-space: nowrap;
   }
-  .heading svg {
-    margin-left: auto;
-    width: clamp(36px, 3.1vw, 54px);
-    color: var(--vc-paper-crease);
-  }
+  .heading b { font-weight: 500; color: var(--vc-ink); }
+  .detail { max-width: 35%; font-size: 11.5px; }
   .quote {
-    padding-top: clamp(8px, 1.55vh, 18px);
-    border-top: 1px dashed color-mix(in srgb, var(--vc-paper-ink) 36%, transparent);
-    font: 500 clamp(15px, 1.14vw, 20px)/1.78 var(--vc-display-serif);
-    letter-spacing: .025em;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    overflow: hidden;
-  }
-  .sketch {
-    margin-top: auto;
-    padding-top: 8px;
-    width: 100%;
-    min-height: 0;
-    object-fit: contain;
-    object-position: center bottom;
-    mix-blend-mode: multiply;
-  }
-  @media (max-height: 820px) {
-    :global(.dd-rail) .sketch { max-height: clamp(64px, calc(100vh - 632px), 142px); object-position: center; }
-    .note { padding: 14px 16px; }
-    .heading { margin-block: 9px; }
-    .quote { padding-top: 8px; font-size: 15px; line-height: 1.65; }
-  }
-  @media (max-height: 660px) {
-    .note { padding: 9px 12px 12px; }
-    .heading { margin-block: 6px; gap: 12px; }
-    .number { font-size: 32px; }
-    .number::after { margin-left: 12px; }
-    .heading b { font-size: 18px; }
-    .quote { font-size: 14px; padding-top: 5px; line-height: 1.56; }
-  }
-  .note[data-showcase] {
-    --fold: 1.65cqw;
-    padding: 1.48cqw 1.8cqw 4.2cqw;
-    font-size: max(12px, 1.18cqw);
-    color: var(--vc-paper-ink);
-  }
-  .note[data-showcase] .meta { font-weight: 500; font-size: 1.1em; }
-  .note[data-showcase] .clock { font-size: .9em; }
-  .note[data-showcase] .meta svg { width: 1.2em; height: 1.2em; }
-  .note[data-showcase] .heading { margin-block: 1.65cqw 1.25cqw; gap: 1.1cqw; }
-  .note[data-showcase] .heading b { font-size: 2.08cqw; }
-  .note[data-showcase] .number { font-size: 4.2cqw; }
-  .note[data-showcase] .number::after { margin-left: 1.1cqw; }
-  .note[data-showcase] .quote {
-    flex-shrink: 0;
-    text-wrap: balance;
-    padding-top: 1.55cqw;
-    font-size: 1.83cqw;
-    line-height: 1.68;
-    letter-spacing: .02em;
-  }
-  .note[data-showcase] .sketch {
-    max-height: 13.8cqw;
-    margin-inline: -.8cqw;
-    width: calc(100% + 1.6cqw);
-    padding: 0;
-    filter: brightness(1.035);
-  }
-  .note[data-compact] { padding: 1.18cqw 1.9cqw .95cqw 2.05cqw; }
-  .note[data-compact] .meta { font-size: max(12px, 1.38cqw); color: var(--vc-paper-ink); }
-  .note[data-compact] .heading { margin-block: 1.6cqw 1cqw; }
-  .note[data-compact] .heading b { font-size: 2.32cqw; }
-  .note[data-compact] .number { font-size: 4cqw; }
-  .note[data-compact] .quote {
     display: -webkit-box;
+    -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 5;
-    text-wrap: pretty;
-    padding-top: .85cqw;
-    line-height: 1.58;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    white-space: normal;
   }
-  .note[data-compact]:has(.sketch) .quote { -webkit-line-clamp: 3; }
-  .note[data-compact] .sketch { max-height: 12.6cqw; }
 }

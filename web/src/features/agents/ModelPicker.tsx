@@ -124,6 +124,7 @@ export function ModelPicker({
                   <Autocomplete.Item
                     key={id}
                     value={id}
+                    title={id}
                     className={styles.item}
                   >
                     <span className={styles.itemId}>{id}</span>

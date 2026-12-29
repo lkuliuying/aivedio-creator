@@ -128,6 +128,7 @@ export function SettingsDialog({
     <Dialog
       title="设置中心"
       subtitle="外观主题、存储位置、本机 Agent 与快捷键"
+      className="fc-settings"
       wide
       close={close}
     >
@@ -178,11 +179,11 @@ export function SettingsDialog({
                         >
                           <span
                             className="fc-theme-swatch"
-                            style={{ background: item.preview.canvas, borderColor: item.preview.border }}
+                            style={{ background: item.preview.canvas, borderColor: item.preview.border, color: item.colors['ink-3'] }}
                             aria-hidden="true"
                           >
                             <span className="fc-sw-bar" style={{ background: item.preview.sidebar, borderColor: item.preview.border }}>
-                              <i style={{ background: item.preview.accent }} />
+                              <i style={{ background: item.colors.primary }} />
                             </span>
                             <span className="fc-sw-body">
                               <span className="fc-sw-side" style={{ background: item.preview.sidebar, borderColor: item.preview.border }} />
@@ -195,7 +196,7 @@ export function SettingsDialog({
                           <span className="fc-theme-meta">
                             <b>
                               {item.name}
-                              {active && <Check weight="bold" size={13} />}
+                              {active && <Check weight="bold" size={14} aria-hidden="true" />}
                             </b>
                             <small>{item.desc}</small>
                           </span>
@@ -220,7 +221,7 @@ export function SettingsDialog({
                         aria-pressed={settings.motion === m.id}
                         onClick={() => void commitPatch({ motion: m.id })}
                       >
-                        <b>{m.label}</b>
+                        <b>{m.label}{settings.motion === m.id && <Check weight="bold" size={14} aria-hidden="true" />}</b>
                         <small>{m.desc}</small>
                       </button>
                     ))}
@@ -356,8 +357,8 @@ export function SettingsDialog({
       </div>
       <footer>
         <span
-          className={effectiveFooterState === 'error' ? 'dd-help fc-save-error' : effectiveFooterState === 'saved' ? 'dd-help fc-save-ok' : 'dd-help'}
-          style={{ marginRight: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6 }}
+          className="dd-help fc-save-state"
+          data-state={effectiveFooterState}
           role={effectiveFooterState === 'error' ? 'alert' : 'status'}
         >
           {effectiveFooterState === 'error' && <WarningCircle size={14} weight="fill" />}

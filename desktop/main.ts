@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { access, lstat, mkdir, readFile, realpath, stat } from 'node:fs/promises';
 import { BRAND_APP_ID, BRAND_DISPLAY, BRAND_EN, BRAND_ZH, LEGACY_USER_DATA_NAME } from '../shared/brand.ts';
 import { mistDefaults, mistPosition, mistShots } from '../shared/mist.ts';
-import { THEME_SPECS } from '../shared/themes.ts';
+import { DEFAULT_THEME, THEME_SPECS, type ThemeChrome } from '../shared/themes.ts';
 import { streamMedia } from './stream.ts';
 import { createStudioServer } from '../server/server.ts';
 import { Library, sanitizeFolderName } from './library.ts';
@@ -18,7 +18,7 @@ import { SettingsStore } from './settings.ts';
 import { MAX_ATTACHMENTS, MODEL_NAME_RE, type AppSettings, type AttachmentRef, type Project, type StagedAttachmentInput, type StudioApi, type ThemeId } from '../shared/desktop.ts';
 
 const brand = BRAND_DISPLAY;
-const DEFAULT_CHROME = THEME_SPECS['studio-slate'].chrome;
+const DEFAULT_CHROME = THEME_SPECS[DEFAULT_THEME].chrome;
 const web=join(app.getAppPath(),'web','dist');
 const assets=app.isPackaged ? process.resourcesPath : join(app.getAppPath(),'desktop');
 const iconPng=join(assets,'icon.png');
@@ -40,7 +40,6 @@ const legacyRoots = (!process.env.VIDEOCUT_TEST_HOME && legacyWorksRoot.toLowerC
   ? [legacyWorksRoot] : [];
 const settingsStore = new SettingsStore(app.getPath('userData'), defaultWorksRoot);
 const library = new Library(defaultWorksRoot, { legacyRoots });
-let currentTheme: ThemeId = 'studio-slate';
 let window:BrowserWindow;
 let tray:Tray|undefined;
 let quitting=false;
@@ -48,14 +47,17 @@ const reviews=new Map<string,BrowserWindow>();
 const files=new Set<string>();
 const folders=new Set<string>();
 
+function titleBarOverlay(spec: ThemeChrome) {
+  return { color: spec.overlay, symbolColor: spec.symbol, height: 38 };
+}
+
 function applyThemeToWindow(theme: ThemeId) {
-  currentTheme = theme;
   const spec = THEME_SPECS[theme]?.chrome ?? DEFAULT_CHROME;
   nativeTheme.themeSource = spec.source;
   if (window && !window.isDestroyed()) {
     window.setBackgroundColor(spec.background);
     if (process.platform === 'win32' && typeof window.setTitleBarOverlay === 'function') {
-      window.setTitleBarOverlay({ color: spec.overlay, symbolColor: spec.symbol, height: 52 });
+      window.setTitleBarOverlay(titleBarOverlay(spec));
     }
   }
 }
@@ -391,8 +393,7 @@ async function start(){
   library.setWorksRoot(loadedSettings.worksRoot);
   library.setLegacyRoots([...legacyRoots, ...history]);
   library.setExternalWorks(loadedSettings.externalWorks);
-  currentTheme = loadedSettings.theme;
-  const spec = THEME_SPECS[currentTheme]?.chrome ?? DEFAULT_CHROME;
+  const spec = THEME_SPECS[loadedSettings.theme]?.chrome ?? DEFAULT_CHROME;
   nativeTheme.themeSource = spec.source;
   protocol.handle('videocut',asset);
   session.defaultSession.setPermissionRequestHandler((_c,_p,cb)=>cb(false));
@@ -401,7 +402,7 @@ async function start(){
   bind();
   window=new BrowserWindow({width:1480,height:930,minWidth:940,minHeight:590,title:brand,icon:windowIcon,
     backgroundColor:spec.background,titleBarStyle:'hidden',
-    titleBarOverlay:{color:spec.overlay,symbolColor:spec.symbol,height:52},
+    titleBarOverlay:titleBarOverlay(spec),
     show:false,webPreferences:{preload:join(import.meta.dirname,'preload.cjs'),
       sandbox:true,contextIsolation:true,nodeIntegration:false}});
   applyWinAppDetails(window);

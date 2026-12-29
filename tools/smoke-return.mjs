@@ -34,51 +34,66 @@ try {
   await idea.press('Enter');
   await button('创建并进入工作台').click();
   await back(draft);
-  await library.getByText('创作简报', { exact: true }).waitFor();
-  assert.doesNotMatch(await library.innerText(), /0\s*镜|分镜总览/);
-  await button('继续创作').click();
+  const recent = library.getByRole('region', { name: '继续最近的作品' });
+  const tree = page.getByRole('complementary', { name: '作品导航' });
+  await recent.getByText('灵感草稿', { exact: false }).waitFor();
+  assert.match(await recent.innerText(), /站台上只剩一只等人的小狗/);
+  assert.doesNotMatch(await page.locator('body').innerText(), /0\s*镜|分镜总览/);
+  await recent.getByText(draft, { exact: true }).click();
   await back(draft);
 
   const dialog = page.getByRole('dialog');
+  const starts = library.getByRole('group', { name: '创作起点' });
+  await starts.getByRole('button', { name: '一句灵感' }).click();
+  assert.ok(await idea.evaluate(el => document.activeElement === el));
+  await idea.fill('留在首页的草稿');
   for (const [entry, tab] of [
-    ['选一首歌', '歌曲 MV'], ['导入旁白', '已有旁白'], ['改编文章', '文章改编'],
-    ['写一句灵感', '一句灵感'], ['导入工程或视频', '工程目录'],
+    ['歌曲 MV', '歌曲 MV'], ['已有旁白', '已有旁白'], ['文章改编', '文章改编'],
+    ['新建作品', '一句灵感'], ['导入工程或视频', '工程目录'],
   ]) {
-    await library.getByRole('button', { name: entry }).click();
+    await library.getByRole('button', { name: entry, exact: true }).click();
     await dialog.getByRole('button', { name: tab, exact: true, pressed: true }).waitFor();
+    if (tab === '一句灵感') assert.equal(await dialog.getByLabel('创作灵感（可选）').inputValue(), '留在首页的草稿');
     await dialog.getByRole('button', { name: '取消', exact: true }).click();
     await dialog.waitFor({ state: 'detached' });
   }
+  assert.equal(await idea.inputValue(), '留在首页的草稿');
   assert.equal((await projects()).length, 1, '取消新建和导入后仅保留原草稿');
 
-  const sample = await page.evaluate(() => window.studio.sample('4'));
-  await page.waitForFunction(async id => {
-    const project = (await window.studio.list()).find(p => p.id === id);
-    const failure = project?.jobs.find(job => job.status === 'error');
-    if (failure) throw new Error(failure.message);
-    return !!project?.versions.length;
-  }, sample.id, { timeout: 60000, polling: 400 });
+  await button('打开《雾海来信》内置示例').click();
+  await page.locator('.dd-title').getByText('雾海来信', { exact: true }).waitFor();
+  const sample = (await projects()).find(p => p.sample === 'mist');
+  assert.ok(sample && !sample.selected);
+  await page.locator('.dp-image video').waitFor({ timeout: 60000 });
+  const rendered = (await projects()).find(p => p.id === sample.id);
+  assert.equal(rendered.jobs[0].status, 'done', rendered.jobs[0].message);
+  assert.equal(rendered.versions.length, 1);
+  await back(sample.title);
   const sampleTitle = library.getByText(sample.title, { exact: true });
   const more = button(sample.title + ' 的更多操作');
   const checkShelf = async () => {
-    await library.getByText('其他作品', { exact: true }).waitFor();
-    await button('继续创作').waitFor();
+    await recent.waitFor();
     await more.waitFor();
-    assert.equal(await sampleTitle.count(), 1, '示例留在其他作品，不抢占主位或重复');
+    assert.equal(await recent.getByRole('button').count(), 2);
+    await recent.getByRole('button').first().getByText(draft, { exact: true }).waitFor();
+    assert.equal(await sampleTitle.count(), 1, '示例不抢占主位或重复');
     assert.equal(await library.getByText(draft, { exact: true }).count(), 1);
+    assert.equal(await tree.getByRole('button', { name: sample.title, exact: true }).count(), 1);
   };
   await checkShelf();
 
   const search = page.getByRole('searchbox', { name: '搜索作品' });
   await search.fill('雾海');
   await sampleTitle.waitFor();
-  assert.doesNotMatch(await library.innerText(), /末班车|继续创作/);
+  assert.doesNotMatch(await library.innerText(), /末班车|继续最近的作品/);
+  assert.equal(await tree.getByText(draft, { exact: true }).count(), 0);
   await search.fill('小狗');
   await library.getByText(draft, { exact: true }).waitFor();
   assert.equal(await sampleTitle.count(), 0);
   await button('清空搜索').click();
   await checkShelf();
   await button('已定稿').click();
+  await library.getByText('没有匹配当前条件的作品').waitFor();
   assert.equal(await sampleTitle.count(), 0);
   assert.equal(await library.getByText(draft, { exact: true }).count(), 0);
   await button('进行中').click();
@@ -87,11 +102,14 @@ try {
   await button('全部').click();
   await checkShelf();
 
-  await more.click();
-  await page.getByRole('menuitem', { name: '打开作品' }).waitFor();
-  await page.getByRole('menuitem', { name: '分镜总览' }).waitFor();
-  await page.keyboard.press('Escape');
-  await page.getByRole('menu').waitFor({ state: 'hidden' });
+  for (const menu of [() => more.click(), () => sampleTitle.click({ button: 'right' })]) {
+    await menu();
+    for (const name of ['打开作品', '分镜总览', '在资源管理器中查看']) {
+      await page.getByRole('menuitem', { name, exact: true }).waitFor();
+    }
+    await page.keyboard.press('Escape');
+    await page.getByRole('menu').waitFor({ state: 'hidden' });
+  }
   await sampleTitle.click();
   await page.locator('.dp-image video').waitFor();
   await back(sample.title);

@@ -7,6 +7,7 @@ export type PopoverProps = {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   trigger: ReactElement;
+  anchor?: BasePopover.Positioner.Props['anchor'];
   children: ReactNode;
   side?: 'top' | 'bottom' | 'left' | 'right';
   align?: 'start' | 'center' | 'end';
@@ -20,6 +21,7 @@ export function Popover({
   open,
   onOpenChange,
   trigger,
+  anchor,
   children,
   side = 'bottom',
   align = 'start',
@@ -33,7 +35,7 @@ export function Popover({
     <BasePopover.Root open={open} onOpenChange={onOpenChange}>
       <BasePopover.Trigger className={triggerClassName || undefined} render={trigger} />
       <BasePopover.Portal container={container}>
-        <BasePopover.Positioner side={side} align={align} sideOffset={sideOffset} collisionPadding={8} style={{ zIndex: 70 }}>
+        <BasePopover.Positioner anchor={anchor} side={side} align={align} sideOffset={sideOffset} collisionPadding={8} style={{ zIndex: 70 }}>
           <BasePopover.Popup
             aria-label={ariaLabel}
             className={className ? `${styles.popup} ${className}` : styles.popup}

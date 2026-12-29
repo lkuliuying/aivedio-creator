@@ -1,0 +1,91 @@
+@layer features {
+  .card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    gap: 10px;
+    padding: 12px 14px;
+    border: 1px solid var(--vc-border);
+    border-radius: 11px;
+    background: var(--vc-bg-sidebar);
+    color: var(--vc-ink);
+    overflow-wrap: anywhere;
+    scroll-margin-block: 12px;
+  }
+  .heading, .actions, .badge {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .heading {
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--vc-ink-3);
+  }
+  .badge {
+    flex: none;
+    gap: 4px;
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: var(--vc-warn-soft);
+    color: var(--vc-warn);
+    font: 500 11.5px/1.45 var(--vc-sans);
+  }
+  .badge::before {
+    content: '';
+    background: currentColor;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+  }
+  .actions {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .actions button {
+    min-height: 28px;
+    padding: 4px 10px;
+    font-size: 12.5px;
+    box-shadow: none;
+  }
+  .actions button.secondary {
+    color: var(--vc-crimson);
+    border: 0;
+    background: transparent;
+    padding-inline: 8px;
+  }
+  .actions button.secondary:hover:not(:disabled) { background: var(--vc-crimson-soft); }
+  .actions button.secondary[aria-pressed="true"] {
+    color: var(--vc-ink);
+    background: var(--vc-hover);
+  }
+  .field {
+    display: flex;
+    align-items: center;
+    position: relative;
+    flex: 1;
+    min-width: 0;
+  }
+  .field select {
+    appearance: none;
+    background: var(--vc-bg-surface);
+    border: 1px solid var(--vc-border);
+    padding: 5px 28px 5px 10px;
+    color: var(--vc-ink);
+    font: 400 12.5px/1.5 var(--vc-sans);
+    text-overflow: ellipsis;
+    border-radius: var(--vc-r-sm);
+  }
+  .field select:focus { border-color: var(--vc-ink); }
+  .field select:disabled { opacity: .55; cursor: default; }
+  .field svg {
+    position: absolute;
+    right: 8px;
+    color: var(--vc-ink-2);
+    pointer-events: none;
+  }
+  @media (max-height: 700px) {
+    .card { padding: 8px 10px; gap: 6px; }
+  }
+}

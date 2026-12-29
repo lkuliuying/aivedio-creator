@@ -88,14 +88,14 @@ test('SettingsStore returns defaults, persists atomically, and deduplicates exte
   const store = new SettingsStore(dir, defaultRoot);
 
   const initial = await store.load();
-  assert.equal(initial.theme, 'studio-slate');
+  assert.equal(initial.theme, 'daylight');
   assert.equal(initial.motion, 'system');
   assert.equal(initial.worksRoot, resolve(defaultRoot));
   assert.deepEqual(initial.externalWorks, []);
   assert.deepEqual(initial.agentDefaults, {});
 
   const updated = await store.update({
-    theme: 'daylight',
+    theme: 'studio-slate',
     motion: 'reduced',
     worksRoot: customRoot,
     agentDefaults: {
@@ -103,7 +103,7 @@ test('SettingsStore returns defaults, persists atomically, and deduplicates exte
       agy: { effort: 'medium' },
     },
   });
-  assert.equal(updated.theme, 'daylight');
+  assert.equal(updated.theme, 'studio-slate');
   assert.equal(updated.motion, 'reduced');
   assert.equal(updated.worksRoot, resolve(customRoot));
   assert.deepEqual(updated.agentDefaults.codex, { model: 'gpt-5.4', effort: 'high' });
@@ -112,12 +112,12 @@ test('SettingsStore returns defaults, persists atomically, and deduplicates exte
   await store.addExternalWork(extA);
   const reloaded = new SettingsStore(dir, defaultRoot);
   const persisted = await reloaded.load();
-  assert.equal(persisted.theme, 'daylight');
+  assert.equal(persisted.theme, 'studio-slate');
   assert.equal(persisted.externalWorks.length, 1);
   assert.equal(persisted.externalWorks[0], resolve(extA));
 
   const raw = JSON.parse(await readFile(store.file, 'utf8'));
-  assert.equal(raw.theme, 'daylight');
+  assert.equal(raw.theme, 'studio-slate');
 });
 
 test('normalizeSettings falls back on invalid values and rejects unsafe model names', async t => {
@@ -136,7 +136,7 @@ test('normalizeSettings falls back on invalid values and rejects unsafe model na
   }));
   const store = new SettingsStore(dir, defaultRoot);
   const loaded = await store.load();
-  assert.equal(loaded.theme, 'studio-slate');
+  assert.equal(loaded.theme, 'daylight');
   assert.equal(loaded.motion, 'system');
   assert.equal(loaded.worksRoot, resolve(defaultRoot));
   assert.deepEqual(loaded.externalWorks, [resolve(join(dir, 'ok-dir'))]);
@@ -165,7 +165,7 @@ test('normalizeSettings falls back on invalid values and rejects unsafe model na
   assert.deepEqual(unsupportedDisk.agentDefaults.agy, { model: 'gemini-4-neon-high', effort: 'none' });
 
   const normalized = normalizeSettings(null, defaultRoot);
-  assert.equal(normalized.theme, 'studio-slate');
+  assert.equal(normalized.theme, 'daylight');
 });
 
 test('SettingsStore deep-merges concurrent agentDefaults and preserves historyRoots before load()', async t => {

@@ -1,12 +1,9 @@
 @layer legacy {
-/* FrameCraft 帧匠 · Multi-Theme Precision Broadcast Design System
- * Colors & motion tokens are inherited from :root[data-theme] in styles.css. */
+/* FrameCraft 帧匠 · desktop controls and native dialogs */
 .dd {
-  --vc-topbar-h: clamp(52px, 6.2vh, 68px);
   --vc-caption-inset: max(144px, calc(100vw - env(titlebar-area-width, calc(100vw - 144px)) + 12px));
 
   /* Layout sizing tokens */
-  --dd-rail: clamp(328px, 27.5vw, 424px);
   --dd-pad: clamp(12px, 1.25vw, 20px);
 
   color: var(--vc-ink);
@@ -118,8 +115,7 @@
 
 .dd button.dd-primary {
   color: var(--vc-on-primary);
-  background: var(--vc-accent-fill);
-  box-shadow: var(--vc-key-shadow);
+  background: var(--vc-primary);
   border-color: transparent;
   font-weight: 500;
 }
@@ -130,18 +126,18 @@
     border-color: transparent;
   }
 }
-.dd button.dd-primary:active:not(:disabled) { background: var(--vc-accent-fill-active); box-shadow: var(--vc-key-pressed); }
+.dd button.dd-primary:active:not(:disabled) { background: var(--vc-accent-fill-active); }
 
 .dd button.dd-danger-ghost {
   color: var(--vc-crimson);
-  background: var(--vc-crimson-soft);
-  border-color: rgba(222, 92, 92, 0.32);
+  background: transparent;
+  border: 1px solid transparent;
 }
 @media (hover: hover) and (pointer: fine) {
   .dd button.dd-danger-ghost:hover:not(:disabled) {
     color: var(--vc-crimson-hover);
     background: var(--vc-crimson-soft);
-    border-color: var(--vc-crimson);
+    border-color: color-mix(in srgb, var(--vc-crimson) 24%, transparent);
   }
 }
 
@@ -188,7 +184,7 @@
   height: var(--vc-topbar-h);
   min-height: var(--vc-topbar-h);
   padding: 0 var(--vc-caption-inset) 0 12px;
-  background: var(--vc-chrome);
+  background: var(--vc-bg-canvas);
   border-bottom: 1px solid var(--vc-border-subtle);
   z-index: 5;
   -webkit-app-region: drag;
@@ -206,28 +202,13 @@
 }
 .dd .dd-brand span {
   color: var(--vc-ink-3);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   letter-spacing: 0.04em;
   border-left: 1px solid var(--vc-border);
   padding-left: 8px;
 }
 .dd-mark { color: var(--vc-ink-2); }
-
-.dd .dd-tasks-button { gap: 5px; font-size: 12px; }
-.dd button.dd-text.dd-tasks-button.active {
-  color: var(--vc-accent-bright);
-  background: var(--vc-accent-soft);
-  border-color: var(--vc-accent-border);
-}
-.dd .dd-tasks-button b {
-  font: 600 10.5px var(--vc-mono);
-  color: var(--vc-on-primary);
-  background: var(--vc-accent-fill);
-  border-radius: var(--vc-r-xs);
-  padding: 0 5px;
-  line-height: 1.45;
-}
 
 /* Restrained opacity-only pulse for running status dots (zero glow) */
 .dd-live-dot {
@@ -252,8 +233,8 @@
   align-items: center;
   gap: 4px;
   padding: 2px 6px;
-  border-radius: var(--vc-r-xs);
-  font-size: 11px;
+  border-radius: 5px;
+  font-size: 12px;
   font-weight: 500;
   line-height: 1.4;
   flex: none;
@@ -262,9 +243,9 @@
   color: var(--vc-ink-2);
 }
 .dd-pill.ok, .dd-pill.done {
-  color: var(--vc-emerald);
+  color: color-mix(in srgb, var(--vc-emerald) 82%, var(--vc-ink));
   background: var(--vc-emerald-soft);
-  border-color: rgba(62, 168, 124, 0.28);
+  border-color: color-mix(in srgb, var(--vc-emerald) 26%, transparent);
 }
 .dd-pill.muted, .dd-pill.cancelled {
   color: var(--vc-ink-3);
@@ -277,14 +258,14 @@
   border-color: var(--vc-accent-border);
 }
 .dd-pill.compare-b {
-  color: var(--vc-cyan);
+  color: color-mix(in srgb, var(--vc-cyan) 82%, var(--vc-ink));
   background: var(--vc-cyan-soft);
-  border-color: rgba(56, 168, 184, 0.34);
+  border-color: color-mix(in srgb, var(--vc-cyan) 26%, transparent);
 }
 .dd-pill.error, .dd-pill.interrupted {
   color: var(--vc-crimson);
   background: var(--vc-crimson-soft);
-  border-color: rgba(222, 92, 92, 0.32);
+  border-color: color-mix(in srgb, var(--vc-crimson) 26%, transparent);
 }
 
 /* Segmented Tabs & Options */
@@ -326,26 +307,29 @@
 }
 
 /* Segmented Filter Controls */
-.dd-filter-pills {
+.dd .dd-filter-pills {
   gap: 2px;
-  padding: 2px;
-  background: var(--vc-surface);
-  border: 1px solid var(--vc-border-subtle);
-  border-radius: var(--vc-r-sm);
+  padding: 3px;
+  background: var(--vc-groove);
+  border-radius: var(--vc-r-md);
+  width: fit-content;
+  max-width: 100%;
+  flex-wrap: wrap;
 }
 .dd-filter-pills button {
   position: relative;
   isolation: isolate;
-  min-height: 24px;
-  padding: 2px 8px;
+  min-height: 27px;
+  padding: 0 10px;
   font-size: 12px;
-  border-radius: var(--vc-r-xs);
+  border-radius: 5px;
   background: transparent;
   border: 1px solid transparent;
   color: var(--vc-ink-2);
 }
-.dd-filter-pills button span {
-  font: 500 11px var(--vc-mono);
+.dd-filter-pills button span:last-child {
+  font: 500 12px var(--vc-mono);
+  font-variant-numeric: tabular-nums;
   color: var(--vc-ink-3);
 }
 @media (hover: hover) and (pointer: fine) {
@@ -355,24 +339,22 @@
     border-color: transparent;
   }
 }
-.dd-filter-pills button[aria-pressed="true"] {
+.dd .dd-filter-pills button[aria-pressed="true"] {
   color: var(--vc-ink);
   background: transparent;
   border-color: transparent;
 }
 .dd-slide-pill {
-  background: var(--vc-overlay);
+  background: var(--vc-bg-popover);
   border: 1px solid var(--vc-border);
-  border-radius: var(--vc-r-xs);
+  border-radius: 5px;
+  box-shadow: var(--vc-shadow-card);
 }
 .dd-filter-pills button[aria-pressed="true"] span { color: var(--vc-ink-2); }
 
 /* State Text Colors */
-.dd-ok, .dd-state.done { color: var(--vc-emerald); }
-.dd-state { font-size: 11px; flex: none; color: var(--vc-ink-2); }
-.dd-state.error, .dd-state.interrupted, .dd .dd-error { color: var(--vc-crimson); }
-.dd-state.running, .dd-state.queued, .dd-state.waiting { color: var(--vc-accent-bright); }
-.dd .dd-error { flex-direction: row; align-items: flex-start; gap: 10px; }
+.dd-ok { color: var(--vc-emerald); }
+.dd-dialog .dd-form.dd-error { color: var(--vc-crimson); flex-direction: row; align-items: flex-start; gap: 12px; }
 .dd-error p { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; font-size: 12.5px; color: var(--vc-ink); line-height: 1.65; }
 
 /* Loading & Empty States */
@@ -398,10 +380,14 @@
   position: fixed;
   top: 48px;
   right: 16px;
-  background: var(--vc-elevated);
-  border: 1px solid var(--vc-border-strong);
-  border-radius: var(--vc-r-md);
-  padding: 7px 10px 7px 9px;
+  background: var(--vc-bg-popover);
+  border: 1px solid var(--vc-border);
+  border-radius: 10px;
+  padding: 8px 12px;
+  max-width: min(480px, calc(100vw - 32px));
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
   gap: 8px;
   z-index: 40;
   box-shadow: var(--vc-shadow-toast);
@@ -411,6 +397,7 @@
 .dd-toast-icon {
   width: 18px;
   height: 18px;
+  flex: none;
   border-radius: var(--vc-r-sm);
   display: grid;
   place-items: center;
@@ -426,9 +413,10 @@
 /* Matte Studio Dialog with symmetric enter / exit transitions */
 .dd-dialog {
   color: var(--vc-ink);
-  background: var(--vc-surface);
+  background: var(--vc-bg-surface);
   padding: 0;
-  max-height: calc(100vh - 48px);
+  top: var(--vc-topbar-h);
+  max-height: calc(100vh - var(--vc-topbar-h) - 24px);
   width: min(540px, 94vw);
   border: 1px solid var(--vc-border);
   border-radius: var(--vc-r-lg);
@@ -453,7 +441,8 @@
 }
 .dd-dialog.wide { width: min(700px, 94vw); }
 .dd-dialog::backdrop {
-  background: var(--vc-backdrop);
+  top: var(--vc-topbar-h);
+  background: color-mix(in srgb, var(--vc-backdrop) 75%, transparent);
   opacity: 1;
   transition: opacity var(--dur-dialog) var(--ease-out);
 }
@@ -468,8 +457,9 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 12px 16px;
-  background: var(--vc-chrome);
+  padding: 14px 20px;
+  background: var(--vc-bg-surface);
+  flex: none;
   position: sticky;
   z-index: 2;
 }
@@ -479,15 +469,21 @@
   border-bottom: 1px solid var(--vc-border-subtle);
 }
 .dd-dialog-head { display: grid; gap: 2px; min-width: 0; }
-.dd-dialog-head small { color: var(--vc-ink-3); font-size: 11.5px; }
+.dd-dialog-head small { color: var(--vc-ink-3); font-size: 12px; }
 .dd-dialog footer {
   bottom: 0;
+  padding: 12px 20px;
   justify-content: flex-end;
   border-top: 1px solid var(--vc-border-subtle);
 }
+.dd-dialog footer button {
+  border-radius: var(--vc-r-md);
+  min-height: 32px;
+  padding: 0 14px;
+}
 .dd-dialog > header .dd-icon { margin-right: -4px; }
 .dd-dialog .dd-form {
-  padding: 16px;
+  padding: 16px 20px;
   min-width: 0;
   margin: 0;
   border: 0;
@@ -504,105 +500,68 @@
   font-weight: 500;
 }
 .dd .dd-form label :is(input, textarea) { font-size: 13px; color: var(--vc-ink); font-weight: 400; }
-/* Settings Sections (Flat Divided Sections — No Card-in-Card Nesting) */
-.dd-section-card {
-  padding: 15px 18px;
-  display: grid;
-  gap: 10px;
-  border-bottom: 1px solid var(--vc-border-subtle);
-}
-.dd-section-card:last-child { border-bottom: 0; }
+/* Settings metadata */
 .dd-card-head { display: grid; gap: 2px; min-width: 0; }
-.dd-card-head small { color: var(--vc-ink-3); font-size: 11.5px; }
-.dd-agent-list {
-  display: grid;
-  border: 1px solid var(--vc-border-subtle);
-  border-radius: var(--vc-r-sm);
-  background: var(--vc-canvas);
-  overflow: hidden;
-}
-.dd-agent {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 9px 12px;
-  border-bottom: 1px solid var(--vc-border-subtle);
-}
-.dd-agent:last-child { border-bottom: 0; }
+.dd-card-head small { color: var(--vc-ink-3); font-size: 12px; }
 .dd-agent-meta { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .dd-agent-meta b { font-size: 12.5px; display: block; }
-.dd-agent-meta small { display: block; font-family: var(--vc-mono); font-size: 11px; color: var(--vc-ink-3); word-break: break-all; user-select: text; }
+.dd-agent-meta small { display: block; font-family: var(--vc-mono); font-size: 12px; color: var(--vc-ink-3); word-break: break-all; user-select: text; }
 
-.dd-keys summary { cursor: pointer; font-weight: 600; font-size: 12.5px; color: var(--vc-ink); }
-.dd-keys-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px 20px;
-  margin-top: 10px;
-}
-.dd-key-item {
+/* Task Center */
+.dd-task-center[open] {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--vc-ink-2);
-  padding: 4px 0;
-  border-bottom: 1px solid var(--vc-border-subtle);
+  flex-direction: column;
+  overflow: hidden;
 }
-.dd-key-item kbd {
-  background: var(--vc-canvas);
-  border: 1px solid var(--vc-border);
-  border-radius: 3px;
-  color: var(--vc-ink);
-  padding: 1px 6px;
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-/* Task Center (Flat Scannable Log Rows — No 3px Left Stripes) */
 .dd-task-toolbar {
-  padding: 12px 16px;
+  flex: none;
+  padding: 12px 20px;
   border-bottom: 1px solid var(--vc-border-subtle);
-  background: var(--vc-canvas);
+  background: var(--vc-bg-surface);
 }
 .dd-task-list {
-  display: grid;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .dd-task-card {
-  padding: 12px 16px;
+  padding: 14px 20px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   border-bottom: 1px solid var(--vc-border-subtle);
+}
+.dd-task-card[data-decision="true"] {
+  box-shadow: inset 3px 0 0 var(--vc-warn);
+  background: color-mix(in srgb, var(--vc-warn) 4%, transparent);
+}
+.dd-task-card[data-decision="true"] .dd-state {
+  color: color-mix(in srgb, var(--vc-warn) 80%, var(--vc-ink));
+  background: var(--vc-warn-soft);
+  border-color: color-mix(in srgb, var(--vc-warn) 26%, transparent);
 }
 .dd-task-card:last-child { border-bottom: 0; }
 @media (hover: hover) and (pointer: fine) {
-  .dd-task-card:hover { background: var(--vc-row-tint); }
+  .dd-task-card:not([data-decision="true"]):hover { background: var(--vc-row-tint); }
 }
-.dd-task-head { display: flex; align-items: flex-start; gap: 10px; }
+.dd-task-head { display: flex; align-items: center; gap: 12px; }
 .dd-task-icon {
   width: 26px;
   height: 26px;
   border-radius: var(--vc-r-sm);
   display: grid;
   place-items: center;
-  background: var(--vc-canvas);
-  border: 1px solid var(--vc-border-subtle);
+  background: var(--vc-bg-elevated);
   color: var(--vc-ink-2);
   flex: none;
-  margin-top: 1px;
 }
-.dd-task-icon.export { color: var(--vc-emerald); }
-.dd-task-icon.make { color: var(--vc-accent-bright); }
-.dd-task-icon.chat { color: var(--vc-cyan); }
 .dd-task-meta { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .dd-task-prompt { font-size: 12.5px; color: var(--vc-ink); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-.dd-task-log { background: var(--vc-canvas); border: 1px solid var(--vc-border-subtle); border-radius: var(--vc-r-sm); padding: 7px 10px; }
+.dd-task-log[open] { background: var(--vc-bg-sidebar); border-radius: var(--vc-r-md); padding: 8px 12px; }
 .dd-task-log summary { color: var(--vc-ink-2); font-size: 12px; cursor: pointer; }
 .dd-task-log p { font-size: 12px; color: var(--vc-ink-2); margin-top: 6px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-.dd-task-live { color: var(--vc-accent-bright); font-family: var(--vc-mono); font-size: 11px; }
-.dd-task-actions { justify-content: flex-end; gap: 6px; padding-top: 2px; }
+.dd-task-live { color: var(--vc-ink-2); font-family: var(--vc-mono); font-size: 12px; overflow-wrap: anywhere; }
+.dd-task-actions { justify-content: flex-end; }
+.dd-task-actions .dd-danger-ghost { margin-right: auto; }
 
 /* Exported Film Screening Dialog */
 .dd-screening-stage {
@@ -614,20 +573,19 @@
 .dd-screening-stage video {
   width: 100%;
   max-height: 64vh;
-  border-radius: 3px;
-  background: #000;
+  border-radius: var(--vc-r-md);
+  background: var(--vc-matte);
 }
 
 /* Responsive adjustments */
 @media (max-width: 1100px) {
-  .dd { --dd-rail: 312px; --dd-pad: 12px; }
+  .dd { --dd-pad: 12px; }
 
 }
 @media (max-height: 680px) {
 
-  .dd-dialog .dd-form { gap: 11px; padding: 14px 16px; }
+  .dd-dialog .dd-form { gap: 12px; padding: 14px 16px; }
   .dd-dialog > header, .dd-dialog footer { padding: 10px 16px; }
-  .dd-keys-grid { grid-template-columns: 1fr; }
 }
 
 :root[data-effective-motion="reduced"] .dd button:active:not(:disabled),

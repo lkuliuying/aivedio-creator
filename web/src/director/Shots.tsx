@@ -65,18 +65,18 @@ export function Shots({ project, version, position, board, seek, writeShots, mar
   const canEdit = !version || version.id === project.selected;
   const marks = project.marks.filter(m => m.versionId === version?.id);
 
-  return <section className={'dd-shots ' + styles.board} aria-label="分镜总览">
-    {(canEdit || !saved.length) && <div className={styles.actions}>
-      {!saved.length && <small>{total ? '时间采样，尚未划分镜头' : '尚未划分镜头'}</small>}
-      {canEdit && shots.length > 0 && <button onClick={() => form()}><ListPlus />添加镜头</button>}
+  return <section className={'dd-shots ' + styles.board} aria-label="分镜总览" data-many={shots.length > 4}>
+    {shots.length > 0 && <div className={styles.actions}>
+      <small>{saved.length ? saved.length + ' 镜' : '时间采样，尚未划分镜头'}</small>
+      {canEdit && <button onClick={() => form()}><ListPlus />添加镜头</button>}
     </div>}
-    <div className={'dd-strip ' + styles.grid} data-many={shots.length > 4} ref={strip}>
+    <div className={'dd-strip ' + styles.grid} ref={strip}>
       {shots.map((s, i) => {
         const count = marks.filter(m => m.time >= s.start && m.time < s.end).length;
         const rect = i === index ? marker?.rect : undefined;
         return <div key={s.id} className={styles.card}>
           <button className={'dd-shot-btn ' + styles.shot} onClick={() => seek(s.start)}
-            title={s.title} aria-label={s.title} aria-current={index === i}>
+            title={s.title + ' · ' + shortTime(s.start) + ' – ' + shortTime(s.end)} aria-label={s.title} aria-current={index === i}>
             <span className={styles.frame}>
               <span className={styles.picture} style={{ aspectRatio: ratio, width: Math.min(100, ratio * 56.25) + '%' }}>
                 {s.image ? <img src={studio.media(project.id, s.image)} alt="" /> :

@@ -20,3 +20,11 @@
 2. **Screening Room & Live Preview**: Timeline scrub, still capture, play/pause preview, version comparison.
 3. **Annotations & AI Collaboration**: List/create/resolve timestamped annotations; MCP `studio` tool contract (`server/mcp.ts`) read/write integrity.
 4. **Desktop Shell**: Electron window chrome, sidebars, task status indicators, clean exit.
+
+## 审片工作台（Electron）
+
+- 从作品库打开《雾海来信》。用独立的 VIDEOCUT_TEST_HOME 和 --user-data-dir 启动，使用 --use-angle=d3d11。默认 1480×930、最小 940×590、最大化宽屏均应无横向溢出。
+- 顶部 .dd-top 高 38px，操作在系统三键安全区内。.dd-home 返回作品库，.dd-title 打开作品信息。左栏默认 236px，窄窗自动收折。右栏 .dd-rail 默认 368px，底部状态栏高 24px。
+- 记录 .dp-cell.first video 节点和暂停时的 currentTime。切换 .dd-views 内的画面、分镜、沉浸视图，收折左右栏并拖动两个分隔条后，原节点和时码保持不变。小窗 .dd-shots 四镜不裁切。
+- 对照当前版本 shots，检查 .dp-time 的镜头条和 .dp-cut 起点偏差不超过 1px。拖选 .dp-image 后，.dp-rect 归一化坐标误差小于 0.012。确认 .dp-wave-track canvas 有音频波形。
+- .dd-panels 切换对话、版本、声音、团队和批注。核对批注回跳、截帧、保存、草稿保留。用「交办方式与成员」展开「成员模型设置」，浮层应在 .dd-rail 内。使用隔离 CLI 替身验证拍板、插话、闭环叫停和比稿改派。

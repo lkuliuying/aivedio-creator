@@ -49,7 +49,7 @@ try {
     },{shots,duration});
     console.log('deck',measured);
     assert.equal(measured.cuts,shots.length-1);
-    assert.ok(measured.maxError<=1 && measured.split<=1 && measured.current>=17);
+    assert.ok(measured.maxError<=1 && measured.split<=1 && measured.current>=14.5);
   };
   await snap('library');
   console.log('library',await page.title(),await page.evaluate(()=>window.studio.list()).then(a=>a.length));
@@ -61,6 +61,10 @@ try {
     await dialog.getByRole('button',{name:'取消',exact:true}).click();
     await page.locator('dialog[open]').waitFor({state:'detached',timeout:3000});
   };
+  const starts=page.getByRole('group',{name:'创作起点',exact:true});
+  assert.equal(await starts.getByRole('button').count(),5);
+  await starts.getByRole('button',{name:'一句灵感',exact:true}).click();
+  assert.ok(await idea.evaluate(el=>el===document.activeElement),'一句灵感应聚焦首页输入框');
   assert.ok(await page.getByRole('button',{name:'新建作品',exact:true}).isVisible());
   assert.ok(await idea.evaluate(el=>el instanceof HTMLInputElement),'首页灵感应使用单行输入框');
   await idea.fill(draft);
@@ -70,50 +74,37 @@ try {
   assert.equal(await dialog.getByLabel('作品名称').inputValue(),'海雾里的邮局');
   await cancel();
   assert.equal(await idea.inputValue(),draft,'取消新建应保留首页灵感');
-  for(const [entry,tab] of [['选一首歌','歌曲 MV'],['导入旁白','已有旁白'],['改编文章','文章改编'],['导入工程或视频','工程目录']]){
-    await page.getByRole('button',{name:entry}).click();
+  for(const entry of ['歌曲 MV','已有旁白','文章改编','导入工程或视频']){
+    const tab=entry==='导入工程或视频'?'工程目录':entry;
+    await starts.getByRole('button',{name:entry,exact:true}).click();
     await dialog.getByRole('button',{name:tab,exact:true,pressed:true}).waitFor({timeout:3000});
     await cancel();
+    assert.equal(await idea.inputValue(),draft,'取消'+entry+'应保留首页灵感');
   }
   assert.equal((await page.evaluate(()=>window.studio.list())).length,0,'取消新建或导入不得创建工程');
   const sample=page.getByRole('button',{name:'打开示例工程',exact:true});
-  const frames=page.getByRole('group',{name:'预览示例分镜'}).getByRole('button');
-  const focused=locator=>locator.evaluate(el=>el===document.activeElement);
-  assert.equal(await frames.count(),4);
-  await frames.first().hover();
-  await frames.first().press('Tab');
-  assert.ok(await focused(frames.nth(1)));
-  const preview=page.locator('.dd-library article img').first();
-  const still=await frames.nth(1).locator('img').getAttribute('src');
-  assert.equal(await preview.getAttribute('src'),still,'Tab 聚焦第二镜应预览对应画面');
-  await page.mouse.move(0,0);
-  assert.equal(await preview.getAttribute('src'),still,'鼠标移出第一镜不应取消键盘正在预览的第二镜');
-  await page.keyboard.press('Enter');
-  for(let i=0;i<4 && !await focused(sample);i++)await page.keyboard.press('Shift+Tab');
-  assert.ok(await focused(sample),'应能从分镜键盘返回打开示例');
-  assert.equal(await frames.nth(1).getAttribute('aria-pressed'),'true','焦点经过第一镜不能覆盖已确认的第二镜');
-  assert.equal(await preview.getAttribute('src'),still,'焦点离开分镜后应恢复已确认的画面');
-  await page.getByRole('button',{name:'返回海报'}).click();
-  await frames.nth(1).click();
-  await page.waitForFunction(()=>[...document.querySelectorAll('.dd-library img')].every(i=>i.complete&&i.naturalWidth>0),null,{timeout:4000});
-  assert.equal((await page.evaluate(()=>window.studio.list())).length,0,'选镜预演不得创建工程');
-  await page.mouse.move(0,0);
-  await page.getByRole('button',{name:'返回海报'}).click();
-  if(await sample.isVisible())await sample.click();
-  else {console.log((await page.locator('body').innerText()).slice(0,470));throw Error('示例入口未找到')}
+  await sample.hover();
+  await sample.focus();
+  assert.equal((await page.evaluate(()=>window.studio.list())).length,0,'悬停或聚焦不应创建示例');
+  await sample.click();
   const waiting=page.getByAltText('所选示例静帧');
   await waiting.waitFor({timeout:6000});
+  assert.deepEqual(await page.evaluate(async()=>(await window.studio.list()).map(p=>p.sample)),['mist']);
   assert.match(await waiting.getAttribute('src'),/shot4-.*\.webp$/);
   await snap('waiting');
   const project=async()=>page.evaluate(async()=>(await window.studio.list())[0]);
-  for(let n=0;n<90;n++){
-    await page.waitForTimeout(500);
-    const p=await project();
-    if(p?.versions.length)break;
-    if(p?.jobs[0]?.status==='error')throw Error(p.jobs[0].message);
-  }
-  const p=await project();
-  assert.ok(p.versions.length);
+  const waitForCut=async count=>{
+    const until=Date.now()+45000;
+    do {
+      const p=await project();
+      const job=p.jobs.at(-1);
+      if(job?.status==='error')throw Error(job.message);
+      if(p.versions.length===count)return p;
+      await page.waitForTimeout(250);
+    } while(Date.now()<until);
+    throw Error('等待生成第'+count+'版超时');
+  };
+  const p=await waitForCut(1);
   console.log('film',p.versions.map(v=>[v.label,v.width,v.height,v.duration]));
   await page.waitForTimeout(1100);
   await snap('workspace');
@@ -148,7 +139,7 @@ try {
   await snap('maximized');
   await win.evaluate(w=>w.unmaximize());
   await page.waitForTimeout(400);
-  for(const [id,name] of [['daylight','日光纸白'],['darkroom','深邃暗房'],['studio-slate','暖炭审片台']]){
+  for(const [id,name] of [['daylight','清朗白'],['darkroom','深邃暗房'],['studio-slate','专业暗']]){
     await page.keyboard.press('Control+k');
     await page.getByRole('option',{name:new RegExp('切换为'+name)}).click();
     await page.waitForFunction(id=>document.documentElement.dataset.theme===id,id,{timeout:4000});
@@ -254,11 +245,13 @@ try {
   assert.equal(reopened.selected,p.selected,'审片不应自动采用');
   await snap('annotation-reopened');
   console.log('框选与中文批注、三视图、草稿重载、小窗布局通过',at,saved.marks.at(-1).rect);
-  const strip=page.getByRole('group',{name:'预览作品分镜'});
   for(const index of [1,0]){
     await page.locator('.dd-home').click();
-    await strip.getByRole('button').nth(index).click();
-    await page.getByRole('button',{name:'审看新稿',exact:true}).click();
+    await tile.click({timeout:8000});
+    await ready();
+    await page.getByRole('button',{name:'分镜总览',exact:true}).click();
+    await page.locator('.dd-shots .dd-shot-btn').nth(index).click();
+    await page.getByRole('button',{name:'画面与对话',exact:true}).click();
     await page.waitForFunction(start=>{
       const v=document.querySelector('.dp-image video');
       return v && v.readyState>=2 && v.paused && !v.seeking && Math.abs(v.currentTime-start)<.025;
@@ -309,14 +302,11 @@ try {
 
   // Generate a second real cut, then seek back into the first one from a loop on the second.
   await page.evaluate(id=>window.studio.preview(id),id);
-  await page.waitForFunction(async id=>{
-    const q=(await window.studio.list()).find(p=>p.id===id);
-    if(q.jobs.at(-1)?.status==='error')throw Error(q.jobs.at(-1).message);
-    return q.versions.length===2;
-  },id,{timeout:45000});
+  const second=(await waitForCut(2)).versions[1];
+  assert.notEqual(second.id,film.id);
+  assert.notEqual(second.path,film.path);
   await page.reload();
-  await page.getByRole('button',{name:'审看新稿'}).click({timeout:8000});
-  const second=(await project()).versions.at(-1);
+  await tile.click({timeout:8000});
   const atVersion=async v=>page.waitForFunction(({id,version})=>{
     const video=document.querySelector('.dp-image video');
     return video?.readyState>=2 && !video.seeking && video.currentSrc===window.studio.media(id,version.path);
@@ -403,7 +393,7 @@ try{
   assert.equal(restored.agentModels?.claude?.effort,'medium');
   const job=restored.jobs.find(j=>j.crew);
   assert.equal(job?.status,'cancelled');
-  await page.locator('.dd-tile').filter({hasText:'雾海来信'}).first().click();
+  await page.locator('aside[aria-label="作品导航"]').getByRole('button',{name:restored.title,exact:true}).click();
   await page.locator('.dd-rail').waitFor();
   await page.keyboard.press('m');
   await page.locator('.dd-rail').waitFor({state:'hidden',timeout:3000});

@@ -1,11 +1,10 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type CSSProperties } from 'react';
-import type { ReactNode } from 'react';
-import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
-  ArrowsOutSimple, CaretDown, Check, Columns, Export, FilmSlate, GearSix, MonitorPlay, Stack, Waveform,
-  FolderOpen, MagnifyingGlass, Play, Plus, SidebarSimple,
-  SquaresFour, UsersThree, WarningCircle,
+  ArrowsOutSimple, CaretLeft, Check, Columns, Export, MonitorPlay, Sidebar, SidebarSimple,
+  SquaresFour, WarningCircle,
 } from '@phosphor-icons/react';
+import { BRAND_ZH } from '../../../shared/brand.ts';
 import {
   ATTACHMENT_LIMITS,
   MAX_ATTACHMENTS,
@@ -19,24 +18,23 @@ import {
   type Project,
   type Version,
 } from '../../../shared/desktop.ts';
-import { chooseMode, confirmProposal, proposalTarget, recipients, submission, type Action } from '../features/crew/dispatch.ts';
+import { chooseMode, confirmProposal, modes, proposalTarget, recipients, submission, type Action } from '../features/crew/dispatch.ts';
 import type { ComposerPreferences } from '../features/notebook/preferences.ts';
 import { mergeAttachments, resolveDirectionTarget } from '../features/notebook/direction.ts';
 import { useShortcuts } from '../lib/shortcuts.ts';
-import { getProjectStatus } from '../features/projects/projectStatus.ts';
 import { INLINE_REVEAL_VARIANTS, PANEL_VARIANTS } from '../lib/motion.ts';
-import { SlideThumb } from '../lib/motionUi.tsx';
-import { ContextMenu } from '../ui/ContextMenu/ContextMenu.tsx';
-import { Popover } from '../ui/Popover/Popover.tsx';
+import { DesktopStatus, ProjectSidebar, type NavigationProps } from '../features/library/DesktopShell.tsx';
+import { ProjectRow, type Review } from '../features/library/ProjectLead.tsx';
+import { resolveLibraryTarget, type LibrarySession } from '../features/library/resolveLibraryTarget.ts';
+import library from '../features/library/Library.module.css';
 import { SplitHandle } from '../ui/SplitHandle/SplitHandle.tsx';
 import { AudioPanel } from './AudioPanel.tsx';
 import { Conversation, ConversationTools, type Draft, type Pending } from './Conversation.tsx';
-import { choices, icons, starts } from '../features/library/CreateDialog.tsx';
-import { adopt, currentShot, kinds, selected, stages, type Common } from './model.ts';
+import { adopt, currentShot, selected, stages, type Common } from './model.ts';
 import { Player, type PlayerHandle } from './Player.tsx';
 import { ExportDialog, ProjectDialog, SyncDialog, TeamPanel, Versions } from './Production.tsx';
 import { Shots } from './Shots.tsx';
-import { IconButton, Mark, time } from './ui.tsx';
+import { IconButton, time } from './ui.tsx';
 import './workspace.css';
 
 const studio = window.studio!;
@@ -45,12 +43,7 @@ const layouts = {
   board: [SquaresFour, '分镜总览'],
   cinema: [ArrowsOutSimple, '沉浸放映'],
 } as const;
-const panels = {
-  chat: [FilmSlate, '审片'],
-  versions: [Stack, '版本'],
-  audio: [Waveform, '声音'],
-  team: [UsersThree, '团队'],
-} as const;
+const panels = { chat: '对话', versions: '版本', audio: '声音', team: '团队' } as const;
 type Panel = keyof typeof panels;
 type View = keyof typeof layouts;
 
@@ -67,8 +60,10 @@ export type ProjectSession = {
 
 const LEFT_W_KEY = 'fc.pane.leftW';
 const RIGHT_W_KEY = 'fc.pane.rightW';
-const DEFAULT_LEFT_W = 216;
-const DEFAULT_RIGHT_W = 372;
+const DEFAULT_LEFT_W = 236;
+const DEFAULT_RIGHT_W = 368;
+const MIN_MONITOR_W = 392;
+const MIN_RIGHT_W = 312;
 
 function readPaneWidth(key: string, fallback: number, min: number, max: number): number {
   try {
@@ -108,19 +103,17 @@ function validateFileBeforeRead(file: File): string | null {
 
 export type WorkspaceEntry = { watchId?: string; view?: 'desk' | 'board'; poster?: string; startAt?: number };
 
-type Props = Common & ComposerPreferences & {
+type Props = Common & ComposerPreferences & NavigationProps & {
   projects: Project[];
   settings: AppSettings;
   initialSession?: ProjectSession;
   entry?: WorkspaceEntry;
-  onSettings: () => void;
   onSessionChange?: (session: ProjectSession) => void;
   onPatchSession?: (projectId: string, updater: (prev: ProjectSession) => ProjectSession) => void;
-  selectProject: (p: Project) => void;
+  onReview: Review;
+  sessionFor: (id: string) => LibrarySession | undefined;
   createWork: (kind: Kind) => void;
-  onOpenPalette?: () => void;
   onRetryDetect?: () => void;
-  tools: ReactNode;
   agents: AgentInfo[];
   checkingAgents?: boolean;
   focus?: Job;
@@ -138,7 +131,7 @@ export function Workspace(props: Props) {
     entry,
     onSessionChange,
     onPatchSession,
-    selectProject,
+    onReview, sessionFor,
     createWork,
     onOpenPalette,
     onRetryDetect,
@@ -148,7 +141,6 @@ export function Workspace(props: Props) {
     patch,
     run,
     leave,
-    tools,
     tasks,
     onNotice,
   } = props;
@@ -157,7 +149,7 @@ export function Workspace(props: Props) {
   const [view, setView] = useState<View>(entry?.view ?? initialSession?.view ?? 'desk');
   const [tab, select] = useState<Panel>(entry?.view ? 'chat' : initialSession?.tab ?? 'chat');
   const [hidden, hide] = useState(!entry?.view && (initialSession?.rightHidden ?? false));
-  const [folded, setFolded] = useState(initialSession?.leftCollapsed ?? true);
+  const [folded, setFolded] = useState(initialSession?.leftCollapsed ?? false);
   const [leftLocked, setLeftLocked] = useState(initialSession?.leftLocked ?? false);
   const [width, setWidth] = useState(window.innerWidth);
   const [loop, setLoop] = useState<[number, number]>();
@@ -167,7 +159,6 @@ export function Workspace(props: Props) {
     window.addEventListener('resize', resize);
     return () => window.removeEventListener('resize', resize);
   }, []);
-  const [newMenuOpen, setNewMenuOpen] = useState(false);
   const [idle, setIdle] = useState(false);
   const [modal, show] = useState<'info' | 'sync' | 'export'>();
   const [watchId, setWatch] = useState<string | undefined>(() => validId(entry?.watchId ?? initialSession?.watchId));
@@ -177,14 +168,17 @@ export function Workspace(props: Props) {
   const submitting = useRef(false);
   const [focusJob, setFocusJob] = useState<Job>();
   const [stagingCount, setStagingCount] = useState(0);
-  const [leftWidth, setLeftW] = useState(() => readPaneWidth(LEFT_W_KEY, DEFAULT_LEFT_W, 184, 300));
-  const [rightWidth, setRightW] = useState(() => readPaneWidth(RIGHT_W_KEY, 0, 312, 520));
-  const rightMax = Math.max(312, Math.min(520, Math.floor(width * .37)));
-  const rightW = Math.min(rightMax, rightWidth || Math.max(336, Math.round(width * .25)));
-  const leftMax = Math.max(184, Math.min(300, Math.floor(width * .23)));
+  const [leftWidth, setLeftW] = useState(() => readPaneWidth(LEFT_W_KEY, DEFAULT_LEFT_W, 204, 300));
+  const [rightWidth, setRightW] = useState(() => readPaneWidth(RIGHT_W_KEY, DEFAULT_RIGHT_W, MIN_RIGHT_W, 520));
+  // Keep enough room for the monitor even if both panes are explicitly open at minimum size.
+  const leftMax = Math.min(300, width - MIN_MONITOR_W - MIN_RIGHT_W);
   const leftW = Math.min(leftWidth, leftMax);
-  const leftCollapsed = folded || (!leftLocked && width - leftW - (hidden ? 0 : rightW) - 48 < 640);
-  const toggleLeft = () => { setFolded(!leftCollapsed); setLeftLocked(leftCollapsed); };
+  // A splitter drag must not collapse the pane under the pointer.
+  const narrow = width < DEFAULT_LEFT_W + DEFAULT_RIGHT_W + 600;
+  const leftCollapsed = folded || (!leftLocked && narrow);
+  const rightMax = Math.min(520, Math.floor(width * .37), width - MIN_MONITOR_W - (leftCollapsed ? 0 : leftW));
+  const rightW = Math.min(rightWidth, rightMax);
+  const toggleLeft = () => { setFolded(!leftCollapsed); setLeftLocked(leftCollapsed && narrow); };
   const [draft, compose] = useState<Draft>(() => initialSession?.draft ?? {
     text: '',
     targets: [p.team[0]?.agent ?? 'codex'],
@@ -210,16 +204,11 @@ export function Workspace(props: Props) {
     marker: draft.marker, attachments: draft.attachments, snapshotMeta: draft.snapshotMeta });
   const common = { project: p, patch, run, update: props.update };
 
-  const projectGroups = useMemo(() => {
-    const items = projects
-      .map((item) => ({ project: item, status: getProjectStatus(item) }))
-      .sort((a, b) => b.project.updated - a.project.updated);
-    return {
-      attention: items.filter((i) => i.status.group === 'attention'),
-      working: items.filter((i) => i.status.group === 'working'),
-      settled: items.filter((i) => i.status.group === 'settled'),
-    };
-  }, [projects]);
+  const tree = useMemo(() => {
+    const others = projects.filter(item => item.id !== p.id).sort((a, b) => b.updated - a.updated);
+    return [p, ...others].map(item => resolveLibraryTarget(item,
+      item.id === p.id ? { watchId: version?.id } : sessionFor(item.id), 'resume'));
+  }, [p, projects, sessionFor, version?.id]);
 
   const newlyReturned = useMemo(() => {
     const selCreated = selected(p)?.created ?? 0;
@@ -491,195 +480,110 @@ export function Workspace(props: Props) {
   }
 
   const isMaster = !!version && version.id === p.selected;
-  const stageStatus = compare ? 'A/B 对照' : version ? (isMaster ? '已采用 · ' + stages[p.stage] : '待审') : stages[p.stage];
-  const stageTone = compare ? 'compare' : version && !isMaster ? 'preview' : p.stage === 'approved' ? 'approved' : 'master';
+  const stageStatus = version ? (isMaster ? '已采用' : '待审') : stages[p.stage];
+  const versionName = version?.label ?? '尚未生成画面';
+  const specs = version && [
+    version.width && version.height && version.width + '×' + version.height,
+    version.fps && Number(version.fps.toFixed(2)) + ' FPS',
+    version.duration && time(version.duration).slice(0, -3),
+  ].filter(Boolean).join(' · ');
 
   const compareWith = (base: Version, candidate: Version) => {
     watch(base);
     setCompare(candidate.id);
     layout('desk');
   };
+  const startCompare = () => {
+    const other = p.versions.find(v => v.id === p.selected && v.id !== version?.id)
+      ?? p.versions.findLast(v => v.id !== version?.id);
+    if (version && other) compareWith(version, other);
+  };
+  const navigate: Review = (project, id, next) => {
+    if (project.id !== p.id) return onReview(project, id, next);
+    if (next === 'desk') setCompare(undefined);
+    layout(next ?? 'desk');
+  };
+  const showTree = !cinema && !leftCollapsed;
   const deskStyle = {
-    '--vc-left-w': `${leftW}px`,
-    '--vc-right-w': `${rightW}px`,
+    '--vc-left-w': showTree ? `${leftW}px` : '0px',
+    '--vc-right-w': hidden || cinema ? '0px' : `${rightW}px`,
   } as CSSProperties;
 
-  const renderProjectRow = ({ project: item, status }: { project: Project; status: ReturnType<typeof getProjectStatus> }) => {
-    const Icon = icons[item.kind][0];
-    return (
-      <ContextMenu
-        key={item.id}
-        items={[
-          { id: 'open', label: '打开作品', icon: <Play size={14} weight="fill" />, onSelect: () => { if (item.id !== p.id) selectProject(item); } },
-          { id: 'reveal', label: '在资源管理器中查看', icon: <FolderOpen size={14} />, onSelect: () => void run(() => studio.reveal(item.id)) },
-        ]}
-      >
-        <button
-          type="button"
-          className="dd-left-proj"
-          aria-current={item.id === p.id ? 'true' : undefined}
-          onClick={() => { if (item.id !== p.id) selectProject(item); }}
-          title={item.title}
-        >
-          <div className="dd-left-proj-top">
-            {status.tone === 'pending' && <span className="dd-amber-dot" aria-hidden="true" />}
-            {status.tone === 'missing' && <WarningCircle size={12} weight="fill" color="var(--vc-crimson)" aria-hidden="true" />}
-            {status.tone === 'working' && <span className="dd-live-dot" aria-hidden="true" />}
-            {(status.tone === '' || status.tone === 'approved') && <Icon size={14} />}
-            <b>{item.title}</b>
-          </div>
-          {!leftCollapsed && (
-            <div className="dd-left-proj-sub">
-              <span>{kinds[item.kind]}</span>
-              <em className={'tone-' + (status.tone || 'idle')}>{status.shortLabel}</em>
-            </div>
-          )}
-        </button>
-      </ContextMenu>
-    );
-  };
-
   return (
-    <div className={'dd-work ' + view + (hidden ? ' folded' : '') + (leftCollapsed ? ' left-folded' : '') + (cinema && idle ? ' idle' : '')}>
+    <div style={deskStyle} className={'dd-work ' + view + (hidden ? ' folded' : '') + (showTree ? '' : ' left-folded') + (cinema && idle ? ' idle' : '')}>
       <header className="dd-top">
         <div className="dd-breadcrumb">
-          <button className="dd-text dd-home" onClick={leave} title={shortcuts.hint('返回作品库', 'library')}><Mark size={32} /><strong>FrameCraft</strong></button>
-          <button className="dd-text dd-title" onClick={() => show('info')} title={p.title + ' · 作品信息与工程设置'}>
-            <b>{p.title}</b>
-            <CaretDown />
+          {!cinema && <IconButton title={leftCollapsed ? '展开左侧导航' : '收折左侧导航'} aria-expanded={showTree}
+            onClick={toggleLeft}><Sidebar /></IconButton>}
+          <IconButton className="dd-home" onClick={leave} aria-label="返回作品库"
+            title={shortcuts.hint('返回作品库', 'library')}><CaretLeft /></IconButton>
+          <span>{BRAND_ZH}</span>
+        </div>
+        <div className="dd-window-tabs">
+          <button className="dd-title" onClick={() => show('info')} title={p.title + ' · 作品信息与工程设置'}>
+            <span>{p.title}</span>
           </button>
           {!!p.missing?.length && (
             <IconButton title="查看缺失素材" onClick={() => show('info')}>
               <WarningCircle weight="fill" color="var(--vc-crimson)" />
             </IconButton>
           )}
-        </div>
-        <LayoutGroup id="dd-views">
           <nav className="dd-views" aria-label="切换视图">
-            {(Object.keys(layouts) as View[]).map((k) => {
+            {(Object.keys(layouts) as View[]).map(k => {
               const [Icon, label] = layouts[k];
               return (
-                <button key={k} aria-label={label} aria-pressed={k === view} onClick={() => layout(k)} title={shortcuts.hint(label, k)}>
-                  {k === view && <SlideThumb layoutId="view" className="dd-slide-pill" />}
-                  <Icon weight={k === view ? 'fill' : 'regular'} /><span>{label}</span>
+                <button key={k} aria-label={label} aria-pressed={k === view && !(k === 'desk' && compare)}
+                  onClick={() => { if (k === 'desk') setCompare(undefined); layout(k); }} title={shortcuts.hint(label, k)}>
+                  <Icon /><span>{label}</span>
                 </button>
               );
             })}
+            {version && p.versions.length > 1 && (
+              <button aria-pressed={!!compare && !board} onClick={() => compare ? setCompare(undefined) : startCompare()}>
+                <Columns />{compare ? '结束对照' : 'A/B 对照'}
+              </button>
+            )}
           </nav>
-        </LayoutGroup>
+          <button className="dd-version-trigger" data-tone={version && !isMaster ? 'preview' : isMaster ? 'master' : undefined}
+            onClick={() => panel('versions')} title={versionName + ' · ' + stageStatus + '，查看和比较版本'}>
+            <span>{versionName}</span> · {stageStatus}
+          </button>
+        </div>
         <div className="dd-actions">
-          {tools}
+          {p.legacy && <button className="dd-text" onClick={() => run(() => studio.legacy(p.id))}>兼容审片</button>}
+          {hidden && !cinema && <IconButton title={shortcuts.hint('展开侧栏', 'sidebar')} onClick={() => hide(false)}><SidebarSimple /></IconButton>}
+          {version && !isMaster && (
+            <button className="dd-adopt-inline" onClick={() => choose(version)}>
+              <Check weight="bold" />采用此版
+            </button>
+          )}
           <button className="dd-export" title="导出成片" aria-label="导出" onClick={() => { player.current?.pause(); show('export'); }}>
-            <Export weight="bold" /><span>导出</span>
+            <Export weight="bold" />导出成片
           </button>
         </div>
       </header>
 
-      <main className="dd-desk" style={deskStyle}>
-        <aside className="dd-left" aria-label="工程导航">
-          <nav className="dd-rail-nav" aria-label="创作工具">
-            <button onClick={leave} title={shortcuts.hint('返回作品库', 'library')}><FolderOpen />作品库</button>
-            <hr />
-            {(Object.keys(panels) as Panel[]).map(k => {
-              const [Icon, label] = panels[k];
-              return <button key={k} aria-pressed={tab === k && !hidden} onClick={() => panel(k)}>
-                <Icon weight={tab === k && !hidden ? 'fill' : 'regular'} />{label}
-                {k === 'versions' && !!newlyReturned && <i title={'有 ' + newlyReturned + ' 个新版本'} />}
-              </button>;
-            })}
-          </nav>
-          {!leftCollapsed && <>
-            <div className="dd-left-head">
-              <Popover
-                open={newMenuOpen}
-                onOpenChange={setNewMenuOpen}
-                side="bottom"
-                align="start"
-                ariaLabel="新建或打开工程"
-                trigger={
-                  <button type="button" className="dd-left-new-btn" aria-expanded={newMenuOpen} title="新建作品或打开已有工程">
-                    <Plus size={14} weight="bold" />
-                    <span>新建</span>
-                  </button>
-                }
-              >
-                <div className="dd-new-menu">
-                  {choices.map((key) => {
-                    const [Icon, , , desc] = starts[key];
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        className="dd-new-menu-item"
-                        onClick={() => { setNewMenuOpen(false); createWork(key); }}
-                      >
-                        <Icon size={16} />
-                        <span>
-                          <b>{kinds[key]}</b>
-                          <small>{desc}</small>
-                        </span>
-                      </button>
-                    );
-                  })}
-                  <div className="dd-new-menu-sep" />
-                  <button
-                    type="button"
-                    className="dd-new-menu-item"
-                    onClick={() => { setNewMenuOpen(false); createWork('linked'); }}
-                  >
-                    <FolderOpen size={16} />
-                    <span>
-                      <b>打开已有工程</b>
-                      <small>关联本地审片目录或导入视频</small>
-                    </span>
-                  </button>
-                </div>
-              </Popover>
-
-              <div className="dd-left-head-actions">
-                {onOpenPalette && (
-                  <IconButton title={shortcuts.hint('命令面板', 'palette')} onClick={onOpenPalette}>
-                    <MagnifyingGlass size={14} />
-                  </IconButton>
-                )}
-                <IconButton title="收折左侧导航" onClick={toggleLeft}><SidebarSimple /></IconButton>
-              </div>
+      <main className="dd-desk">
+        {showTree && (
+          <ProjectSidebar count={projects.length} onCreate={() => createWork('idea')}
+            theme={props.theme} decisions={props.decisions} activeTasks={props.activeTasks}
+            onOpenPalette={onOpenPalette} onTasks={props.onTasks} onSettings={props.onSettings} onToggleTheme={props.onToggleTheme}>
+            <div className={library.tree}>
+              {tree.map(target => {
+                const current = target.project.id === p.id;
+                return <ProjectRow key={target.project.id} target={target} onReview={navigate} run={run}
+                  active={current ? board ? 'board' : compare ? 'compare' : 'desk' : undefined}
+                  onCompare={current && p.versions.length > 1 ? startCompare : undefined} />;
+              })}
             </div>
-
-            <div className="dd-left-projects">
-              {projectGroups.attention.length > 0 && (
-                <div className="dd-nav-group">
-                  <div className="dd-nav-group-label">待你验收</div>
-                  {projectGroups.attention.map(renderProjectRow)}
-                </div>
-              )}
-              {projectGroups.working.length > 0 && (
-                <div className="dd-nav-group">
-                  <div className="dd-nav-group-label">制作中</div>
-                  {projectGroups.working.map(renderProjectRow)}
-                </div>
-              )}
-              {projectGroups.settled.length > 0 && (
-                <div className="dd-nav-group">
-                  <div className="dd-nav-group-label">最近工程</div>
-                  {projectGroups.settled.map(renderProjectRow)}
-                </div>
-              )}
-            </div>
-          </>}
-          <div className="dd-rail-foot">
-            {leftCollapsed && <IconButton title="展开左侧导航" onClick={toggleLeft}><SidebarSimple /></IconButton>}
-            {leftCollapsed && <IconButton title={shortcuts.hint('命令面板', 'palette')} onClick={onOpenPalette}><MagnifyingGlass /></IconButton>}
-            <IconButton title={shortcuts.hint('设置', 'settings')} aria-label="设置" onClick={props.onSettings}><GearSix /></IconButton>
-          </div>
-        </aside>
-
-        {!cinema && !leftCollapsed && (
+          </ProjectSidebar>
+        )}
+        {showTree && (
           <SplitHandle
             side="left"
             className="dd-split-left"
             value={leftW}
-            min={184}
+            min={204}
             max={leftMax}
             defaultValue={DEFAULT_LEFT_W}
             ariaLabel="调整左侧导航宽度"
@@ -687,39 +591,6 @@ export function Workspace(props: Props) {
             onCommit={(val) => savePaneWidth(LEFT_W_KEY, val)}
           />
         )}
-
-        <div className="dd-version-line">
-          <button className="dd-text dd-version-trigger" onClick={() => panel('versions')} title="查看和比较版本">
-            <b>{version?.label ?? (p.versions.length ? '查看交回版本' : '尚未生成画面')}</b>
-            <CaretDown />
-          </button>
-          <span className={'dd-status-chip ' + stageTone}>
-            {stageTone === 'approved' && <Check size={11} weight="bold" aria-hidden="true" />}
-            {stageStatus}
-          </span>
-          {version?.width && version.height ? (
-            <span className="dd-current-shot">
-              {board ? shots.length + ' 镜' + (version.duration ? ' · ' + +version.duration.toFixed(2) + ' 秒' : '')
-                : version.width + ' × ' + version.height}{version.fps ? '  /  ' + Number(version.fps.toFixed(2)) + ' FPS' : ''}
-            </span>
-          ) : null}
-          <div className="dd-actions">
-            {p.legacy && <button className="dd-text" onClick={() => run(() => studio.legacy(p.id))}>兼容审片</button>}
-            {version && p.versions.length > 1 && <button className="dd-text" onClick={() => {
-              if (compare) setCompare(undefined);
-              else {
-                const other = p.versions.find(v => v.id === p.selected && v.id !== version.id) ?? p.versions.findLast(v => v.id !== version.id);
-                if (other) compareWith(version, other);
-              }
-            }}><Columns />{compare ? '结束对照' : 'A/B 对照'}</button>}
-            {version && version.id !== p.selected && (
-              <button className="dd-adopt-inline" onClick={() => choose(version)}>
-                <Check weight="bold" />采用此版
-              </button>
-            )}
-            {hidden && <IconButton title={shortcuts.hint('展开侧栏', 'sidebar')} onClick={() => hide(false)}><SidebarSimple /></IconButton>}
-          </div>
-        </div>
 
         <div className="dd-stage">
           <Player
@@ -761,7 +632,7 @@ export function Workspace(props: Props) {
             side="right"
             className="dd-split-right"
             value={rightW}
-            min={312}
+            min={MIN_RIGHT_W}
             max={rightMax}
             defaultValue={DEFAULT_RIGHT_W}
             ariaLabel="调整右侧协作栏宽度"
@@ -772,15 +643,20 @@ export function Workspace(props: Props) {
 
         <aside className="dd-rail">
           <nav className="dd-panels" aria-label="审片侧栏">
-            <button aria-pressed={tab === 'chat' && !marksOpen} onClick={() => { panel('chat'); setMarksOpen(false); }}>导演手记</button>
-            <button aria-pressed={tab === 'chat' && marksOpen} onClick={() => { panel('chat'); setMarksOpen(true); }}>批注 {p.marks.length}</button>
-            {tab !== 'chat' && <b>{panels[tab][1]}</b>}
-            {tab === 'chat' && (
-              <ConversationTools project={p} draft={draft} change={change}
-                onOpenDir={() => void run(() => studio.reveal(p.id))}
-                onExportChat={() => void run(() => studio.exportChat(p.id)).then((ok) => { if (ok) onNotice?.('对话记录已导出'); })}
-              />
-            )}
+            {(Object.keys(panels) as Panel[]).map(k => (
+              <button key={k} aria-pressed={tab === k && (k !== 'chat' || !marksOpen)}
+                title={k === 'versions' && newlyReturned ? '有 ' + newlyReturned + ' 个新版本' : undefined}
+                onClick={() => { panel(k); setMarksOpen(false); }}>
+                {panels[k]}
+                {k === 'versions' && !!newlyReturned && <i aria-hidden="true" />}
+              </button>
+            ))}
+            <button className="dd-mark-toggle" aria-pressed={tab === 'chat' && marksOpen}
+              onClick={() => { panel('chat'); setMarksOpen(tab !== 'chat' || !marksOpen); }}>批注 {p.marks.length}</button>
+            <ConversationTools project={p} draft={draft} change={change}
+              onOpenDir={() => void run(() => studio.reveal(p.id))}
+              onExportChat={() => void run(() => studio.exportChat(p.id)).then((ok) => { if (ok) onNotice?.('对话记录已导出'); })}
+            />
             <IconButton title={shortcuts.hint('收起侧栏', 'sidebar')} onClick={() => hide(true)}><SidebarSimple /></IconButton>
           </nav>
 
@@ -790,6 +666,7 @@ export function Workspace(props: Props) {
                 {...{ project: p, version, shot, draft, settings, agentList: agents, checkingAgents, busy, staging: stagingCount > 0, submit, goTo: goto, resume, watch, onRetryDetect }}
                 pendingPreferences={props.pendingPreferences} savePreferences={props.savePreferences}
                 target={target}
+                position={position}
                 board={board}
                 marksOpen={marksOpen}
                 onMarksChange={setMarksOpen}
@@ -854,6 +731,12 @@ export function Workspace(props: Props) {
           )}
         </aside>
       </main>
+      {!cinema && (
+        <DesktopStatus agents={agents} checking={checkingAgents} onOpenPalette={onOpenPalette}>
+          {specs && <span className="dd-specs">{specs}</span>}
+          <span className="dd-route">{modes[recipients(p, draft).mode]}</span>
+        </DesktopStatus>
+      )}
 
       {modal === 'info' && <ProjectDialog {...common} close={close} sync={() => show('sync')} />}
       {modal === 'sync' && <SyncDialog {...common} close={close} />}

@@ -18,10 +18,17 @@ function contrast(text: string, background: string) {
 
 test('主题同步窗口、缩略图与渲染器，保证常规文字对比度', () => {
   const css = themeCss();
+  assert.deepEqual(THEME_ORDER, ['daylight', 'studio-slate', 'darkroom']);
+  assert.ok(css.startsWith(':root,:root[data-theme="daylight"]{color-scheme:light;'));
   for (const id of THEME_ORDER) {
     const { chrome, preview, colors } = THEME_SPECS[id];
     assert.equal(chrome.background, colors['bg-canvas']);
-    assert.equal(chrome.overlay, preview.sidebar);
+    assert.equal(chrome.overlay, preview.canvas);
+    assert.equal(chrome.symbol, colors['ink-2']);
+    assert.equal(chrome.source, id === 'daylight' ? 'light' : 'dark');
+    assert.equal(preview.sidebar, colors['bg-sidebar']);
+    assert.equal(preview.canvas, colors['bg-canvas']);
+    assert.equal(preview.surface, colors['bg-surface']);
     assert.equal(preview.accent, colors.locator);
     assert.ok(css.includes(':root[data-theme="' + id + '"]'));
     for (const ink of [colors.ink, colors['ink-2'], colors['ink-3']]) {
