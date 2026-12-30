@@ -1,13 +1,13 @@
-# FrameCraft 帧匠 · Windows x64 v2.0
+# FrameCraft 帧匠 · Windows x64 v2.1
 
-版本 v2.0（`2.0.0`）。全新原生桌面视觉与双轨审片工作台，内置多 Agent 剧组协作 / 并行比稿、歌曲 MV 多格式歌词上传、Codex 额度保护与可视化快捷键编辑器。
+版本 v2.1（`2.1.0`）。全新「暗房棱镜框」品牌图标视觉体系与原生桌面审片工作台，内置多 Agent 剧组协作 / 并行比稿、歌曲 MV 多格式歌词上传、Codex 额度保护与可视化快捷键编辑器。
 
 ## 第一次打开
 
-可从 [GitHub Releases · v2.0](https://github.com/lkuliuying/aivedio-creator/releases/tag/v2.0) 下载以下产物（未签名，没有外部自动更新源，系统可能显示未知发布者；安装和免安装选一种即可）：
+可从 [GitHub Releases · v2.1](https://github.com/lkuliuying/aivedio-creator/releases/tag/v2.1) 下载以下产物（未签名，没有外部自动更新源，系统可能显示未知发布者；安装和免安装选一种即可）：
 
-- **免安装**　解压 `FrameCraft-2.0.0-win-x64.zip` 后运行 `FrameCraft.exe`。本地构建的工作区也可双击仓库根目录的 `打开桌面版.cmd`，或直接运行 `release\win-unpacked\FrameCraft.exe`。移动时保留整个目录。命令脚本在找不到已打包程序时会尝试启动源码开发版。
-- **安装到当前用户**　使用 `FrameCraft-Setup-2.0.0-x64.exe`（本地位于 `release\FrameCraft-Setup-2.0.0-x64.exe`）。无需管理员权限，可自选安装目录，卸载时不删除用户数据。
+- **免安装**　解压 `FrameCraft-2.1.0-win-x64.zip` 后运行 `FrameCraft.exe`。本地构建的工作区也可双击仓库根目录的 `打开桌面版.cmd`，或直接运行 `release\win-unpacked\FrameCraft.exe`。移动时保留整个目录。命令脚本在找不到已打包程序时会尝试启动源码开发版。
+- **安装到当前用户**　使用 `FrameCraft-Setup-2.1.0-x64.exe`（本地位于 `release\FrameCraft-Setup-2.1.0-x64.exe`）。无需管理员权限，可自选安装目录，卸载时不删除用户数据。
 - **从浏览器版继续**　原有浏览器审片工作台仍可通过 `npm run server:demo` 或 `npm run server` 启动。桌面版不需要手动开服务或浏览器。已打包文件和试用媒体保存在本机的 `release`，不随 Git 源码分发。
 
 首次建议在作品库点「打开示例」，等待《雾海来信》绘制完毕。内置演示、审片和导出都可以在没有 AI 客户端的情况下使用。
@@ -84,9 +84,9 @@ $env:VIDEOCUT_PACKAGED = (Resolve-Path 'release/win-unpacked/FrameCraft.exe').Pa
 node tools/smoke-desktop.mjs
 ```
 
-### v2.0 构建说明
+### v2.1 构建说明
 
-重新构建会在 `release/` 目录生成 `FrameCraft-Setup-2.0.0-x64.exe` 与 `release/win-unpacked/`（可将 `win-unpacked` 打包为免安装版 `FrameCraft-2.0.0-win-x64.zip`）。
+重新构建会在 `release/` 目录生成 `FrameCraft-Setup-2.1.0-x64.exe` 与 `release/win-unpacked/`（可将 `win-unpacked` 打包为免安装版 `FrameCraft-2.1.0-win-x64.zip`）。
 
 ### 下一轮验收顺序
 

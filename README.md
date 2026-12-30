@@ -1,12 +1,13 @@
 # FrameCraft 帧匠（VideoCut 试片室）
 
-## Windows 桌面版 · v2.0
+## Windows 桌面版 · v2.1
 
-**下载预构建包**：前往 [GitHub Releases · v2.0](https://github.com/lkuliuying/aivedio-creator/releases/tag/v2.0) 获取（Windows x64）：
-- **安装版**：`FrameCraft-Setup-2.0.0-x64.exe`（当前用户安装，无需管理员权限，可自选目录，卸载不删除作品数据）
-- **免安装版**：`FrameCraft-2.0.0-win-x64.zip`（完整解压后运行 `FrameCraft.exe`，无需安装；设置与默认作品库保存在 `%APPDATA%`）
+**下载预构建包**：前往 [GitHub Releases · v2.1](https://github.com/lkuliuying/aivedio-creator/releases/tag/v2.1) 获取（Windows x64）：
+- **安装版**：`FrameCraft-Setup-2.1.0-x64.exe`（当前用户安装，无需管理员权限，可自选目录，卸载不删除作品数据）
+- **免安装版**：`FrameCraft-2.1.0-win-x64.zip`（完整解压后运行 `FrameCraft.exe`，无需安装；设置与默认作品库保存在 `%APPDATA%`）
 
 **核心能力**：
+- **「暗房棱镜框」全新品牌视觉体系**：重设计全套桌面图标（`512px` PNG + 含小尺寸光学加粗优化的 7 档 Windows ICO）、浏览器矢量 Favicon、欢迎页光学大徽标与克制绯红播放头侧栏标，并内置零外部依赖的一键生成与完整性测试链路（`npm run icons:generate`）。
 - **全新原生桌面美学与双轨审片台**：融合 Codex / Orca / Claude 桌面端布局与剪映专业版审片交互；内置「清朗白（默认）」「专业暗」「深邃暗房」三套高对比主题、`38px` 集成窗口顶栏、`236px` 作品导航树、`V1/A1` 双轨时间轴与 `Ctrl+K` 全局命令面板，切换三视图与 A/B 同声对照全程保持单播放实例连续播放。
 - **歌曲 MV 多格式歌词上传**：新建「歌曲 MV」支持上传 `.lrc` / `.srt` / `.vtt` / `.ass`（含 `.ssa`）/ `.txt` 歌词文件，内置 UTF-8 / UTF-16 / GBK / GB18030 自动解码防乱码，结构化时间轴与原文持久化进工程并自动透传给全部 Agent，且可在「作品信息与工程」中随时补传、更换或移除。
 - **多 Agent 剧组协作与导演手记**：支持「剧组协作」「单独交办」「并行比稿」三种交办方式与「讨论 / 制作」分离流程；支持逐作品模型与自定义思考强度配置、Codex 额度保护策略、自定义本机快捷键、多模态附件与 Markdown 对话导出。
