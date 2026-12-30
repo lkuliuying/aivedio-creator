@@ -1,87 +1,206 @@
-# FrameCraft 帧匠（VideoCut 试片室）
+<div align="center">
+  <img src="desktop/icon.png" width="84" height="84" alt="FrameCraft 帧匠图标" />
+  <h1>FrameCraft 帧匠</h1>
+  <p><b>面向代码动画、歌曲 MV 与旁白短片的本地 AI 导演与审片工作台</b></p>
+  <p>
+    <a href="https://github.com/lkuliuying/aivedio-creator/releases/tag/v2.2"><img src="https://img.shields.io/badge/release-v2.2-18181b?style=flat-square" alt="Release v2.2" /></a>
+    <img src="https://img.shields.io/badge/platform-Windows%20x64%20%7C%20Browser-27272e?style=flat-square" alt="Platform Windows x64 and Browser" />
+    <img src="https://img.shields.io/badge/stack-Electron%20%2B%20React%2019%20%2B%20Node%2024-0f766e?style=flat-square" alt="Electron + React 19 + Node 24" />
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-15803d?style=flat-square" alt="MIT License" /></a>
+  </p>
+  <p>
+    <a href="https://github.com/lkuliuying/aivedio-creator/releases/tag/v2.2"><b>下载 Windows 桌面版 v2.2</b></a> ·
+    <a href="#界面一览">界面一览</a> ·
+    <a href="#30-秒体验">30 秒体验</a> ·
+    <a href="docs/Windows桌面版.md">桌面版指南</a> ·
+    <a href="DESIGN.md">设计规范</a>
+  </p>
+</div>
 
-## Windows 桌面版 · v2.1
+<br />
 
-**下载预构建包**：前往 [GitHub Releases · v2.1](https://github.com/lkuliuying/aivedio-creator/releases/tag/v2.1) 获取（Windows x64）：
-- **安装版**：`FrameCraft-Setup-2.1.0-x64.exe`（当前用户安装，无需管理员权限，可自选目录，卸载不删除作品数据）
-- **免安装版**：`FrameCraft-2.1.0-win-x64.zip`（完整解压后运行 `FrameCraft.exe`，无需安装；设置与默认作品库保存在 `%APPDATA%`）
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hero-workspace-dark.webp" />
+    <img src="docs/screenshots/hero-workspace-light.webp" alt="FrameCraft 帧匠审片工作台 · 《雾海来信》实拍" width="100%" />
+  </picture>
+</p>
 
-**核心能力**：
-- **「暗房棱镜框」全新品牌视觉体系**：重设计全套桌面图标（`512px` PNG + 含小尺寸光学加粗优化的 7 档 Windows ICO）、浏览器矢量 Favicon、欢迎页光学大徽标与克制绯红播放头侧栏标，并内置零外部依赖的一键生成与完整性测试链路（`npm run icons:generate`）。
-- **全新原生桌面美学与双轨审片台**：融合 Codex / Orca / Claude 桌面端布局与剪映专业版审片交互；内置「清朗白（默认）」「专业暗」「深邃暗房」三套高对比主题、`38px` 集成窗口顶栏、`236px` 作品导航树、`V1/A1` 双轨时间轴与 `Ctrl+K` 全局命令面板，切换三视图与 A/B 同声对照全程保持单播放实例连续播放。
-- **歌曲 MV 多格式歌词上传**：新建「歌曲 MV」支持上传 `.lrc` / `.srt` / `.vtt` / `.ass`（含 `.ssa`）/ `.txt` 歌词文件，内置 UTF-8 / UTF-16 / GBK / GB18030 自动解码防乱码，结构化时间轴与原文持久化进工程并自动透传给全部 Agent，且可在「作品信息与工程」中随时补传、更换或移除。
-- **多 Agent 剧组协作与导演手记**：支持「剧组协作」「单独交办」「并行比稿」三种交办方式与「讨论 / 制作」分离流程；支持逐作品模型与自定义思考强度配置、Codex 额度保护策略、自定义本机快捷键、多模态附件与 Markdown 对话导出。
+<p align="center">
+  <sub>内置示例《雾海来信》审片工作台（随 GitHub 浅色 / 深色模式自动切换清朗白与专业暗主题）。画面直接框选批注、V1 分镜条与 A1 音频波形对齐、右侧导演手记与多 Agent 剧组同屏协同。</sub>
+</p>
 
-已构建的本地工作区可双击 `打开桌面版.cmd` 或 `release/win-unpacked/FrameCraft.exe`。源码开发用 `npm ci` 后执行 `npm run desktop`。第一次试用建议点「打开示例工程」体验《雾海来信》，无需登录 Agent。
+---
 
-[桌面版使用与构建指南](docs/Windows桌面版.md) · [设计系统规范](DESIGN.md) · [本地制作稿示例](fixtures/director/)
+用 Claude Code 或 Codex 写代码画视频、做歌曲 MV 时，最消耗精力的往往不是生成画面，而是审片和返修：在播放器、终端和文件夹之间反复切窗；用文字费力解释“第 7 秒右上角那座灯塔晚半秒亮”；改完几轮后自己都分不清哪一版更好。
 
-### 导演手记与剧组协作
+**FrameCraft 帧匠** 把这件事收回一张本机桌面工作台里。停在任意一帧直接拖框批注，切到分镜板看全片节奏，拖卷帘做 A/B 同声对照，在多轨混音台配音加环境声，最后把带时间码、坐标与参考帧的要求交给本机 Codex、Claude Code 或 Antigravity 协作返修，采用后再导出 MP4。所有工程和素材留在本地，采用版本与写回原工程始终分开操作。
 
-运行 `npm run desktop`，打开作品后在「团队」或输入台弹层添加成员、填写职责，点星标指定主创。只有一名成员时默认单独交办，加入多名成员后即可在「剧组协作」「单独交办」「并行比稿」间自由切换；内置示例《雾海来信》会自动装配本机已就绪的 Agent 班底。
+## v2.2 新增亮点
 
-剧组协作保留交办时的版本、镜头范围与音轨。主创可先讨论，再分派画面、声音和审片。打开「查看剧组讨论」能看分工和中间稿。重大分歧可从任务中心进入「去拍板」，也能给出自己的方案。审片连续要求两轮返修后，再次返修需要导演决定。交回的候选需要手动采用，写回原工程另行确认。
+- **全仓统一设计系统**：桌面端、浏览器审片工作台与单镜试片室全部收敛到一套 `--vc-*` 语义 Token；30 个 CSS 文件严格落入 `4/8/12/16/24/32/48px` 间距网格与 `4/6/8/12/16px` 同心圆角梯度，清除全部硬编码色值与半像素字号，由常驻单测 `web/src/lib/designSystem.test.ts` 自动守门。
+- **更克制、好扫读的桌面层级**：顶栏重排为「片名身份 | 分段视图 | 版本状态 | 采用与导出」四组；Toast 移至顶栏下方居中，不再遮挡右栏页签或时间轴；`Ctrl+K` 命令面板补齐分类图标并收纳「兼容审片」入口；新建/设置弹窗对齐基线并修复中文折行；多轨混音台换装统一自定义下拉与内嵌 `s` 单位时间框。
+- **全主题高对比与三端响应式**：清朗白（默认）、专业暗、深邃暗房三套主题的全部文字与表面组合均保持 WCAG ≥ 4.5:1，监看幕布恒定中性光学暗幕；浏览器工作台与单镜试片室补齐 `1440×900` / `768×1024` / `390×844` 零溢出响应式布局。
 
-在输入区选择「讨论」或「制作」。新作品和缺少模式记录的旧作品从讨论开始，每部作品记住上次主动选择的模式。切换模式时会保留草稿与附件。
+---
 
-- **讨论**只出方案。点击「继续讨论」修改某一版，点击「同意并制作」或回复「可以，就按这个方案做」授权制作。附带修改时由主创评估，细节可直接落实，创意方向变化时先交修订方案再确认。批准一次不改变后续发送模式。
-- **制作**按当前交办方式立即开工。在制任务不会因另行讨论而中断。需要干预时在主创简报点「向主创插话」，也可直接叫停。
-- **并行比稿**在讨论时由每人独立提案。先选定一份，再确认。默认由提案者制作，可在「制作人」中改派成员或选择剧组。制作模式下比稿仍是每人独立制作。
+## 界面一览
 
-在「成员模型」中为整部作品的每个成员分别设置模型和思考强度。默认继承设置中心的本机配置，也可选「CLI 默认」让命令行工具自行选择。点「恢复全局」重新跟随设置中心。开始交办后，本次剧组分工沿用交办时的配置。
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/library-desk.webp" alt="作品库与一体化创作起稿台" width="100%" />
+      <br />
+      <b>一体化作品库与创作起稿台</b><br />
+      <sub>支持一句灵感、歌曲 MV（含多格式歌词自动解码）、已有旁白、文章改编与导入已有工程；首次打开可直接加载《雾海来信》内置示例。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/storyboard-board.webp" alt="分镜总览四镜网格视图" width="100%" />
+      <br />
+      <b>分镜总览与镜头说明</b><br />
+      <sub>按阅读顺序总览全片镜头、批注角标与景别/运镜/声音说明；三视图与沉浸放映共用同一个播放器实例，切换不掉帧、不断音。</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/ab-compare.webp" alt="A/B 同声卷帘对照" width="100%" />
+      <br />
+      <b>A/B 同声对照（并排 / 卷帘 / 暂看）</b><br />
+      <sub>两版画面共用 A 的播放时钟与原声，拖动卷帘分界线或按住 <code>Q</code> 键即可逐帧检查构图与动作差异，四段签核进度一目了然。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/audio-mixer.webp" alt="多轨混音台与本地拟音" width="100%" />
+      <br />
+      <b>多轨混音台与本机配音 / 拟音</b><br />
+      <sub>独立调节原声、配音、配乐、环境音与音效推子和起点，支持本机离线语音合成、风声/雨声/脚步/敲击拟音与一键自动混音。</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/settings-themes.webp" alt="三套高对比主题与设置中心" width="100%" />
+      <br />
+      <b>三套高对比主题与可视化设置中心</b><br />
+      <sub>内置清朗白、专业暗与深邃暗房三套主题，支持动效强度、工作区目录、各 Agent 默认模型/思考强度、Codex 额度策略与快捷键自定义。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/rehearsal-room.webp" alt="浏览器单镜试片室" width="100%" />
+      <br />
+      <b>单镜试片室（浏览器 / MCP 协同）</b><br />
+      <sub>围绕单镜原版与 A/B 候选方案做同声对照、波形选区、局部保留与多轮返修，同步支持电脑、平板与手机浏览器查片。</sub>
+    </td>
+  </tr>
+</table>
 
-AGY 按本机清单列出模型，思考强度单独选择。例如 Neon 和「高」对应 `gemini-4-neon-high`。若旧设置的等级互相矛盾，请重新选择。探测超时时可沿用相同 CLI 版本上次成功获取的清单。
+---
 
-「设置 → Agent 与模型 → Codex 额度使用策略」对本机所有作品生效，修改后自动保存。新安装和未设置过此项的旧版本默认选择「允许使用额外余额」。每次调用 Codex 前都会查询订阅用量，包括讨论、制作、审片和重试。
+## 下载与快速开始
 
-- **允许使用额外余额**。订阅额度不足或用量无法确认时仍可发送任务，可能扣减当前账户的现有余额。
-- **额度不足时询问**。遇到上述情况会显示作品、步骤和模型。「仅允许本次」只授权这次调用，取消或关闭窗口则不发送。
-- **仅使用订阅额度**。只有查询结果显示订阅额度可用时才发送任务。
+### Windows 桌面版 · v2.2（推荐）
 
-以上策略只适用于已通过 ChatGPT 登录的 Codex CLI。FrameCraft 不自动购买额度，也不会切换到 API Key。用量检查发生在调用前，实际结算由 Codex 决定，执行期间的用量变化无法提前锁定。
+前往 **[GitHub Releases · v2.2](https://github.com/lkuliuying/aivedio-creator/releases/tag/v2.2)** 获取 Windows x64 预构建包（无需安装 Node.js 或 FFmpeg）：
 
-在导演要求框内，默认用以下按键。
+- **安装版**：`FrameCraft-Setup-2.2.0-x64.exe` — 当前用户安装，无需管理员权限，可自选目录，卸载不删除作品数据。
+- **免安装版**：`FrameCraft-2.2.0-win-x64.zip` — 完整解压后运行 `FrameCraft.exe`（配置与默认作品库保存在 `%APPDATA%`）。
 
-| 按键 | 动作 |
-| --- | --- |
-| Enter | 换行 |
-| Ctrl+Enter | 无待存框选时按输入区当前模式发送。有框选时仅保存批注并保留附件，带框选发送请点击主按钮 |
-| Ctrl+K | 打开全局命令面板 |
-| Ctrl+, | 打开设置，在「快捷键」搜索、录入、清除或恢复绑定 |
+> 打包体当前未做代码签名，Windows SmartScreen 首次运行可能提示未知发布者，选择「仍要运行」即可。
 
-原讨论快捷键迁移为「按当前模式发送」。旧制作键不再直接启动制作。插话和附带修改的批准会让主创单独判断，可能额外消耗订阅额度。叫停只终止该次协作。应用退出后中断的步骤须手动重试。成员不可用时，可以在原班底内改派受阻的制作或审片步骤。主创分工和插话判断仍由本次主创负责。
+### 源码运行
 
-快捷键在本机保存。发生冲突时可交换、替换或取消。若一个组合会同时解除多项绑定，或交换会引入新冲突，交换不可用。Esc 取消录入，Tab 切换焦点。
-
-## 原有浏览器审片工作台
-
-VideoCut 是一个在本机运行的视频审片工作台，适合用代码制作 MV 和旁白短片。你可以在浏览器里预览代码绘制的画面或已导出的 MP4，停在某一帧，框出要改的地方。
-
-工作台会把批注、时间码、画面位置和预览版本整理成任务书，方便交给 Claude Code 或 Codex 返修。改完后，回到同一帧对比，由你决定通过还是打回。
-
-![在第 240 帧对比白天和夜晚两种配色，右侧显示框选批注和改前截图，下方是带节拍与歌词的时间轴](docs/workbench-compare.png)
-
-*演示作品的第 8 秒。左侧是保存批注时的「白天」截图，右侧是「夜晚」实时预览。拖动分界线就能检查白球的位置和大小有没有变化。*
-
-## 快速开始
-
-准备好 Git、Node.js 24 或更高版本和 npm。建议使用 Chrome 或 Edge。运行内置演示无需配置 AI 客户端。
+需要 Node.js 24 或更高版本、Git，以及 `PATH` 中的 `ffmpeg` 和 `ffprobe`：
 
 ```sh
 git clone https://github.com/lkuliuying/aivedio-creator.git
 cd aivedio-creator
 npm ci
+npm run desktop
+```
+
+已构建的本地工作区也可直接双击 `打开桌面版.cmd` 或运行 `release/win-unpacked/FrameCraft.exe`。
+
+### 30 秒体验
+
+无需登录任何 AI 客户端，打开桌面版后按下面三步就能走完一轮审片与混音：
+
+1. 在作品库点击 **「打开示例工程」**，等待内置示例 **《雾海来信》**（9 秒四镜有声样片）绘制就绪。
+2. 停在灯塔帧按 `D` 或直接在画面上拖框写下批注，切换顶部 **分镜总览 / 沉浸放映** 感受单实例连续播控。
+3. 在右侧 **「声音」** 中点击 **「本机制作」** 叠加一段雨声或中文旁白，生成混音预览后开启 **A/B 对照** 拖动卷帘检查效果，满意后点击 **「导出成片」** 输出 MP4。
+
+---
+
+## 核心能力一览
+
+| 模块 | 能力说明 |
+| :--- | :--- |
+| **四大创作起点与 MV 歌词** | 支持一句灵感、歌曲 MV、已有旁白、文章改编与已有工程/视频导入；歌曲 MV 支持 `.lrc` / `.srt` / `.vtt` / `.ass`（含 `.ssa`）/ `.txt` 歌词上传，自动识别 UTF-8 / UTF-16 / GBK / GB18030 防乱码，结构化时间轴透传给所有 Agent。 |
+| **三视图监看与 V1/A1 时间轴** | 画面与对话、分镜总览、沉浸放映共用单播放实例；支持逐帧步进、`0.25x–2x` 倍速、`Shift` 拖选循环区、画面截帧与归一化框选批注；A/B 同声支持单看、并排、卷帘与按住 `Q` 暂看。 |
+| **多 Agent 剧组协作** | 接入本机已登录的 Codex、Claude Code 与 Antigravity，支持「剧组协作」「单独交办」「并行比稿」与「讨论 / 制作」分离流程；支持逐作品模型与思考强度、主创简报插话/拍板/叫停、多模态附件与 Markdown 导出。 |
+| **安全隔离与额度保护** | 关联工程在隔离副本内制作，采用版本与导出成片均不自动改动原目录，写回原工程须核对文件清单并自动备份；Codex 调用前预检订阅用量，提供三档额度保护策略，绝不自动购买额度或切换 API Key。 |
+| **多轨混音与本地渲染** | 内置多轨音量推子、起点微调、单轨试听、自动混音、Windows 离线配音与风声/雨声/脚步/敲击拟音；本地沙盒渲染 + FFmpeg 编码 H.264 / AAC MP4，支持 720p / 1080p / 4K / 9:16 竖屏与 24–60 fps 预设。 |
+| **浏览器试片室与 MCP 服务** | 同一套前端可独立启动本地 HTTP + SSE 浏览器审片工作台，支持 HTML/Canvas `window.renderFrame(t)` 实时画面预览、高清静帧渲染与标准 MCP 工具注册（`npm run mcp:connect`）。 |
+
+---
+
+## 深入使用指南
+
+<details>
+<summary><b>导演手记、多 Agent 剧组协作、Codex 额度策略与快捷键</b></summary>
+
+<br />
+
+打开作品后，在右侧「团队」或输入区弹层添加本机成员、填写职责并点星标指定主创。只有一名成员时默认单独交办，加入多名成员后即可在「剧组协作」「单独交办」「并行比稿」之间切换；内置示例《雾海来信》会自动装配本机已就绪的 Agent 班底。
+
+剧组协作保留交办时的版本、镜头范围与音轨。主创可先讨论，再分派画面、声音和审片；展开「查看剧组讨论」能查看分工和中间稿。出现重大分歧或审片连续两轮要求返修后，可从任务中心进入「去拍板」，也可直接填写自己的方案。交回的候选需手动采用，写回原工程另行确认。
+
+#### 讨论与制作分离
+
+在输入区切换「讨论」或「制作」。新作品默认从讨论开始，每部作品记住上次主动选择的模式，切换时保留草稿与附件：
+
+- **讨论**：只出方案。点击「继续讨论」修改某一版，点击「同意并制作」或回复「可以，就按这个方案做」授权制作；附带修改时由主创评估，细节直接落实，创意方向变化时先交修订方案再确认。
+- **制作**：按当前交办方式直接开工。在制任务不会因另行讨论而中断；需要干预时可在主创简报点击「向主创插话」或直接叫停。
+- **并行比稿**：讨论时每人独立提案，选定一份后再确认（可在「制作人」中改派成员或交回剧组）；制作模式下每人独立交回一版。
+
+#### 成员模型与 Codex 额度策略
+
+- 在输入区「成员模型」可为当前作品的每位成员单独覆盖模型和思考强度，默认继承设置中心的本机配置，也可切回「CLI 默认」或点「恢复全局」。AGY 按本机清单列出模型并独立选择思考强度（如 Neon + 高对应 `gemini-4-neon-high`）。
+- 在 **设置 → Agent 与模型 → Codex 额度使用策略** 可全局配置三档策略（每次调用 Codex 前查询订阅用量，仅适用于 ChatGPT 登录的 Codex CLI，不自动购买额度也不切换 API Key）：
+  - **允许使用额外余额**（默认）：订阅额度不足或无法确认时仍可发送，可能扣减账户现有余额。
+  - **额度不足时询问**：弹窗显示作品、步骤与模型，选「仅允许本次」只授权当次调用。
+  - **仅使用订阅额度**：仅当查询确认订阅额度可用时发送。
+
+#### 常用快捷键
+
+可在 `Ctrl+,` →「快捷键」中搜索、录入、清除或恢复绑定，冲突时支持交换或替换：
+
+| 按键 | 动作 |
+| :--- | :--- |
+| `Enter` / `Ctrl+Enter` | 导演要求框内换行 / 按当前模式发送（有待存框选时仅保存批注并保留附件） |
+| `Space`、`←` / `→`、`Shift+←` / `→` | 播放或暂停、逐帧步进、跳转一秒 |
+| `D`、`Shift+拖动时间轴`、`L`、`R` | 框选批注、设循环区、循环当前镜头、从选区或开头播放 |
+| `1`、`2`、按住 `Q` | A/B 对照下切 A、切 B、按住暂看 B |
+| `M`、`P`、`F` | 静音、收折右侧栏、沉浸放映 |
+| `Ctrl+K`、`Ctrl+,` | 打开全局命令面板、打开设置中心 |
+
+</details>
+
+<details>
+<summary><b>原有浏览器审片工作台、接入自有作品、MCP 与单镜试演</b></summary>
+
+<br />
+
+浏览器审片工作台适合独立审看代码绘制的实时画面（`window.renderFrame(t)`）或已导出的 MP4，并在任意帧做改前/改后对比与 MCP 返修闭环：
+
+![在第 240 帧对比白天和夜晚两种配色，右侧显示框选批注和改前截图，下方是带节拍与歌词的时间轴](docs/workbench-compare.png)
+
+*内置演示作品第 8 秒：左侧为保存批注时的「白天」改前截图，右侧为「夜晚」实时预览，拖动分界线可检查元素位置变化。*
+
+#### 启动浏览器演示
+
+```sh
 npm run web:build
 npm run server:demo
 ```
 
-打开 [http://127.0.0.1:8790](http://127.0.0.1:8790)，会看到一个随节拍跳动的白球。演示共 12 秒，最后 2 秒静音。按空格播放或暂停，按 `,` 和 `.` 逐帧后退和前进。
-
-如果 8790 已被占用，改用 `npm run server:demo -- --port 8791`，打开终端打印的地址。按 `Ctrl+C` 停止服务。
-
-### 试一次画面对比
-
-`server:demo` 直接读取仓库里的[测试作品](fixtures/demo-project/README.md)。为了把练习批注和截图保存在副本里，先停掉演示服务，再在仓库根目录用 PowerShell 运行以下命令。
+访问 [http://127.0.0.1:8790](http://127.0.0.1:8790)（端口被占用可用 `npm run server:demo -- --port 8791`）。若希望把批注练习保存在副本而非仓库 fixtures，可在 PowerShell 中运行：
 
 ```powershell
 if (-not (Test-Path tmp/works/demo-project)) {
@@ -91,27 +210,9 @@ if (-not (Test-Path tmp/works/demo-project)) {
 npm run server -- --projects-root tmp/works
 ```
 
-1. 刷新页面，保持「白天」风格。从第 0 秒按一次 `Shift+→`，再按三次 `→`，到达第 8 秒（第 240 帧）。
-2. 在白球周围拖出一个框，写下「背景换成夜晚，白球的大小和位置不变。」按 `Ctrl+Enter` 保存。右侧会出现改前截图。
-3. 把顶栏的「风格」切到「夜晚」，点「对比改前」。拖动分界线，或按住 `C` 查看完整的改前截图。
-4. 退出对比，点「标为已改」，再选「通过」或「打回」。这次练习用两种现成的风格模拟改动，无需修改源码。
+#### 接入自有 MP4 或代码绘制作品
 
-要检查一段动作，可以按住 `Shift` 在时间轴刻度上拖出循环区间，新建批注时勾选「关联循环区间」。之后选中这条批注，按 `L` 设置循环，按空格播放。顶栏「快捷键」里有完整操作列表。
-
-## 接入自己的作品
-
-### 已有 MP4
-
-假设作品放在 `D:\Videos\MyFilm`，按下面的结构放置视频和配置文件。
-
-```text
-D:/Videos/
-└── MyFilm/
-    ├── out/film.mp4
-    └── studio/studio.json
-```
-
-将下面的配置保存为 `MyFilm/studio/studio.json`。按实际视频填写总时长（秒）、帧率和分辨率。所有文件路径都相对于作品目录 `MyFilm/`，用正斜杠分隔。
+在作品目录内放置 `studio/studio.json`（完整字段定义见 [shared/studio-config.ts](shared/studio-config.ts)，代码绘制范例见 [fixtures/demo-project](fixtures/demo-project/README.md)）：
 
 ```json
 {
@@ -128,56 +229,53 @@ D:/Videos/
 }
 ```
 
-停掉之前的服务，在**工作台仓库根目录**运行以下命令，然后打开终端打印的地址。
+然后传入作品的**上一级目录**启动服务：
 
 ```powershell
 npm run server -- --projects-root "D:\Videos"
 ```
 
-**传入的是作品的上一级目录。** 工作台只扫描它的直接子目录，查找各自的 `studio/studio.json`。省略 `--projects-root` 时，默认扫描工作台仓库的上一级目录。
+代码实时绘制页面需实现 `window.renderFrame(t)` 并在资源加载完成后设置 `window.__ready = true`；点击顶栏「高清静帧」时若后端未自动检测到 Chrome / Edge，可提前设置环境变量 `STUDIO_CHROME`。
 
-视频预览使用 MP4 自带的声音。浏览器逐帧定位可能有偏差，修改作品代码后也需要重新渲染 MP4 才能看到变化。后端从视频取帧需要在 `PATH` 中提供 `ffmpeg` 和 `ffprobe`。
+#### 通过 MCP 让编程助手自动读取批注并返修
 
-### 用代码实时绘制画面
+要求 Node.js 24.2+ 与已安装的 Claude Code 或 Codex CLI。在仓库根目录运行一次：
 
-参考演示的 [studio.json](fixtures/demo-project/studio/studio.json) 和 [Canvas 页面](fixtures/demo-project/src/index.html)。可以把 `live` 和 `video` 两种来源同时写进 `previews`，在顶栏切换实时画面和已导出的成片。
+```sh
+npm run mcp:connect
+# 仅检查注册状态：npm run mcp:connect -- --check
+```
 
-- **绘制画面**时，页面通过 `window.renderFrame(t)` 按成片时间（秒）画出指定帧。资源加载完后设 `window.__ready = true`。工作台会监听作品文件的变化并刷新预览。
-- **配置声音和时间轴**时，可用 `audio.path` 指定实时预览的音轨。用 `timeline.timing` 载入节拍、段落和波形，用 `timeline.cues` 载入文字。两者可以指向同一个 `audio_map.json`。旁白项目将 `kind` 设为 `narration`。
-- **检查画面细节**时，点击顶栏「高清静帧」。若后端找不到 Chrome 或 Edge，在启动服务前把环境变量 `STUDIO_CHROME` 设为浏览器可执行文件的完整路径。
-
-完整字段见[作品配置定义](shared/studio-config.ts)。普通批注保存在作品的 `studio/annotations/`，截图保存在 `studio/shots/`。首次保存批注时，若没有 `studio/.gitignore`，工作台会创建它并写入 `*`。需要跨机器保留批注时，请一并备份作品的 `studio/` 目录。
-
-## 让 AI 按批注返修
-
-**手动交接**时，选中批注，点击「复制为任务书」，把内容粘贴给能访问作品源码的编程助手。你也可以通过 MCP 让助手直接读取批注和改前截图。
-
-**接入 MCP** 需要 Node.js 24.2 或更高版本，以及已安装的 Claude Code 或 Codex CLI。在工作台仓库根目录运行一次 `npm run mcp:connect`。它会在已安装客户端的用户级配置中注册名为 `studio` 的服务。只想检查配置时，运行 `npm run mcp:connect -- --check`。
-
-重启客户端并保持工作台后端运行。在**作品目录**里打开编程助手，可以直接发给它下面这段话。
+重启客户端并保持工作台后端运行，在作品目录中直接对助手说：
 
 > 处理当前作品中待处理和被打回的批注。先核对改前截图和预览来源，修改后复查同一帧，说明改了什么、怎么验证的，再标为已改。
 
-助手通过 MCP 标记「AI 已改」后，你可以在工作台里对比画面、回看动作并验收。若后端换了端口，让 MCP 进程读取对应的 `STUDIO_URL`，例如 `http://127.0.0.1:8791`。更多操作见 [MCP 接入说明](docs/p2/接入.md)。
+若后端使用自定义端口，给 MCP 进程设置 `STUDIO_URL`（如 `http://127.0.0.1:8791`）。更多说明见 [docs/p2/接入.md](docs/p2/接入.md)；单镜多方案试演流程见 [docs/round-a/README.md](docs/round-a/README.md)。
 
-## 单镜试演
+</details>
 
-对于已准备好原版和 A、B 两个方案的镜头，试片室支持在同一条原声下并排播放、拖动分界线对照、标记想保留的动作，以及接收新版本。助手通过 `studio_get_rehearsal` 读取当前请求，通过 `studio_deliver_take` 交回新片，最终由创作者验收。
+<details>
+<summary><b>源码开发、构建打包与全量测试命令</b></summary>
 
-本机森林试演依赖 `local/works/forest/` 和构建后的前端，可通过 `node tools/round-a/open.ts` 启动。公开仓库未附带该作品和试演记录。首次体验请用上面的内置演示。试演流程见[林间避雨案例](docs/round-a/README.md)。
-
-## 开发与测试
+<br />
 
 | 命令 | 用途 |
-| --- | --- |
-| `npm run server:demo` | 在默认端口 8790 启动后端，加载内置演示 |
-| `npm run web` | 在另一个终端启动 Vite，访问 [127.0.0.1:5173](http://127.0.0.1:5173) |
-| `npm run web:build` | 将前端构建到 `web/dist/`，由后端直接提供页面 |
-| `npm run typecheck` | 检查前后端 TypeScript 类型 |
-| `npm test` | 运行类型检查及前后端测试，完整测试需要浏览器、Git 和 FFmpeg 工具 |
+| :--- | :--- |
+| `npm run desktop` | 构建渲染层与 Electron 主进程并启动桌面版 |
+| `npm run desktop:build` | 仅执行桌面端前后端生产构建 |
+| `npm run desktop:package` | 打包 Windows x64 安装程序（`release/FrameCraft-Setup-*.exe`）与免安装目录 |
+| `npm run icons:generate` | 从 `tools/icon-design.mjs` 重新生成全套品牌图标（PNG / 多尺寸 ICO / SVG） |
+| `npm run server:demo` | 在端口 8790 启动浏览器审片后端并载入内置演示 |
+| `npm run web` | 启动 Vite 开发服务器（[127.0.0.1:5173](http://127.0.0.1:5173)，自定义后端端口可设 `STUDIO_PORT`） |
+| `npm run web:build` | 构建前端静态产物至 `web/dist/` |
+| `npm run typecheck` | 运行 `server`、`web`、`desktop` 三套 TypeScript 类型检查 |
+| `npm test` | 运行全部类型检查与 318 项前后端/共享/设计系统单测 |
 
-如果后端使用其他端口，可在启动 Vite 前设置 `STUDIO_PORT`，让开发服务器将请求代理到对应端口。
+</details>
 
-## 开源协议
+---
 
-本项目采用 [MIT 许可证](LICENSE)。
+## 文档导航与开源协议
+
+- [Windows 桌面版使用与构建指南](docs/Windows桌面版.md) · [桌面设计系统规范](DESIGN.md) · [本地制作稿示例](fixtures/director/) · [MCP 接入说明](docs/p2/接入.md)
+- 本项目采用 [MIT 许可证](LICENSE)；Windows 预构建包内置 FFmpeg full build，对应许可文件位于程序目录 `resources/bin/`。
