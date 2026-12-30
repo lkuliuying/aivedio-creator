@@ -3,13 +3,13 @@
   <h1>FrameCraft 帧匠</h1>
   <p><b>面向代码动画、歌曲 MV 与旁白短片的本地 AI 导演与审片工作台</b></p>
   <p>
-    <a href="https://github.com/lkuliuying/aivedio-creator/releases/tag/v2.3"><img src="https://img.shields.io/badge/release-v2.3-18181b?style=flat-square" alt="Release v2.3" /></a>
+    <a href="https://github.com/lkuliuying/aivedio-creator/releases/tag/v2.4"><img src="https://img.shields.io/badge/release-v2.4-18181b?style=flat-square" alt="Release v2.4" /></a>
     <img src="https://img.shields.io/badge/platform-Windows%20x64%20%7C%20Browser-27272e?style=flat-square" alt="Platform Windows x64 and Browser" />
     <img src="https://img.shields.io/badge/stack-Electron%20%2B%20React%2019%20%2B%20Node%2024-0f766e?style=flat-square" alt="Electron + React 19 + Node 24" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-15803d?style=flat-square" alt="MIT License" /></a>
   </p>
   <p>
-    <a href="https://github.com/lkuliuying/aivedio-creator/releases/tag/v2.3"><b>下载 Windows 桌面版 v2.3</b></a> ·
+    <a href="https://github.com/lkuliuying/aivedio-creator/releases/tag/v2.4"><b>下载 Windows 桌面版 v2.4</b></a> ·
     <a href="#界面一览">界面一览</a> ·
     <a href="#30-秒体验">30 秒体验</a> ·
     <a href="docs/Windows桌面版.md">桌面版指南</a> ·
@@ -36,7 +36,16 @@
 
 **FrameCraft 帧匠** 把这件事收回一张本机桌面工作台里。停在任意一帧直接拖框批注，切到分镜板看全片节奏，拖卷帘做 A/B 同声对照，在多轨混音台配音加环境声，最后把带时间码、坐标与参考帧的要求交给本机 Codex、Claude Code 或 Antigravity 协作返修，采用后再导出 MP4。所有工程和素材留在本地，采用版本与写回原工程始终分开操作。
 
-## v2.3 新增亮点
+## v2.4 新增亮点
+
+- **时间轴局部缩放、总览平移与键盘可达性**：支持 `Ctrl + 滚轮` 指针锚定缩放、`=` / `-` / `Shift+Z` 快捷键（兼容既有自定义键位）、`Shift + 滚轮` 或中键拖拽平移、双击镜头聚焦以及底部总览滚动条；平移缩放后动态补齐 V1 帧条缩略图，左边缘被裁区间批注提供一键回跳，A/B 卷帘分割线支持键盘微调，`940×590` 窄窗缩放态零溢出。
+- **混音台实时试听与候选音轨彻底隔离**：将 WebAudio `GainNode` 生命周期与音量更新解耦，拖动推子 60fps 实时试听且保存失败自动回退至已确认值；候选版本与已采用主版混音严格按版本隔离并展示清晰独立编辑横幅，采用前自动等待混音保存队列落盘（任意批次失败即中止采用）；全面替换为统一自定义 `Select` 并将预设增益更名为「按用途平衡」。
+- **显式审片状态、定稿快照与失败任务还原**：区分 `已定稿` / `已采用` / `待审` / `已阅` / `已退回`（退回候选采用高对比虚线样式，主版受保护防误退回）；定稿时自动保存 `approvedSnapshot`，后续改主版或混音自动回退「全片」并支持校验物理文件后一键「恢复定稿」；失败/中断/取消任务支持恢复提示词、时间范围/框选标记并预检历史附件有效性。
+- **诚实导出提示、团队瘦身与空库打磨**：导出 4K 放大或 9:16 异比例时按 FFmpeg 实际缩放/补黑边规则明确提示；团队面板移除无后端支撑的 `grants` 空壳并补齐本机 CLI 隐私说明；空库首页去除顶栏重复导入入口并新增四镜《雾海来信》预览条。
+
+---
+
+## v2.3 既有特性
 
 - **作品全生命周期管理（编辑、分类、安全删除）**：作品库与审片工作台统一共用「作品信息与工程」编辑弹窗，支持随时编辑片名、简介与所属分类；新增自定义单选分类体系（新建、重命名、删除分类均保留作品原 `updated` 时间戳不乱序），提供可折叠侧栏分类树、顶部快速分类切换条与右键 / `⋯` 级联「移动到分类」子菜单；删除默认移入系统回收站并自动中止运行中任务与关闭兼容审片，严密保护关联原工程目录，自定义外部目录额外支持「仅从作品库移除（保留本地文件）」。
 - **多维排序与一键图钉置顶**：作品库与审片工作台侧栏新增统一排序菜单，支持按 **最近更新 / 创建时间 / 作品名称** × **降序 / 升序** 排序并持久化偏好；支持通过右键、`⋯` 菜单、`Ctrl+K` 命令面板，或直接点按作品行与卡片上的图钉图标一键置顶 / 取消置顶（平铺与分类分组内均置顶优先，切换置顶不改动 `updated` 时间戳）。
@@ -80,7 +89,7 @@
       <img src="docs/screenshots/audio-mixer.webp" alt="多轨混音台与本地拟音" width="100%" />
       <br />
       <b>多轨混音台与本机配音 / 拟音</b><br />
-      <sub>独立调节原声、配音、配乐、环境音与音效推子和起点，支持本机离线语音合成、风声/雨声/脚步/敲击拟音与一键自动混音。</sub>
+      <sub>独立调节原声、配音、配乐、环境音与音效推子和起点，拖动实时试听，支持本机离线语音合成、风声/雨声/脚步/敲击拟音与按用途平衡。</sub>
     </td>
   </tr>
   <tr>
@@ -103,12 +112,12 @@
 
 ## 下载与快速开始
 
-### Windows 桌面版 · v2.3（推荐）
+### Windows 桌面版 · v2.4（推荐）
 
-前往 **[GitHub Releases · v2.3](https://github.com/lkuliuying/aivedio-creator/releases/tag/v2.3)** 获取 Windows x64 预构建包（无需安装 Node.js 或 FFmpeg）：
+前往 **[GitHub Releases · v2.4](https://github.com/lkuliuying/aivedio-creator/releases/tag/v2.4)** 获取 Windows x64 预构建包（无需安装 Node.js 或 FFmpeg）：
 
-- **安装版**：`FrameCraft-Setup-2.3.0-x64.exe` — 当前用户安装，无需管理员权限，可自选目录，卸载不删除作品数据。
-- **免安装版**：`FrameCraft-2.3.0-win-x64.zip` — 完整解压后运行 `FrameCraft.exe`（配置与默认作品库保存在 `%APPDATA%`）。
+- **安装版**：`FrameCraft-Setup-2.4.0-x64.exe` — 当前用户安装，无需管理员权限，可自选目录，卸载不删除作品数据。
+- **免安装版**：`FrameCraft-2.4.0-win-x64.zip` — 完整解压后运行 `FrameCraft.exe`（配置与默认作品库保存在 `%APPDATA%`）。
 
 > 打包体当前未做代码签名，Windows SmartScreen 首次运行可能提示未知发布者，选择「仍要运行」即可。
 
@@ -140,10 +149,10 @@ npm run desktop
 | 模块 | 能力说明 |
 | :--- | :--- |
 | **四大创作起点与 MV 歌词** | 支持一句灵感、歌曲 MV、已有旁白、文章改编与已有工程/视频导入；歌曲 MV 支持 `.lrc` / `.srt` / `.vtt` / `.ass`（含 `.ssa`）/ `.txt` 歌词上传，自动识别 UTF-8 / UTF-16 / GBK / GB18030 防乱码，结构化时间轴透传给所有 Agent。 |
-| **三视图监看与 V1/A1 时间轴** | 画面与对话、分镜总览、沉浸放映共用单播放实例；支持逐帧步进、`0.25x–2x` 倍速、`Shift` 拖选循环区、画面截帧与归一化框选批注；A/B 同声支持单看、并排、卷帘与按住 `Q` 暂看。 |
+| **三视图监看与 V1/A1 时间轴** | 画面与对话、分镜总览、沉浸放映共用单播放实例；支持逐帧步进、`0.25x–2x` 倍速、时间轴局部缩放与总览平移、`Shift` 拖选循环区、画面截帧与归一化框选批注；A/B 同声支持单看、并排、卷帘与按住 `Q` 暂看。 |
 | **多 Agent 剧组协作** | 接入本机已登录的 Codex、Claude Code 与 Antigravity，支持「剧组协作」「单独交办」「并行比稿」与「讨论 / 制作」分离流程；支持逐作品模型与思考强度、主创简报插话/拍板/叫停、多模态附件与 Markdown 导出。 |
 | **安全隔离与额度保护** | 关联工程在隔离副本内制作，采用版本与导出成片均不自动改动原目录，写回原工程须核对文件清单并自动备份；Codex 调用前预检订阅用量，提供三档额度保护策略，绝不自动购买额度或切换 API Key。 |
-| **多轨混音与本地渲染** | 内置多轨音量推子、起点微调、单轨试听、自动混音、Windows 离线配音与风声/雨声/脚步/敲击拟音；本地沙盒渲染 + FFmpeg 编码 H.264 / AAC MP4，支持 720p / 1080p / 4K / 9:16 竖屏与 24–60 fps 预设。 |
+| **多轨混音与本地渲染** | 内置多轨实时试听推子、起点微调、单轨试听、按用途平衡、Windows 离线配音与风声/雨声/脚步/敲击拟音，主版与候选混音彻底隔离；本地沙盒渲染 + FFmpeg 编码 H.264 / AAC MP4，支持 720p / 1080p / 4K / 9:16 竖屏与 24–60 fps 预设并诚实提示放大或补边。 |
 | **浏览器试片室与 MCP 服务** | 同一套前端可独立启动本地 HTTP + SSE 浏览器审片工作台，支持 HTML/Canvas `window.renderFrame(t)` 实时画面预览、高清静帧渲染与标准 MCP 工具注册（`npm run mcp:connect`）。 |
 
 ---
@@ -184,6 +193,7 @@ npm run desktop
 | `Enter` / `Ctrl+Enter` | 导演要求框内换行 / 按当前模式发送（有待存框选时仅保存批注并保留附件） |
 | `Space`、`←` / `→`、`Shift+←` / `→` | 播放或暂停、逐帧步进、跳转一秒 |
 | `D`、`Shift+拖动时间轴`、`L`、`R` | 框选批注、设循环区、循环当前镜头、从选区或开头播放 |
+| `=` / `-` / `Shift+Z`、`Ctrl+滚轮`、`Shift+滚轮` | 时间轴局部放大 / 缩小 / 适配全片、指针锚定缩放、水平平移（双击镜头可快速聚焦） |
 | `1`、`2`、按住 `Q` | A/B 对照下切 A、切 B、按住暂看 B |
 | `M`、`P`、`F` | 静音、收折右侧栏、沉浸放映 |
 | `Ctrl+K`、`Ctrl+,` | 打开全局命令面板、打开设置中心 |
@@ -277,7 +287,7 @@ npm run mcp:connect
 | `npm run web` | 启动 Vite 开发服务器（[127.0.0.1:5173](http://127.0.0.1:5173)，自定义后端端口可设 `STUDIO_PORT`） |
 | `npm run web:build` | 构建前端静态产物至 `web/dist/` |
 | `npm run typecheck` | 运行 `server`、`web`、`desktop` 三套 TypeScript 类型检查 |
-| `npm test` | 运行全部类型检查与 318 项前后端/共享/设计系统单测 |
+| `npm test` | 运行全部类型检查与 381 项前后端/共享/设计系统单测 |
 
 </details>
 
