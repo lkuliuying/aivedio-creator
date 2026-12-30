@@ -4,7 +4,7 @@
   }
 
   /* Dual-channel accessible focus ring across interactive controls */
-  .dd :is(button, a, input, textarea, select, [tabindex="0"]):focus-visible {
+  .dd :is(button, a, input, textarea, select, [tabindex="0"]):focus-visible:not(:where([data-own-focus])) {
     outline: 2px solid var(--vc-focus-ring);
     outline-offset: 1px;
   }

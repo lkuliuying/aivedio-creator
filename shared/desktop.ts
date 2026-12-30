@@ -124,6 +124,7 @@ export type Project = {
   agentModels?:AppSettings['agentDefaults'];
   id:string; title:string; kind:Kind; brief:string; created:number; updated:number;
   category?:string;
+  pinned?:boolean;
   /** 仅由作品库根据实际目录派生，不写入 project.json。 */
   external?:boolean;
   source?:string; location?:string; missing?:string[]; live?:string; legacy?:boolean;
@@ -132,7 +133,7 @@ export type Project = {
   team:Role[]; autonomy:'ask'|'key'|'auto'; grants:Grant[];
   position:number; shots:Shot[]; stage:'idea'|'sample'|'film'|'approved';
 };
-export type ProjectPatch = Partial<Pick<Project,'title'|'brief'|'category'|'tracks'|'selected'|'team'|'autonomy'|'grants'|'position'|'marks'|'shots'|'stage'|'workMode'|'agentModels'>>;
+export type ProjectPatch = Partial<Pick<Project,'title'|'brief'|'category'|'pinned'|'tracks'|'selected'|'team'|'autonomy'|'grants'|'position'|'marks'|'shots'|'stage'|'workMode'|'agentModels'>>;
 /** 独立音轨会让播放器静音画面文件。首次叠加时将片中原声转为可独立调节的音轨。 */
 export function appendTrack(p:Project, added:Track):Track[] {
   if (p.tracks.length) return [...p.tracks, added];

@@ -8,6 +8,7 @@ import type { AgentInfo, Project, SyncPlan, Version } from '../../../shared/desk
 import { categoryKey, MAX_CATEGORY_LENGTH, UNCATEGORIZED_LABEL, validateCategoryName } from '../../../shared/categories.ts';
 import { INLINE_REVEAL_VARIANTS } from '../lib/motion.ts';
 import { useShortcuts } from '../lib/shortcuts.ts';
+import { Select } from '../ui/Select/Select.tsx';
 import crewStyles from '../features/crew/Crew.module.css';
 import type { Common } from './model.ts';
 import { agents, kinds, linked, lyricsSummary, message, running, selected, stages, stamp } from './model.ts';
@@ -278,14 +279,12 @@ export function ProjectDialog({ project: p, close, patch, run, sync, update, cat
   }
   return <Dialog title="作品信息与工程" subtitle={`${kinds[p.kind]} · ${stages[p.stage]}`} close={close} busy={busy}>
     <div className="dd-form" inert={busy || undefined}>
-      <label>作品名称<input value={title} onChange={e => rename(e.target.value)} /></label>
+      <label>作品名称<input className={styles.title} value={title} onChange={e => rename(e.target.value)} /></label>
       <div className={styles.category}>
         <div className={styles.row}>
           <label>所属分类
-            <select aria-label="所属分类" value={category} onChange={e => setCategory(e.target.value)}>
-              <option value="">{UNCATEGORIZED_LABEL}</option>
-              {categories.map(name => <option key={name} value={name}>{name}</option>)}
-            </select>
+            <Select ariaLabel="所属分类" value={category} onChange={setCategory} disabled={busy}
+              options={[{ value: '', label: UNCATEGORIZED_LABEL }, ...categories.map(name => ({ value: name, label: name }))]} />
           </label>
           <button type="button" className="dd-text" aria-expanded={newCategory !== undefined}
             onClick={() => editCategory(newCategory === undefined ? '' : undefined)}><Plus size={14} />新建分类</button>
@@ -340,7 +339,7 @@ export function ProjectDialog({ project: p, close, patch, run, sync, update, cat
       </div>}
     </div>
     <footer>
-      {onDelete && <button type="button" className="dd-danger-ghost" style={{ marginRight: 'auto' }}
+      {onDelete && <button type="button" className={styles.deleteBtn}
         disabled={busy} onClick={onDelete}>删除作品</button>}
       <DialogCloseButton disabled={busy}>取消</DialogCloseButton>
       <button className="dd-primary" disabled={!title.trim() || busy} onClick={async () => {

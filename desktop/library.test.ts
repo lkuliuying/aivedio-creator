@@ -61,6 +61,60 @@ test('草稿、授权和进度按作品持久化；并发保存不会丢失任�
   assert.deepEqual(await restart.get(a.id),first);
 });
 
+test('置顶与取消置顶只改变排列和磁盘标记，保留最后编辑时间', async t => {
+  const { lib } = await fixture(t);
+  const a = await lib.create({ kind: 'idea', title: '旧作' });
+  const b = await lib.create({ kind: 'idea', title: '新作' });
+  await lib.patch(b.id, { brief: '刚刚编辑' });
+  const readMeta = async () => JSON.parse(await readFile(join(a.location!, 'project.json'), 'utf8'));
+  const ids = async () => (await new Library(lib.root).list()).map(p => p.id);
+  assert.deepEqual(await ids(), [b.id, a.id]);
+
+  const pinned = await lib.patch(a.id, { pinned: true });
+  for (const saved of [pinned, await readMeta()]) {
+    assert.equal(saved.pinned, true);
+    assert.equal(saved.updated, a.updated);
+  }
+  assert.deepEqual(await ids(), [a.id, b.id]);
+  await lib.patch(b.id, { pinned: true });
+  assert.deepEqual(await ids(), [b.id, a.id]);
+  await lib.patch(b.id, { pinned: false });
+
+  const unpinned = await lib.patch(a.id, { pinned: false });
+  for (const saved of [unpinned, await readMeta()]) {
+    assert.equal('pinned' in saved, false);
+    assert.equal(saved.updated, a.updated);
+  }
+  assert.deepEqual(await ids(), [b.id, a.id]);
+});
+
+test('拒绝非布尔置顶值，同时修改标题与置顶时正常记录编辑时间', async t => {
+  const { lib } = await fixture(t);
+  const p = await lib.create({ kind: 'idea', title: '旧名' });
+  const meta = join(p.location!, 'project.json');
+  const before = await readFile(meta, 'utf8');
+  for (const pinned of ['true', 1, null, undefined]) {
+    await assert.rejects(lib.patch(p.id, { pinned } as ProjectPatch), /作品置顶设置无效/);
+  }
+  assert.equal(await readFile(meta, 'utf8'), before);
+  const edited = await lib.patch(p.id, { title: '新名', pinned: true });
+  assert.ok(edited.updated > p.updated);
+  assert.equal(edited.title, '新名');
+  assert.equal(edited.pinned, true);
+  assert.deepEqual(await lib.get(p.id), edited);
+});
+
+test('置顶与编辑共用作品锁，保留并发保存的内容和时间', async t => {
+  const { lib } = await fixture(t);
+  const p = await lib.create({ kind: 'idea', title: '夜航' });
+  const [edited, pinned] = await Promise.all([
+    lib.patch(p.id, { brief: '月下的港口' }),
+    lib.patch(p.id, { pinned: true }),
+  ]);
+  assert.deepEqual(pinned, { ...edited, pinned: true });
+  assert.deepEqual(await lib.get(p.id), pinned);
+});
+
 test('创建与编辑作品时规范化分类，空值清除分类，非法输入不落盘', async t => {
   const { lib } = await fixture(t);
   const input = { kind: 'idea' as const, title: '旅行' };

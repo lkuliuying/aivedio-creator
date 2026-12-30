@@ -1,14 +1,16 @@
 import type { ReactNode } from 'react';
-import { Clock, GearSix, MagnifyingGlass, Moon, Plus, Sun, Tag } from '@phosphor-icons/react';
+import { ArrowsDownUp, Check, Clock, GearSix, MagnifyingGlass, Moon, Plus, Sun, Tag } from '@phosphor-icons/react';
 import { BRAND_EN } from '../../../../shared/brand.ts';
 import type { AgentInfo, ThemeId } from '../../../../shared/desktop.ts';
 import { BrandMark } from '../../components/BrandMark.tsx';
 import { IconButton } from '../../director/ui.tsx';
 import { useShortcuts } from '../../lib/shortcuts.ts';
+import { DropdownMenu, type MenuEntry } from '../../ui/ContextMenu/ContextMenu.tsx';
+import { DEFAULT_VAULT_SORT, defaultSortOrder, type VaultSort, type VaultSortState } from './resolveLibraryTarget.ts';
 import styles from './Library.module.css';
 import tree from './ProjectTree.module.css';
 
-export type NavigationProps = {
+type SidebarNavigation = {
   theme: ThemeId;
   onToggleTheme: () => void;
   onSettings: () => void;
@@ -18,10 +20,55 @@ export type NavigationProps = {
   onOpenPalette: () => void;
 };
 
+type SortControls = {
+  sort: VaultSortState;
+  onSortChange: (next: VaultSortState) => void;
+};
+
+export type NavigationProps = SidebarNavigation & SortControls;
+
+export const VAULT_SORT_OPTIONS = [
+  { value: 'updated', label: '最近更新' },
+  { value: 'created', label: '创建时间' },
+  { value: 'title', label: '作品名称' },
+] as const;
+
+export function selectSortField(sort: VaultSortState, by: VaultSort): VaultSortState {
+  return sort.by === by ? sort : { by, order: defaultSortOrder(by) };
+}
+
+function SortMenu({ sort, onSortChange }: SortControls) {
+  const isCustomSort = sort.by !== DEFAULT_VAULT_SORT.by || sort.order !== DEFAULT_VAULT_SORT.order;
+  const field = VAULT_SORT_OPTIONS.find(option => option.value === sort.by);
+  const directions = sort.by === 'title' ? { desc: 'Z → A', asc: 'A → Z' } : { desc: '最新优先', asc: '最早优先' };
+  const labels = sort.by === 'title' ? { desc: directions.desc + '（降序）', asc: directions.asc + '（升序）' } : directions;
+  const sortSummary = `排序方式：${field?.label}（${directions[sort.order]}）`;
+  const check = (selected: boolean) => selected ? <Check size={14} weight="bold" /> : <span className={tree.checkSpace} />;
+  const items: MenuEntry[] = [
+    ...VAULT_SORT_OPTIONS.map(({ value, label }) => ({
+      id: value, label, icon: check(sort.by === value), onSelect: () => onSortChange(selectSortField(sort, value)),
+    })),
+    { kind: 'separator', id: 'order' },
+    ...(['desc', 'asc'] as const).map(order => ({
+      id: order,
+      label: labels[order],
+      icon: check(sort.order === order),
+      onSelect: () => onSortChange({ by: sort.by, order }),
+    })),
+  ];
+  return (
+    <DropdownMenu items={items}>
+      <button type="button" className="dd-icon" aria-label="排序作品" aria-pressed={isCustomSort || undefined} title={sortSummary}>
+        <ArrowsDownUp size={14} />
+      </button>
+    </DropdownMenu>
+  );
+}
+
 export function ProjectSidebar({
   count, theme, onToggleTheme, onSettings, onTasks, decisions, activeTasks, onOpenPalette,
-  onCreate, onStart, startActive, onManageCategories, children,
-}: NavigationProps & {
+  onCreate, onStart, startActive, onManageCategories, sort = DEFAULT_VAULT_SORT, onSortChange, children,
+}: SidebarNavigation & Partial<SortControls> & {
   count: number;
   onCreate: () => void;
   onStart?: () => void;
@@ -48,7 +95,10 @@ export function ProjectSidebar({
       <div className={styles.catalog}>
         <div className={tree.catalogHead}>
           <h2>作品<span>{count}</span></h2>
-          {onManageCategories && <IconButton title="管理分类" onClick={() => onManageCategories()}><Tag size={14} /></IconButton>}
+          <div className={tree.catalogActions}>
+            {onSortChange && <SortMenu sort={sort} onSortChange={onSortChange} />}
+            {onManageCategories && <IconButton title="管理分类" onClick={() => onManageCategories()}><Tag size={14} /></IconButton>}
+          </div>
         </div>
         {children}
       </div>

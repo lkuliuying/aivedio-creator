@@ -2,7 +2,7 @@ import type { Project } from '../../../shared/desktop.ts';
 import { kinds } from '../director/model.ts';
 
 export type CommandIconId = 'music' | 'narration' | 'article' | 'idea' | 'folder' | 'sample'
-  | 'home' | 'project' | 'tasks' | 'settings' | 'theme' | 'legacy' | 'tag' | 'edit' | 'trash';
+  | 'home' | 'project' | 'tasks' | 'settings' | 'theme' | 'legacy' | 'tag' | 'edit' | 'pin' | 'trash';
 
 export type CommandItem = {
   id: string;
@@ -19,6 +19,7 @@ export type CommandItem = {
 export function projectCommands(projects: readonly Project[], current: Project | undefined, actions: {
   manage: () => void;
   edit: (id: string) => void;
+  togglePin: (project: Project) => void;
   remove: (id: string) => void;
   open: (project: Project) => void;
 }): CommandItem[] {
@@ -31,6 +32,8 @@ export function projectCommands(projects: readonly Project[], current: Project |
       keywords: ['edit', '重命名'], execute: () => actions.edit(current.id) },
     { id: 'delete-project', label: '删除当前作品', group: '作品', icon: 'trash',
       keywords: ['delete', 'trash', '移除'], execute: () => actions.remove(current.id) },
+    { id: 'toggle-project-pin', label: current.pinned ? '取消置顶当前作品' : '置顶当前作品', group: '当前作品', icon: 'pin',
+      keywords: ['pin', 'top', '置顶'], execute: () => actions.togglePin(current) },
   );
   for (const p of projects) {
     commands.push({

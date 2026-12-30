@@ -9,7 +9,39 @@ import { getProjectStatus } from '../projects/projectStatus.ts';
 export type VaultFilter = 'all' | 'active' | 'approved';
 export type VaultCategoryFilter = typeof CATEGORY_ALL | typeof CATEGORY_UNCATEGORIZED | string;
 export type VaultSort = 'updated' | 'created' | 'title';
+export type VaultSortOrder = 'asc' | 'desc';
+export type VaultSortState = { by: VaultSort; order: VaultSortOrder };
+export const DEFAULT_VAULT_SORT: VaultSortState = { by: 'updated', order: 'desc' };
 export type LibrarySession = { watchId?: string };
+
+export function defaultSortOrder(by: VaultSort): VaultSortOrder {
+  return by === 'title' ? 'asc' : 'desc';
+}
+
+export function normalizeVaultSort(raw: unknown): VaultSortState {
+  if (!raw || typeof raw !== 'object' || !('by' in raw) || !('order' in raw)) return DEFAULT_VAULT_SORT;
+  const { by, order } = raw;
+  if ((by === 'updated' || by === 'created' || by === 'title') && (order === 'asc' || order === 'desc')) {
+    return { by, order };
+  }
+  return DEFAULT_VAULT_SORT;
+}
+
+function sortState(sort: VaultSort | VaultSortState): VaultSortState {
+  return typeof sort === 'string' ? { by: sort, order: defaultSortOrder(sort) } : sort;
+}
+
+export function compareProjects(a: Project, b: Project, { by, order }: VaultSortState) {
+  const pinned = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+  if (pinned) return pinned;
+  const cmp = by === 'title' ? a.title.localeCompare(b.title, 'zh-CN', { numeric: true }) : a[by] - b[by];
+  return (order === 'asc' ? cmp : -cmp) || b.updated - a.updated || a.id.localeCompare(b.id);
+}
+
+export function sortProjects(projects: readonly Project[], sort: VaultSort | VaultSortState = DEFAULT_VAULT_SORT): Project[] {
+  const state = sortState(sort);
+  return projects.toSorted((a, b) => compareProjects(a, b, state));
+}
 
 /** Match Workspace's active version without modifying the adopted cut or any drafts. */
 export function resolveLibraryTarget(project: Project, session: LibrarySession | undefined, intent: 'review' | 'resume') {
@@ -76,7 +108,7 @@ function sameRows<T extends object>(items: T[], original: T[]) {
 
 // The preview job creates both the first version and a lighthouse note without any user edits.
 function isIntroSample(p: Project) {
-  return p.sample === 'mist' && p.title === mistDefaults.title && p.brief === mistDefaults.brief &&
+  return !p.pinned && p.sample === 'mist' && p.title === mistDefaults.title && p.brief === mistDefaults.brief &&
     !p.selected && p.stage !== 'approved' && sameRows(p.shots, mistShots) &&
     (!p.versions[0]?.tracks || sameRows(p.tracks, p.versions[0].tracks)) &&
     p.versions.length <= 1 && !p.jobs.some(j => j.type === 'make' && j.versionId) &&
@@ -84,17 +116,20 @@ function isIntroSample(p: Project) {
 }
 
 function chooseLead(recent: Project[]) {
+  if (recent[0]?.pinned) return recent[0];
   const personal = recent.filter(p => !isIntroSample(p));
   const candidates = personal.length ? personal : recent;
   return candidates.find(p => getProjectStatus(p).pendingCount > 0) ?? candidates[0];
 }
 
 export function libraryShelf(
-  projects: Project[], filter: VaultFilter, search: string, sort: VaultSort, category: VaultCategoryFilter = CATEGORY_ALL,
+  projects: readonly Project[], filter: VaultFilter, search: string,
+  sort: VaultSort | VaultSortState = DEFAULT_VAULT_SORT, category: VaultCategoryFilter = CATEGORY_ALL,
 ) {
   const query = search.trim().toLowerCase();
   const key = categoryKey(category);
-  const recent = projects.filter((project) => {
+  const state = sortState(sort);
+  const matched = projects.filter((project) => {
     if (category === CATEGORY_UNCATEGORIZED) {
       if (project.category) return false;
     } else if (category !== CATEGORY_ALL && categoryKey(project.category ?? '') !== key) return false;
@@ -102,10 +137,9 @@ export function libraryShelf(
     if (filter === 'approved' && project.stage !== 'approved') return false;
     return !query || project.title.toLowerCase().includes(query) || project.brief.toLowerCase().includes(query)
       || (project.category ?? '').toLowerCase().includes(query);
-  }).sort((a, b) => b.updated - a.updated);
-  const lead = filter === 'all' && category === CATEGORY_ALL && !query ? chooseLead(recent) : undefined;
-  const items = recent.filter((p) => p !== lead);
-  if (sort === 'created') items.sort((a, b) => b.created - a.created);
-  if (sort === 'title') items.sort((a, b) => a.title.localeCompare(b.title, 'zh-CN', { numeric: true }));
-  return { lead, items };
+  });
+  const items = sortProjects(matched, state);
+  const lead = filter === 'all' && category === CATEGORY_ALL && !query && state.by === 'updated' && state.order === 'desc'
+    ? chooseLead(items) : undefined;
+  return { lead, items: lead ? items.filter(p => p !== lead) : items };
 }

@@ -22,7 +22,7 @@
   }
   .dialog > header h2 { font-size: var(--vc-text-md); line-height: var(--vc-h-sm); }
   .dialog > header button { pointer-events: auto; margin: 0; }
-  .dialog button {
+  .dialog button:not(:where([role="combobox"])) {
     font: inherit;
     gap: var(--vc-space-2);
     border: 0;
@@ -30,8 +30,8 @@
     color: var(--vc-ink-2);
     padding: 0;
   }
-  .dialog button:hover:enabled { background: var(--vc-hover); color: var(--vc-ink); }
-  .dialog button svg { width: 16px; height: 16px; }
+  .dialog button:not(:where([role="combobox"])):hover:enabled { background: var(--vc-hover); color: var(--vc-ink); }
+  .dialog button:not(:where([role="combobox"])) svg { width: 16px; height: 16px; }
 
   .layout {
     display: grid;
@@ -185,13 +185,6 @@
     color: var(--vc-ink-2);
   }
   .title input { height: var(--vc-h-lg); }
-  .category select {
-    height: var(--vc-h-md);
-    padding-block: 0;
-    color: var(--vc-ink);
-    background: var(--vc-bg-surface);
-    text-overflow: ellipsis;
-  }
   .directory { display: flex; align-items: center; gap: var(--vc-space-1); }
   .directory button { height: var(--vc-h-sm); padding-inline: var(--vc-space-2); }
   .title input, .directory button:first-child { padding-inline: var(--vc-space-3); color: var(--vc-ink); }

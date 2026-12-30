@@ -1,5 +1,5 @@
 @layer features {
-  .catalogHead, .heading, .meta {
+  .catalogHead, .catalogActions, .heading, .meta {
     display: flex;
     align-items: center;
     min-width: 0;
@@ -12,6 +12,11 @@
   .catalogHead h2 {
     gap: var(--vc-space-2);
     font-variant-numeric: tabular-nums;
+  }
+  .catalogActions { gap: var(--vc-space-1); }
+  .catalogActions button[aria-pressed="true"] {
+    background: var(--vc-active);
+    color: var(--vc-ink);
   }
   .group + .group { margin-top: var(--vc-space-1); }
   .heading { gap: 0; }

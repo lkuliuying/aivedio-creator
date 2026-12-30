@@ -25,6 +25,7 @@ import { TooltipProvider } from '../ui/Tooltip/Tooltip.tsx';
 import { Create } from '../features/library/CreateDialog.tsx';
 import { CategoryDialog } from '../features/library/CategoryDialog.tsx';
 import { DeleteProjectDialog } from '../features/library/DeleteProjectDialog.tsx';
+import { DEFAULT_VAULT_SORT, normalizeVaultSort, type VaultSortState } from '../features/library/resolveLibraryTarget.ts';
 import { Library, type VaultCategoryFilter, type VaultFilter } from './Library.tsx';
 import { ProjectDialog, SyncDialog } from './Production.tsx';
 import { SettingsDialog, type SaveSettingsResult } from './SettingsDialog.tsx';
@@ -34,6 +35,16 @@ import { jobLabel, mergeProjects, message, reconcileProjects, removeProject, run
 import type { Run } from './model.ts';
 
 const studio = window.studio!;
+const sortKey = 'fc.library.sort';
+
+function readLibrarySort() {
+  try {
+    return normalizeVaultSort(JSON.parse(localStorage.getItem(sortKey) ?? 'null'));
+  } catch {
+    return DEFAULT_VAULT_SORT;
+  }
+}
+
 type TaskFilter = 'all' | 'decision' | 'active' | 'done' | 'issue';
 const pendingDecision = (job: Job) => job.status === 'waiting' && !!job.crew?.decision;
 const needsAttention = (job: Job) => !pendingDecision(job) && ['error', 'interrupted', 'cancelled', 'waiting'].includes(job.status);
@@ -97,6 +108,7 @@ export default function Director() {
   const [librarySearch, setLibrarySearch] = useState('');
   const [libraryFilter, setLibraryFilter] = useState<VaultFilter>('all');
   const [libraryCategoryFilter, setLibraryCategoryFilter] = useState<VaultCategoryFilter>(CATEGORY_ALL);
+  const [librarySort, setLibrarySort] = useState<VaultSortState>(readLibrarySort);
   const [film, screen] = useState<{ p: Project; job: Job }>();
   const [error, setError] = useState('');
   const [notice, notify] = useState('');
@@ -284,6 +296,17 @@ export default function Director() {
     }
   }
 
+  function handleSortChange(next: VaultSortState) {
+    setLibrarySort(next);
+    try { localStorage.setItem(sortKey, JSON.stringify(next)); } catch { /* Keep the in-memory preference. */ }
+  }
+
+  const handleTogglePin = useCallback(async (p: Project) => {
+    if (await update(() => studio.patch(p.id, { pinned: !p.pinned }))) {
+      notify(p.pinned ? '已取消置顶' : '已置顶作品');
+    }
+  }, [update]);
+
   async function handleConfirmDelete(p: Project, mode: RemoveProjectMode) {
     if (current === p.id) {
       setCurrent(undefined);
@@ -406,7 +429,8 @@ export default function Director() {
     }
     list.push(
       ...projectCommands(projects ?? [], project, {
-        manage: () => setCategoryDialog({ open: true }), edit: setEditingProjectId, remove: setDeletingProjectId, open,
+        manage: () => setCategoryDialog({ open: true }), edit: setEditingProjectId, remove: setDeletingProjectId,
+        togglePin: handleTogglePin, open,
       }),
       { id: 'open-tasks', label: '打开后台任务中心', group: '应用', icon: 'tasks', keywords: ['tasks', 'jobs', 'queue'], execute: () => show('tasks') },
       { id: 'open-settings', label: '打开设置中心', group: '应用', icon: 'settings', keywords: ['settings', 'theme', 'agent', '快捷键'], shortcut: shortcuts.label('settings'), execute: () => show('settings') },
@@ -424,7 +448,7 @@ export default function Director() {
       });
     }
     return list;
-  }, [open, openSample, project, projects, run, saveSettings, shortcuts]);
+  }, [handleTogglePin, open, openSample, project, projects, run, saveSettings, shortcuts]);
 
   const openTasks = () => {
     setTaskFilter(decisions.length ? 'decision' : 'all');
@@ -432,6 +456,9 @@ export default function Director() {
   };
   const navigation = {
     categories: allCategories,
+    sort: librarySort,
+    onSortChange: handleSortChange,
+    onTogglePin: handleTogglePin,
     onCreateInCategory: (category?: string) => setCreateContext({ kind: 'idea', category }),
     onManageCategories: (focusCategory?: string, action?: 'rename' | 'delete') =>
       setCategoryDialog({ open: true, focusCategory, action }),

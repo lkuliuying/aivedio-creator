@@ -26,7 +26,7 @@ import { INLINE_REVEAL_VARIANTS, PANEL_VARIANTS } from '../lib/motion.ts';
 import { DesktopStatus, ProjectSidebar, type NavigationProps } from '../features/library/DesktopShell.tsx';
 import type { ProjectActions, Review } from '../features/library/ProjectLead.tsx';
 import { ProjectTree } from '../features/library/ProjectTree.tsx';
-import { resolveLibraryTarget, type LibrarySession } from '../features/library/resolveLibraryTarget.ts';
+import { resolveLibraryTarget, sortProjects, type LibrarySession } from '../features/library/resolveLibraryTarget.ts';
 import library from '../features/library/Library.module.css';
 import { SplitHandle } from '../ui/SplitHandle/SplitHandle.tsx';
 import { AudioPanel } from './AudioPanel.tsx';
@@ -117,6 +117,7 @@ type Props = Common & ComposerPreferences & NavigationProps & {
   onManageCategories: (focusCategory?: string, action?: 'rename' | 'delete') => void;
   onCreateInCategory: (category?: string) => void;
   onEditProject: ProjectActions['onEdit'];
+  onTogglePin: ProjectActions['onTogglePin'];
   onMoveCategory: ProjectActions['onMoveCategory'];
   onNewCategoryFor: ProjectActions['onNewCategoryFor'];
   onDeleteProject: ProjectActions['onDelete'];
@@ -138,7 +139,7 @@ export function Workspace(props: Props) {
     entry,
     onSessionChange,
     onPatchSession,
-    onReview, sessionFor,
+    onReview, sessionFor, sort, onSortChange, onTogglePin,
     categories, onManageCategories, onCreateInCategory, onEditProject, onMoveCategory, onNewCategoryFor, onDeleteProject,
     onOpenPalette,
     onRetryDetect,
@@ -212,10 +213,9 @@ export function Workspace(props: Props) {
   const common = { project: p, patch, run, update: props.update };
 
   const tree = useMemo(() => {
-    const others = projects.filter(item => item.id !== p.id).sort((a, b) => b.updated - a.updated);
-    return [p, ...others].map(item => resolveLibraryTarget(item,
+    return sortProjects(projects, sort).map(item => resolveLibraryTarget(item,
       item.id === p.id ? { watchId: version?.id } : sessionFor(item.id), 'resume'));
-  }, [p, projects, sessionFor, version?.id]);
+  }, [p.id, projects, sessionFor, sort, version?.id]);
 
   const newlyReturned = useMemo(() => {
     const selCreated = selected(p)?.created ?? 0;
@@ -574,6 +574,7 @@ export function Workspace(props: Props) {
       <main className="dd-desk">
         {showTree && (
           <ProjectSidebar count={projects.length} onCreate={() => onCreateInCategory()} onManageCategories={() => onManageCategories()}
+            sort={sort} onSortChange={onSortChange}
             theme={props.theme} decisions={props.decisions} activeTasks={props.activeTasks}
             onOpenPalette={onOpenPalette} onTasks={props.onTasks} onSettings={props.onSettings} onToggleTheme={props.onToggleTheme}>
             <div className={library.tree}>
@@ -581,7 +582,7 @@ export function Workspace(props: Props) {
                 active={board ? 'board' : compare ? 'compare' : 'desk'}
                 onCompare={p.versions.length > 1 ? startCompare : undefined}
                 categories={categories} onEdit={onEditProject} onDelete={onDeleteProject}
-                {...{ onMoveCategory, onNewCategoryFor, onManageCategories, onCreateInCategory }} />
+                {...{ onTogglePin, onMoveCategory, onNewCategoryFor, onManageCategories, onCreateInCategory }} />
             </div>
           </ProjectSidebar>
         )}

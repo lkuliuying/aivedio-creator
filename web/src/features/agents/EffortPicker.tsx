@@ -20,7 +20,7 @@ export function EffortPicker({ ariaLabel, levels, value, disabled, unknown, topB
   const [boundary, setBoundary] = useState<DOMRect>();
   const ungraded = value !== null && levels.length === 1 && levels[0] === 'default';
   return (
-    <Select.Root<ReasoningEffort>
+    <Select.Root<ReasoningEffort> modal={false}
       items={EFFORT_LABELS} value={value} disabled={disabled || ungraded}
       onValueChange={level => { if (level !== null) onChange(level); }}
       onOpenChange={open => {

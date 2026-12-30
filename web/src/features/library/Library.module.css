@@ -8,7 +8,7 @@
     background: var(--vc-bg-canvas);
   }
   .shell[data-folded="true"] { --sidebar: 0px; }
-  :where(.shell, .sidebar, .status) button {
+  :where(.shell, .sidebar, .status) button:not(:where([role="combobox"])) {
     min-height: 0;
     padding: 0 var(--vc-space-2);
     height: var(--vc-h-sm);
@@ -18,7 +18,10 @@
     font: inherit;
     color: var(--vc-ink-2);
   }
-  :where(.shell, .sidebar, .status) button:hover:enabled { background: var(--vc-hover); color: var(--vc-ink); }
+  :where(.shell, .sidebar, .status) button:not(:where([role="combobox"])):hover:enabled {
+    background: var(--vc-hover);
+    color: var(--vc-ink);
+  }
   :is(.shell, .sidebar) :is(:global(.dd-icon), .more) {
     width: var(--vc-h-sm);
     height: var(--vc-h-sm);
@@ -123,10 +126,35 @@
   .filters { gap: var(--vc-space-1); margin-inline: var(--vc-space-1); }
   .filters button { height: var(--vc-h-xs); flex: 1; font-size: var(--vc-text-sm); }
   .tree { min-height: 0; overflow: auto; padding: var(--vc-space-1); }
+  /* Extend the open button across empty space and badges, below the sibling controls. */
+  .row, .tile { position: relative; }
+  .project, .tileOpen {
+    flex: 0 1 auto;
+    min-width: 0;
+    color: var(--vc-ink);
+    transform: none;
+  }
+  .project::after, .tileOpen::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+  .row .project:hover, .tile .tileOpen:hover { background: transparent; }
+  .pinBtn, .more { position: relative; }
+  .pinBtn {
+    flex: none;
+    width: var(--vc-h-xs);
+    height: var(--vc-h-xs);
+    padding: 0;
+    border-radius: var(--vc-r-xs);
+    color: var(--vc-ink-3);
+  }
+  :is(.row, .tile):not(:hover, :focus-within) .pinBtn[aria-pressed="false"] { display: none; }
   .row { border-radius: var(--vc-r-sm); }
   .row[data-active], .sub[aria-current="true"] { background: var(--vc-active); color: var(--vc-ink); }
   .row:hover { background: var(--vc-hover); }
-  .project { flex: 1; min-width: 0; padding-inline: var(--vc-space-1); font-weight: var(--vc-fw-medium); color: var(--vc-ink); }
+  .project { padding-inline: var(--vc-space-1); font-weight: var(--vc-fw-medium); }
+  .row:not(:has(.badge)) .more { margin-left: auto; }
   .more { color: var(--vc-ink-3); }
   .sub {
     width: calc(100% - var(--vc-space-4));
@@ -314,6 +342,9 @@
   .recent .sectionHead button { margin-left: auto; height: var(--vc-h-xs); }
   .strip { display: flex; gap: var(--vc-space-3); }
   .tile {
+    display: flex;
+    align-items: center;
+    cursor: pointer;
     min-width: 0;
     flex: 1;
     padding: var(--vc-space-2) var(--vc-space-3);
@@ -326,24 +357,18 @@
     color: var(--vc-ink);
   }
   .tile:has(.thumb) { flex-grow: 1.38; }
-  .tile:hover:enabled { background: var(--vc-bg-elevated); border-color: var(--vc-border-strong); }
+  .tile:hover { background: var(--vc-bg-elevated); border-color: var(--vc-border-strong); }
+  .tileOpen { height: var(--vc-h-xs); padding: 0; }
   .thumb { width: 96px; height: 58px; border-radius: var(--vc-r-xs); flex: none; object-fit: cover; }
   .info { flex: 1; min-width: 0; gap: var(--vc-space-1); }
-  .title { gap: var(--vc-space-2); }
+  .title { gap: var(--vc-space-1); }
   .title b { font-size: var(--vc-text-md); font-weight: var(--vc-fw-medium); }
   .info small { color: var(--vc-ink-3); }
   .results { gap: var(--vc-space-2); margin-bottom: auto; }
   .results .sectionHead { margin-bottom: var(--vc-space-2); font-variant-numeric: tabular-nums; }
   .results .sectionHead > span { flex: none; }
   .results h1 { font-size: var(--vc-text-xl); color: var(--vc-ink); }
-  .results select {
-    flex: none;
-    width: auto;
-    min-height: var(--vc-h-sm);
-    margin-left: auto;
-    padding: 0 var(--vc-space-2);
-    color: var(--vc-ink-2);
-  }
+  .sort { flex: none; width: auto; margin-left: auto; }
   .results .tile { flex: none; }
   .results p { padding: var(--vc-space-8) 0; text-align: center; color: var(--vc-ink-3); }
   .emptyCategory { text-align: center; }

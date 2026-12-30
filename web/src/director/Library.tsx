@@ -1,20 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ArrowRight, MagnifyingGlass, Plus, Sidebar, Tag, X,
+  ArrowDown, ArrowRight, ArrowUp, MagnifyingGlass, Plus, Sidebar, Tag, X,
 } from '@phosphor-icons/react';
 import { BRAND_ZH } from '../../../shared/brand.ts';
 import { CATEGORY_ALL, CATEGORY_UNCATEGORIZED, UNCATEGORIZED_LABEL, categoryKey } from '../../../shared/categories.ts';
 import type { AgentInfo, Kind, Project } from '../../../shared/desktop.ts';
-import { DesktopStatus, ProjectSidebar, type NavigationProps } from '../features/library/DesktopShell.tsx';
+import {
+  DesktopStatus, ProjectSidebar, VAULT_SORT_OPTIONS, selectSortField, type NavigationProps,
+} from '../features/library/DesktopShell.tsx';
 import { Create } from '../features/library/CreateDialog.tsx';
 import { OpeningDesk } from '../features/library/OpeningDesk.tsx';
 import { ProjectTile, type ProjectActions, type Review } from '../features/library/ProjectLead.tsx';
 import { ProjectTree } from '../features/library/ProjectTree.tsx';
 import {
-  categoryCounts, libraryShelf, resolveLibraryTarget, type LibrarySession, type VaultCategoryFilter, type VaultFilter, type VaultSort,
+  categoryCounts, compareProjects, libraryShelf, resolveLibraryTarget, type LibrarySession, type VaultCategoryFilter, type VaultFilter,
 } from '../features/library/resolveLibraryTarget.ts';
 import styles from '../features/library/Library.module.css';
 import { useShortcuts } from '../lib/shortcuts.ts';
+import { Select } from '../ui/Select/Select.tsx';
 import { basename, type Run } from './model.ts';
 import { IconButton } from './ui.tsx';
 
@@ -70,12 +73,13 @@ function CategoryBar({ projects, categories, categoryFilter, onCategoryFilterCha
 export function Library({
   projects, worksRoot, search, onSearchChange, filter, onFilterChange,
   categories, categoryFilter, onCategoryFilterChange, onManageCategories, onCreateInCategory,
-  onEditProject, onMoveCategory, onNewCategoryFor, onDeleteProject,
+  sort, onSortChange, onTogglePin, onEditProject, onMoveCategory, onNewCategoryFor, onDeleteProject,
   agents, checking, theme, onToggleTheme, onSettings, onTasks, decisions, activeTasks,
   open, run, onOpenPalette, sessionFor, onReview, onOpenSample, sampleBusy,
 }: NavigationProps & CategoryControls & {
   onCreateInCategory?: (category?: string) => void;
   onEditProject: ProjectActions['onEdit'];
+  onTogglePin: ProjectActions['onTogglePin'];
   onMoveCategory: ProjectActions['onMoveCategory'];
   onNewCategoryFor: ProjectActions['onNewCategoryFor'];
   onDeleteProject: ProjectActions['onDelete'];
@@ -96,7 +100,6 @@ export function Library({
   const [create, setCreate] = useState<{ kind: Kind; category?: string }>();
   const [idea, setIdea] = useState('');
   const [folded, setFolded] = useState(() => window.matchMedia(narrowWindow).matches);
-  const [sort, setSort] = useState<VaultSort>('updated');
   const searchInput = useRef<HTMLInputElement>(null);
   const ideaInput = useRef<HTMLInputElement>(null);
   const shortcuts = useShortcuts();
@@ -108,10 +111,15 @@ export function Library({
   const categoryName = categoryFilter === CATEGORY_UNCATEGORIZED ? UNCATEGORIZED_LABEL : customCategory;
   const view = searching ? '搜索结果' : categoryName ?? (filter === 'approved' ? '已定稿' : filter === 'active' ? '进行中' : '新创作');
   const rootLabel = !worksRoot || basename(worksRoot) === 'works' ? '默认作品库' : basename(worksRoot);
-  const { lead, items } = libraryShelf(projects, filter, search, filtered ? sort : 'updated', categoryFilter);
+  const { lead, items } = libraryShelf(projects, filter, search, sort, categoryFilter);
   const targets = (lead ? [lead, ...items] : items).map(p =>
     resolveLibraryTarget(p, sessionFor(p.id), p === lead ? 'review' : 'resume'));
-  const cardProps = { onReview, run, categories, onEdit: onEditProject, onMoveCategory, onNewCategoryFor, onDelete: onDeleteProject };
+  // A pending cut can lead the home cards without changing the sidebar's chronological order.
+  const treeTargets = lead && items[0] && compareProjects(lead, items[0], sort) > 0
+    ? targets.toSorted((a, b) => compareProjects(a.project, b.project, sort)) : targets;
+  const cardProps = {
+    onReview, run, categories, onTogglePin, onEdit: onEditProject, onMoveCategory, onNewCategoryFor, onDelete: onDeleteProject,
+  };
   const createInCategory = onCreateInCategory ?? ((category?: string) => setCreate({ kind: 'idea', category }));
 
   useEffect(() => {
@@ -153,6 +161,7 @@ export function Library({
 
         {!folded && (
           <ProjectSidebar count={projects.length} {...{ theme, onToggleTheme, onSettings, onTasks, decisions, activeTasks, onOpenPalette }}
+            sort={sort} onSortChange={onSortChange}
             onManageCategories={() => onManageCategories()} onCreate={() => setCreate({ kind: 'idea' })}
             startActive={!filtered} onStart={() => {
               resetFilters();
@@ -175,7 +184,7 @@ export function Library({
               </div>
             </>}
             <div className={styles.tree}>
-              <ProjectTree targets={targets} {...cardProps} forceExpand={searching} showEmpty={!filtered}
+              <ProjectTree targets={treeTargets} {...cardProps} forceExpand={searching} showEmpty={!filtered}
                 onSelectCategory={onCategoryFilterChange} onCreateInCategory={createInCategory} onManageCategories={onManageCategories} />
             </div>
           </ProjectSidebar>
@@ -190,11 +199,12 @@ export function Library({
               <div className={styles.sectionHead}>
                 <h1 className={styles.ellipsis} title={categoryName ?? view}>{categoryName ?? view}</h1>
                 <span>{targets.length} 部</span>
-                <select aria-label="作品排序" value={sort} onChange={e => setSort(e.target.value as VaultSort)}>
-                  <option value="updated">最近更新</option>
-                  <option value="created">最近创建</option>
-                  <option value="title">作品名称</option>
-                </select>
+                <Select size="sm" ariaLabel="作品排序" className={styles.sort} align="end"
+                  value={sort.by} options={VAULT_SORT_OPTIONS} onChange={by => onSortChange(selectSortField(sort, by))} />
+                <IconButton title={sort.order === 'asc' ? '切换为降序' : '切换为升序'}
+                  onClick={() => onSortChange({ ...sort, order: sort.order === 'asc' ? 'desc' : 'asc' })}>
+                  {sort.order === 'asc' ? <ArrowUp size={14} /> : <ArrowDown size={14} />}
+                </IconButton>
                 {customCategory && <button onClick={() => createInCategory(customCategory)}><Plus size={14} />在此分类新建</button>}
                 <button onClick={resetFilters}><X size={14} />清空筛选</button>
               </div>

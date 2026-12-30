@@ -7,6 +7,7 @@ import type { Kind, LyricsPreview, Project } from '../../../../shared/desktop.ts
 import { UNCATEGORIZED_LABEL } from '../../../../shared/categories.ts';
 import { basename, kinds, lyricsSummary, type Run } from '../../director/model.ts';
 import { Dialog, DialogCloseButton, IconButton } from '../../director/ui.tsx';
+import { Select } from '../../ui/Select/Select.tsx';
 import { creationTitle } from './creationTitle.ts';
 import styles from './CreateDialog.module.css';
 
@@ -191,10 +192,8 @@ export function Create({ initial, initialBrief = '', categories = [], initialCat
               </label>
               <label className={styles.category}>
                 所属分类
-                <select aria-label="所属分类" value={category} onChange={event => setCategory(event.target.value)}>
-                  <option value="">{UNCATEGORIZED_LABEL}</option>
-                  {categories.map(name => <option key={name} value={name}>{name}</option>)}
-                </select>
+                <Select ariaLabel="所属分类" value={category} onChange={setCategory} disabled={busy}
+                  options={[{ value: '', label: UNCATEGORIZED_LABEL }, ...categories.map(name => ({ value: name, label: name }))]} />
               </label>
               {worksRoot && <SaveLocation root={worksRoot} directory={saveDir} change={setSaveDir} run={run} />}
             </div>

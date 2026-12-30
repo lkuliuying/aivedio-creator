@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
-  Check, DotsThree, Folder, FolderOpen, FolderSimple, PencilSimple, Play, Plus, SquaresFour, Trash, WarningCircle,
+  Check, DotsThree, Folder, FolderOpen, FolderSimple, PencilSimple, Play, Plus, PushPin, PushPinSlash,
+  SquaresFour, Trash, WarningCircle,
 } from '@phosphor-icons/react';
 import { categoryKey, UNCATEGORIZED_LABEL } from '../../../../shared/categories.ts';
 import type { Project } from '../../../../shared/desktop.ts';
@@ -16,6 +17,7 @@ import tree from './ProjectTree.module.css';
 export type Review = (project: Project, versionId?: string, view?: 'desk' | 'board') => void;
 export type ProjectActions = {
   categories: string[];
+  onTogglePin: (project: Project) => void;
   onEdit: (project: Project) => void;
   onMoveCategory: (project: Project, category: string) => void;
   onNewCategoryFor: (project: Project) => void;
@@ -24,7 +26,7 @@ export type ProjectActions = {
 type CardProps = ProjectActions & { target: LibraryTarget; onReview: Review; run: Run };
 
 function projectItems({
-  target: { project, version, shots }, onReview, run, categories, onEdit, onMoveCategory, onNewCategoryFor, onDelete,
+  target: { project, version, shots }, onReview, run, categories, onTogglePin, onEdit, onMoveCategory, onNewCategoryFor, onDelete,
 }: CardProps): MenuEntry[] {
   const current = categoryKey(project.category ?? '');
   const moveItems = [...categories, ''].map((category): MenuEntry => {
@@ -41,6 +43,8 @@ function projectItems({
     ...(!version && !shots.length ? [] : [{ id: 'board', label: '分镜总览', icon: <SquaresFour size={14} />,
       onSelect: () => onReview(project, version?.id, 'board') }]),
     { kind: 'separator', id: 'manage' },
+    { id: 'pin', label: project.pinned ? '取消置顶' : '置顶作品',
+      icon: project.pinned ? <PushPinSlash size={14} /> : <PushPin size={14} />, onSelect: () => onTogglePin(project) },
     { id: 'edit', label: '编辑作品信息…', icon: <PencilSimple size={14} />, onSelect: () => onEdit(project) },
     { kind: 'submenu', id: 'move', label: '移动到分类', icon: <FolderSimple size={14} />, items: [
       ...moveItems,
@@ -52,6 +56,17 @@ function projectItems({
     { kind: 'separator', id: 'remove' },
     { id: 'delete', label: '删除作品…', icon: <Trash size={14} />, danger: true, onSelect: () => onDelete(project) },
   ];
+}
+
+function PinButton({ project, onTogglePin }: { project: Project; onTogglePin: ProjectActions['onTogglePin'] }) {
+  return (
+    <button type="button" className={styles.pinBtn}
+      aria-label={project.pinned ? `取消置顶 ${project.title}` : `置顶 ${project.title}`}
+      aria-pressed={!!project.pinned} title={project.pinned ? '取消置顶' : '置顶作品'}
+      onClick={() => onTogglePin(project)}>
+      <PushPin size={12} weight={project.pinned ? 'fill' : 'regular'} aria-hidden="true" />
+    </button>
+  );
 }
 
 function Status({ project, compact }: { project: Project; compact?: boolean }) {
@@ -77,9 +92,12 @@ export function ProjectRow(props: CardProps & {
   return (
     <ContextMenu items={items}>
       <div className={styles.row} data-active={active}>
-        <button className={styles.project} aria-current={active ? "true" : undefined} onClick={open} aria-label={project.title} title={project.title}>
-          <Folder size={16} /><span className={styles.ellipsis}>{project.title}</span><Status project={project} compact />
+        <button type="button" className={styles.project} aria-current={active ? 'true' : undefined}
+          onClick={open} aria-label={project.title} title={project.title}>
+          <Folder size={16} /><span className={styles.ellipsis}>{project.title}</span>
         </button>
+        <PinButton project={project} onTogglePin={props.onTogglePin} />
+        <Status project={project} compact />
         <DropdownMenu items={items}>
           <button type="button" aria-label={project.title + ' 的更多操作'} className={styles.more}>
             <DotsThree size={16} weight="bold" />
@@ -135,12 +153,14 @@ export function ProjectTile(props: CardProps) {
 
   return (
     <ContextMenu items={projectItems(props)}>
-      <button className={'dd-tile ' + styles.tile} onClick={() => onReview(project, version?.id)}
-        title={[project.title, meta, when(project.updated)].join('\n')}>
+      <div className={'dd-tile ' + styles.tile} title={[project.title, meta, when(project.updated)].join('\n')}>
         <Thumbnail target={target} />
         <span className={styles.info}>
           <span className={styles.title}>
-            <b className={styles.ellipsis}>{project.title}</b>
+            <button type="button" className={styles.tileOpen} onClick={() => onReview(project, version?.id)}>
+              <b className={styles.ellipsis}>{project.title}</b>
+            </button>
+            <PinButton project={project} onTogglePin={props.onTogglePin} />
             <Status project={project} />
           </span>
           <small className={tree.meta}>
@@ -148,7 +168,7 @@ export function ProjectTile(props: CardProps) {
             <span className={styles.ellipsis}>{meta}</span>
           </small>
         </span>
-      </button>
+      </div>
     </ContextMenu>
   );
 }

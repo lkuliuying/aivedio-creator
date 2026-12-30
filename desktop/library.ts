@@ -17,7 +17,7 @@ const projectId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const kinds = ['music','narration','article','idea','linked','video'];
 const allowed = new Set<string>([
   'title','brief','tracks','selected','team','autonomy','grants','position','marks','shots','stage',
-  'workMode','agentModels','category',
+  'workMode','agentModels','category','pinned',
 ] satisfies (keyof ProjectPatch)[]);
 const RESERVED_WIN_NAME = /^(?:con|prn|aux|nul|(?:com|lpt)[1-9¹²³])(?:\..*)?$/i;
 
@@ -93,6 +93,11 @@ function applyPatch(p: Project, values: ProjectPatch) {
   }
   Object.assign(p, values);
   if ('category' in values) setCategory(p, values.category);
+  if ('pinned' in values) {
+    if (typeof values.pinned !== 'boolean') throw Error('作品置顶设置无效');
+    if (values.pinned) p.pinned = true;
+    else delete p.pinned;
+  }
   if (typeof p.title !== 'string' || !p.title.trim() || typeof p.brief !== 'string') throw Error('作品名称或创意无效');
   if (p.selected !== undefined && !p.versions.some(v => v.id === p.selected)) throw Error('找不到所选版本');
   if (!finite(p.position) || p.position < 0 || !['ask','key','auto'].includes(p.autonomy) ||
@@ -365,7 +370,7 @@ export class Library {
         console.warn('无法读取作品', dir, error);
       }
     }
-    return results.sort((a, b) => b.updated - a.updated);
+    return results.sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updated - a.updated);
   }
 
   private async record(id: string): Promise<{ project: Project; dir: string }> {
@@ -514,6 +519,15 @@ export class Library {
   }
 
   async patch(id: string, values: ProjectPatch) {
+    const keys = Object.keys(values);
+    if (keys.length === 1 && keys[0] === 'pinned') {
+      // 置顶只整理作品库，保留锁内读到的最后编辑时间。
+      return serialized('library-project:' + id, async () => {
+        const { project: p, dir } = await this.record(id);
+        applyPatch(p, values);
+        return this.save(p, dir);
+      });
+    }
     return this.update(id, p => applyPatch(p, values));
   }
 

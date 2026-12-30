@@ -52,7 +52,9 @@ export async function inspectDialogs(app, page, target, home) {
         if (outside(bounds(el),box) || el.scrollWidth > el.clientWidth+1 || el.scrollHeight > el.clientHeight+1)
           overflow.push(el.className || el.tagName);
       }
-      const area = surface === 'dialog' && root.querySelector('fieldset textarea')?.parentElement;
+      // Only the music form has a pair of song and lyric cards above the editor.
+      const music = surface === 'dialog' && root.querySelector('fieldset nav button[aria-pressed="true"]')?.textContent === '歌曲 MV';
+      const area = music && root.querySelector('fieldset textarea').parentElement;
       const cards = area ? [...area.children].slice(0,2).map(el => {
         const icon = bounds(el.querySelector('svg'));
         return {iconCenter:icon.x+icon.width/2, textLeft:bounds(el.querySelector('b')).x, height:bounds(el).height,

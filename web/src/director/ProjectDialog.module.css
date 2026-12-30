@@ -1,4 +1,10 @@
 @layer features {
+  .title {
+    height: var(--vc-h-md);
+    padding: 0 var(--vc-space-3);
+    border-radius: var(--vc-r-md);
+    background: var(--vc-bg-surface);
+  }
   .category {
     display: grid;
     gap: var(--vc-space-2);
@@ -9,10 +15,24 @@
     gap: var(--vc-space-2);
   }
   .row label { min-width: 0; flex: 1; }
-  .row select, .row input, .row button {
+  .row > input, .row > button {
     height: var(--vc-h-md);
     padding-block: 0;
     font-size: var(--vc-text-base);
   }
-  .row select { color: var(--vc-ink); font-weight: 400; text-overflow: ellipsis; }
+  .deleteBtn {
+    margin-right: auto;
+    height: var(--vc-h-md);
+    padding: 0 var(--vc-space-4);
+    border-radius: var(--vc-r-md);
+    color: var(--vc-crimson);
+    background: var(--vc-bg-surface);
+    border: 1px solid color-mix(in srgb, var(--vc-crimson) 32%, transparent);
+  }
+  .deleteBtn:hover:enabled {
+    color: var(--vc-crimson-hover);
+    background: var(--vc-crimson-soft);
+    border-color: color-mix(in srgb, var(--vc-crimson) 48%, transparent);
+  }
+  .deleteBtn:disabled { cursor: default; opacity: 0.42; }
 }

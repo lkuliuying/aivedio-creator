@@ -32,12 +32,18 @@ export function IconButton({ title, children, className = '', ...props }: IconPr
   </button>;
 }
 
+function isOutsideRect(el: HTMLElement, x: number, y: number) {
+  const rect = el.getBoundingClientRect();
+  return x < rect.left || x > rect.right || y < rect.top || y > rect.bottom;
+}
+
 /** Keep keyboard focus and Escape local to the topmost native dialog with symmetric exit transition. */
 export function Dialog({ title, subtitle, children, close, wide, busy, className }: {
   title: string; subtitle?: string; children: ReactNode; close: () => void; wide?: boolean; busy?: boolean;
   className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const backdropPressRef = useRef(false);
   const closeRef = useRef(close);
   closeRef.current = close;
   const closingRef = useRef(false);
@@ -81,7 +87,17 @@ export function Dialog({ title, subtitle, children, close, wide, busy, className
       aria-labelledby={id}
       aria-describedby={subtitle ? id + '-subtitle' : undefined}
       onCancel={(event) => { event.preventDefault(); requestClose(); }}
-      onClick={(event) => { if (event.target === ref.current) requestClose(); }}
+      onPointerDown={(event) => {
+        // A drag or a popup mounted during the press can also produce a click on the dialog.
+        backdropPressRef.current = event.button === 0 && event.target === ref.current &&
+          isOutsideRect(ref.current, event.clientX, event.clientY);
+      }}
+      onPointerCancel={() => { backdropPressRef.current = false; }}
+      onClick={(event) => {
+        const fromBackdrop = backdropPressRef.current;
+        backdropPressRef.current = false;
+        if (fromBackdrop && event.target === ref.current) requestClose();
+      }}
     >
       <OverlayHostProvider container={hostEl}>
         <header>
