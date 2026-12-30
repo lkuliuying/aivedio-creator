@@ -16,6 +16,7 @@
     "server:demo": "node --env-file-if-exists=.env server/main.ts --projects-root fixtures",
     "web": "vite --config web/vite.config.ts",
     "web:build": "vite build --config web/vite.config.ts",
+    "icons:generate": "node tools/generate-icons.mjs",
     "desktop:build": "npm run web:build && node tools/build-desktop.mjs",
     "desktop": "npm run desktop:build && electron .",
     "desktop:package": "npm run desktop:build && node tools/package-desktop.mjs",

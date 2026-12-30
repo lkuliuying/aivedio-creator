@@ -16,7 +16,7 @@ export function OpeningDesk({ idea, setIdea, input, create, worksRoot, rootLabel
   return (
     <>
       <div className={styles.heading}>
-        <div className={styles.emblem}><BrandMark /></div>
+        <div className={styles.emblem}><BrandMark variant="app" size={44} /></div>
         <h1>你想在 <span>{BRAND_EN}</span> 中创作什么？</h1>
       </div>
       <div>

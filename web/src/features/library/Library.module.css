@@ -26,7 +26,6 @@
     padding: 0;
   }
   :is(.shell, .sidebar) button svg { width: 15px; height: 15px; }
-  :is(.shell, .sidebar) :global(.fc-mark) { --vc-locator: currentColor; }
   .ellipsis { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .top, .left, .brand, .foot, .status, .status > span, .sectionHead, .row, .title,
   .composerFoot, .search, .starts, .emblem, .catalog h2, .filters {
@@ -180,12 +179,13 @@
   .center { margin-block: auto; gap: 24px; }
   .heading { align-items: center; gap: 12px; }
   .emblem {
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
     justify-content: center;
-    border-radius: 11px;
-    background: var(--vc-bg-elevated);
-    border: 1px solid var(--vc-border);
+    border-radius: 12px;
+    background: transparent;
+    border: 0;
+    filter: drop-shadow(0 6px 14px light-dark(rgb(0 0 0 / 16%), rgb(0 0 0 / 48%)));
   }
   .heading h1 { font: 500 24px/1.5 var(--vc-sans); letter-spacing: -.02em; }
   .heading h1 span { color: var(--vc-ink-3); font-weight: 400; }
