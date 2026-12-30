@@ -2,11 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { constants, copyFile, lstat, mkdir, readdir, readFile, realpath, rename, rm } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { isDeepStrictEqual } from 'node:util';
 import { finite, readConfig } from '../server/config.ts';
 import { createTimelineReader } from '../server/projects.ts';
 import { atomicWrite, exists, serialized } from '../server/storage.ts';
 import { categoryKey, validateCategoryName } from '../shared/categories.ts';
-import type { Asset, CreateInput, LyricsData, Project, ProjectPatch, RemoveProjectMode, SyncPlan, Track, TrackKind, Version } from '../shared/desktop.ts';
+import type { ApprovedSnapshot, Asset, CreateInput, LyricsData, Project, ProjectPatch, RemoveProjectMode, SyncPlan, Track, TrackKind, Version, VersionReviewStatus } from '../shared/desktop.ts';
 import { decodeLyricBytes, detectLyricFormat, MAX_LYRICS_BYTES, parseLyrics } from '../shared/lyrics.ts';
 import { checked, copyTree, inside, manifest, parentBaseline, restoreSource, segment, syncSource } from './library-files.ts';
 import { probe, type MediaInfo } from './media.ts';
@@ -67,6 +68,23 @@ function isProjectShape(value: unknown): value is Project {
     && Array.isArray(p.assets) && Array.isArray(p.versions) && Array.isArray(p.jobs);
 }
 
+function validateTracks(p: Project, tracks: Track[]) {
+  if (!Array.isArray(tracks)) throw Error('音轨设置无效');
+  const ids = new Set<string>();
+  for (const t of tracks) {
+    if (!t || typeof t.id !== 'string' || !t.id.trim() || ids.has(t.id) ||
+        !p.assets.some(a => a.id === t.assetId && (a.type === 'audio' || a.type === 'video' && a.hasAudio)) ||
+        !['original','voice','music','ambience','effect'].includes(t.kind) || typeof t.muted !== 'boolean' ||
+        !finite(t.gain) || t.gain < 0 || t.gain > 2 || !finite(t.start) || t.start < 0) throw Error('音轨设置无效');
+    ids.add(t.id);
+  }
+}
+
+export function appendMainTrack(p: Project, track: Track) {
+  p.tracks = appendTrack(p, track);
+  if (p.stage === 'approved') p.stage = 'film';
+}
+
 // IPC 输入的类型来自窗口，不能允许经由 patch 改写工程地址、制作记录或版本文件。
 function applyPatch(p: Project, values: ProjectPatch) {
   if (Object.keys(values).some(key => !allowed.has(key))) throw Error('不能修改作品的保留字段');
@@ -83,15 +101,23 @@ function applyPatch(p: Project, values: ProjectPatch) {
       }
     }
   }
-  if (values.selected && values.selected !== p.selected) {
+  const prevStage = p.stage;
+  const prevSelected = p.selected;
+  const deliveryChanged = ('selected' in values && values.selected !== prevSelected) ||
+    ('tracks' in values && !isDeepStrictEqual(values.tracks, p.tracks)) ||
+    ('shots' in values && !isDeepStrictEqual(values.shots, p.shots));
+  if (values.selected && values.selected !== prevSelected) {
     const next = p.versions.find(v => v.id === values.selected);
     if (next) {
       // 先恢复该版本，随后应用窗口本次显式提交的分镜与混音，包括清空操作。
       p.tracks = next.tracks ?? p.tracks;
       p.shots = next.shots ?? [];
+      next.reviewStatus = 'reviewed';
+      next.reviewedAt = Date.now();
     }
   }
   Object.assign(p, values);
+  if (values.stage === undefined) p.stage = prevStage === 'approved' && deliveryChanged ? 'film' : prevStage;
   if ('category' in values) setCategory(p, values.category);
   if ('pinned' in values) {
     if (typeof values.pinned !== 'boolean') throw Error('作品置顶设置无效');
@@ -99,19 +125,25 @@ function applyPatch(p: Project, values: ProjectPatch) {
     else delete p.pinned;
   }
   if (typeof p.title !== 'string' || !p.title.trim() || typeof p.brief !== 'string') throw Error('作品名称或创意无效');
-  if (p.selected !== undefined && !p.versions.some(v => v.id === p.selected)) throw Error('找不到所选版本');
+  const selected = p.versions.find(v => v.id === p.selected);
+  if (values.stage === 'approved' && !selected) throw Error('请先采用一个版本再定稿');
+  if (p.selected !== undefined && !selected) throw Error('找不到所选版本');
   if (!finite(p.position) || p.position < 0 || !['ask','key','auto'].includes(p.autonomy) ||
       !['idea','sample','film','approved'].includes(p.stage)) throw Error('作品设置无效');
   if (!Array.isArray(p.team) || !p.team.every(t => ['codex','claude','agy'].includes(t.agent) && typeof t.role === 'string') ||
       !Array.isArray(p.grants) || !p.grants.every(g => typeof g.service === 'string' && g.service.trim() &&
         typeof g.category === 'string' && g.category.trim())) throw Error('团队成员或服务授权无效');
-  if (!Array.isArray(p.tracks) || !p.tracks.every(t => p.assets.some(a => a.id === t.assetId &&
-      (a.type === 'audio' || a.type === 'video' && a.hasAudio)) &&
-      ['original','voice','music','ambience','effect'].includes(t.kind) && typeof t.muted === 'boolean' &&
-      finite(t.gain) && t.gain >= 0 && t.gain <= 2 && finite(t.start) && t.start >= 0)) throw Error('音轨设置无效');
+  validateTracks(p, p.tracks);
   if (!Array.isArray(p.shots) || !p.shots.every(s => typeof s.title === 'string' && finite(s.start) &&
       finite(s.end) && s.start >= 0 && s.end > s.start) || !Array.isArray(p.marks) ||
       !p.marks.every(m => typeof m.text === 'string' && finite(m.time) && m.time >= 0)) throw Error('分镜或批注无效');
+  if (values.stage === 'approved' && selected) {
+    const approvedSnapshot: ApprovedSnapshot = {
+      versionId: selected.id, versionLabel: selected.label, approvedAt: Date.now(),
+      tracks: structuredClone(p.tracks), shots: structuredClone(p.shots),
+    };
+    Object.assign(p, {approvedSnapshot});
+  }
 }
 
 function mediaType(file: string): Asset['type'] {
@@ -237,8 +269,8 @@ async function validSource(source: string) {
 function snapshotSelected(p: Project) {
   const selected = p.versions.find(v => v.id === p.selected);
   if (selected) {
-    selected.shots = p.shots;
-    selected.tracks = p.tracks;
+    selected.shots = structuredClone(p.shots);
+    selected.tracks = structuredClone(p.tracks);
   }
 }
 
@@ -531,6 +563,76 @@ export class Library {
     return this.update(id, p => applyPatch(p, values));
   }
 
+  reviewVersions(id: string, versionIds: string[], status: VersionReviewStatus): Promise<Project> {
+    return this.update(id, p => {
+      if (!['pending','reviewed','rejected'].includes(status)) throw Error('版本审阅状态无效');
+      if (!Array.isArray(versionIds) || !versionIds.length) throw Error('请选择要审阅的版本');
+      const ids = new Set(versionIds);
+      const versions = new Map(p.versions.map(v => [v.id,v]));
+      const targets = Array.from(ids, key => {
+        if (typeof key !== 'string' || !key.trim()) throw Error('版本编号无效');
+        const version = versions.get(key);
+        if (!version) throw Error('找不到所选版本');
+        return version;
+      });
+      if (status === 'rejected' && p.selected && ids.has(p.selected)) {
+        throw Error('不能直接退回当前已采用的主版，请先采用其他版本');
+      }
+      const reviewedAt = Date.now();
+      for (const version of targets) {
+        version.reviewStatus = status;
+        version.reviewedAt = reviewedAt;
+      }
+    });
+  }
+
+  updateVersionTracks(id: string, versionId: string, tracks: Track[]): Promise<Project> {
+    return this.update(id, p => {
+      const version = p.versions.find(v => v.id === versionId);
+      if (!version) throw Error('找不到所选版本');
+      validateTracks(p, tracks);
+      if (versionId === p.selected) {
+        if (p.stage === 'approved' && !isDeepStrictEqual(p.tracks, tracks)) p.stage = 'film';
+        p.tracks = structuredClone(tracks);
+      } else {
+        version.tracks = structuredClone(tracks);
+      }
+    });
+  }
+
+  restoreApproved(id: string): Promise<Project> {
+    return this.update(id, async (p, dir) => {
+      const snap = p.approvedSnapshot;
+      if (!snap) throw Error('当前作品尚未保存定稿快照');
+      const version = p.versions.find(v => v.id === snap.versionId);
+      if (!version || !snap.tracks.every(t => p.assets.some(a => a.id === t.assetId))) {
+        throw Error('定稿快照对应的版本或音频素材已不存在，无法恢复');
+      }
+      validateTracks(p, snap.tracks);
+      const refs = new Set<string>([version.path]);
+      for (const track of snap.tracks) {
+        const asset = p.assets.find(a => a.id === track.assetId);
+        if (asset) refs.add(asset.path);
+      }
+      for (const ref of refs) {
+        try {
+          const full = ref.startsWith('source/') && p.source
+            ? await checked(p.source, ref.slice(7)) : await checked(dir, ref);
+          if (!(await lstat(full)).isFile()) throw Error('missing');
+        } catch {
+          throw Error('定稿快照对应的视频或音频文件已缺失，无法恢复');
+        }
+      }
+      p.selected = snap.versionId;
+      p.tracks = structuredClone(snap.tracks);
+      p.shots = structuredClone(snap.shots);
+      p.stage = 'approved';
+      version.reviewStatus = 'reviewed';
+      version.reviewedAt = Date.now();
+      // save 中的 snapshotSelected 会把恢复后的混音与分镜同步回该版本。
+    });
+  }
+
   async renameCategory(from: string, to: string): Promise<number> {
     return this.changeCategory(from, validateCategoryName(to));
   }
@@ -621,14 +723,58 @@ export class Library {
     return this.update(id, p => { delete p.lyrics; });
   }
 
-  async addAsset(id: string, source: string): Promise<Asset> {
-    const { dir } = await this.record(id);
+  async addAsset(
+    id: string, source: string, targetVersionId?: string, targetRole?: 'master' | 'candidate',
+  ): Promise<Asset> {
+    if (targetRole !== undefined && targetRole !== 'master' && targetRole !== 'candidate') {
+      throw Error('导入目标角色无效');
+    }
+    const { project, dir } = await this.record(id);
+    if (targetVersionId !== undefined && !project.versions.some(v => v.id === targetVersionId)) {
+      throw Error('找不到所选版本');
+    }
+    const candidateIntent = targetRole !== undefined
+      ? targetRole === 'candidate'
+      : targetVersionId !== undefined && targetVersionId !== project.selected;
+    if (candidateIntent && targetVersionId === project.selected) {
+      throw Error('该版本已切换为当前主版，请重新确认后再导入音频');
+    }
+    if (targetRole === 'master' && targetVersionId !== undefined && targetVersionId !== project.selected) {
+      throw Error('主版已切换，请重新确认后再导入音频');
+    }
     const { asset } = await importFile(dir, source);
-    await this.update(id, p => {
-      p.assets.push(asset);
-      if (asset.type === 'audio') p.tracks = appendTrack(p, track(asset, 'music'));
-    });
-    return asset;
+    let committed = false;
+    try {
+      await serialized('library-project:' + id, async () => {
+        const { project: p, dir: curDir } = await this.record(id);
+        if (candidateIntent) {
+          if (targetVersionId === p.selected) {
+            throw Error('该版本已切换为当前主版，请重新确认后再导入音频');
+          }
+          const target = p.versions.find(v => v.id === targetVersionId);
+          if (!target) throw Error('找不到所选版本');
+          p.assets.push(asset);
+          if (asset.type === 'audio') {
+            const base = target.tracks ?? p.tracks;
+            target.tracks = appendTrack({ ...p, selected: target.id, tracks: base }, track(asset, 'music'));
+          }
+        } else {
+          if (targetVersionId !== undefined && targetVersionId !== p.selected) {
+            throw Error('主版已切换，请重新确认后再导入音频');
+          }
+          p.assets.push(asset);
+          if (asset.type === 'audio') appendMainTrack(p, track(asset, 'music'));
+        }
+        p.updated = Math.max(Date.now(), p.updated + 1);
+        snapshotSelected(p);
+        await this.writeProject(p, curDir);
+        committed = true;
+      });
+      return asset;
+    } catch (error) {
+      if (!committed) await rm(await checked(dir, asset.path), { force: true }).catch(() => {});
+      throw error;
+    }
   }
 
   async relink(id: string, dir: string) {

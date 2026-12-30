@@ -62,4 +62,27 @@ describe('getProjectStatus', () => {
     assert.equal(status.tone, 'approved');
     assert.equal(status.label, '已定稿');
   });
+
+  it('respects explicit reviewStatus over creation timestamps', () => {
+    const status = getProjectStatus(baseProject({
+      selected: 'v1',
+      versions: [
+        { id: 'v1', label: 'v1', path: 'a.mp4', created: 20, reviewStatus: 'reviewed' },
+        { id: 'v2', label: 'v2', path: 'b.mp4', jobId: 'j1', created: 30, reviewStatus: 'rejected' },
+        { id: 'v3', label: 'v3', path: 'c.mp4', jobId: 'j2', created: 40, reviewStatus: 'reviewed' },
+      ],
+    }));
+    assert.equal(status.group, 'settled');
+    assert.equal(status.pendingCount, 0);
+
+    const restored = getProjectStatus(baseProject({
+      selected: 'v2',
+      versions: [
+        { id: 'v1', label: 'v1', path: 'a.mp4', jobId: 'j0', created: 10, reviewStatus: 'pending' },
+        { id: 'v2', label: 'v2', path: 'b.mp4', created: 30, reviewStatus: 'reviewed' },
+      ],
+    }));
+    assert.equal(restored.group, 'attention');
+    assert.equal(restored.pendingCount, 1);
+  });
 });

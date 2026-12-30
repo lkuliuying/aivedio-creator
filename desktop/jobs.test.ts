@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Job } from '../shared/desktop.ts';
+import { mistDefaults, mistNote, mistShots } from '../shared/mist.ts';
 import { Jobs } from './jobs.ts';
 import { Library } from './library.ts';
 import { ffmpeg, probe } from './media.ts';
@@ -53,6 +54,44 @@ async function clip(path: string, width = 64, audio = true) {
     '-c:v','libx264',path]);
 }
 
+test('交办范围保留零时刻、单独终点和框选，拒绝非有限、倒置或越界输入', async t => {
+  const {lib, jobs, idle} = await fixture(t,async () => ({text:'收到'}));
+  const {id} = await lib.create({title:'雨天',kind:'idea'});
+  const task = {type:'chat',agent:'codex',prompt:'调整雨声'} as const;
+  const rect = {x:0,y:.25,w:1,h:.75 + 1e-12};
+  for (const bad of [{time:-1},{time:NaN},{time:2,end:1},{end:Infinity},
+    ...[{x:-.1},{x:.1},{y:.5},{w:0},{h:-1},{x:NaN},{y:Infinity}].map(change => ({rect:{...rect,...change}}))]) {
+    await assert.rejects(jobs.start(id,{task:{...task,...bad}}), /范围无效/);
+  }
+  assert.equal((await lib.get(id)).jobs.length,0);
+  for (const scope of [{},{time:0},{end:0},{rect},{time:0,end:1,rect}]) {
+    const saved = await jobs.start(id,{task:{...task,...scope}});
+    if ('rect' in scope) assert.notEqual(saved.jobs.at(-1)!.scope?.rect,rect);
+    await idle();
+  }
+  const rows = (await new Library(lib.root).get(id)).jobs;
+  assert.ok(!Object.hasOwn(rows[0],'scope'));
+  assert.deepEqual(rows.map(j => j.scope),[undefined,{time:0},{end:0},{rect},{time:0,end:1,rect}]);
+});
+
+test('雾海来信首版预览保持示例片名与批注，作为待审候选交回', async t => {
+  const {lib,jobs,idle} = await fixture(t,undefined,{
+    async projectScene() { return {width:64,height:48,fps:12,entry:'index.html',duration:1}; },
+    async draw(_work,_scene,file) { await clip(file); },
+  });
+  const {id} = await lib.create({kind:'linked',...mistDefaults,file:join(import.meta.dirname,'demo'),copy:true});
+  await lib.update(id,p => { p.sample='mist'; p.shots=structuredClone(mistShots); });
+  await jobs.start(id,{preview:true});
+  await idle();
+  const p = await lib.get(id);
+  assert.equal(p.jobs[0].status,'done',p.jobs[0].message);
+  assert.equal(p.versions[0].label,'初版样片 v1');
+  assert.equal(p.versions[0].reviewStatus,'pending');
+  assert.deepEqual(p.versions[0].shots,mistShots);
+  assert.equal(p.selected,undefined);
+  assert.deepEqual(p.marks,[{id:p.marks[0].id,versionId:p.versions[0].id,...mistNote}]);
+});
+
 test('讨论、比稿、制作及剧组每一步都能按提示词相对路径读取同一份歌词', async t => {
   const raw = '[offset:+500]\n[00:00.80]Rain\n[00:00.80]雨声';
   const calls: string[] = [];
@@ -84,9 +123,13 @@ test('讨论、比稿、制作及剧组每一步都能按提示词相对路径�
   await idle();
   await jobs.start(id, {task:{...base, type:'make'}});
   await idle();
-  await jobs.start(id, {task:{...base, type:'make', mode:'crew'}});
+  const scope = {time:0,end:.8,rect:{x:.1,y:0,w:.5,h:.6}};
+  await jobs.start(id, {task:{...base, type:'make', mode:'crew', ...scope}});
   await idle();
-  for (const job of (await lib.get(id)).jobs) assert.equal(job.status, 'done', job.message);
+  const saved = await new Library(lib.root).get(id);
+  for (const job of saved.jobs) assert.equal(job.status, 'done', job.message);
+  assert.deepEqual(saved.jobs.at(-1)?.scope,scope);
+  assert.deepEqual(saved.versions.map(v => v.reviewStatus),['pending','pending']);
   assert.equal(new Set(calls).size, 8);
 });
 
@@ -171,6 +214,7 @@ test('两名成员从同一基准制作，后交办先交回，采用 B 后 A �
   assert.equal(p.selected,p.jobs[1].versionId);
   assert.equal(p.versions.length,3);
   assert.deepEqual(p.versions.slice(1).map(v => v.shots?.[0].title),['B','A']);
+  assert.deepEqual(p.versions.slice(1).map(v => v.reviewStatus),['reviewed','pending']);
   assert.deepEqual(p.versions.slice(1).map(v => v.parent),[selected,selected]);
   assert.deepEqual(await readFile(join(file,'src/index.html')),before);
   assert.equal(await readFile(join(paths.get('B')!,'src/index.html'),'utf8'),'B');

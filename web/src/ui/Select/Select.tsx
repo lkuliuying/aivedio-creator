@@ -14,6 +14,7 @@ export type SelectProps<T extends string = string> = {
   options: readonly SelectOption<T>[];
   onChange: (value: T) => void;
   ariaLabel: string;
+  title?: string;
   placeholder?: string;
   disabled?: boolean;
   size?: 'sm' | 'md';
@@ -22,7 +23,7 @@ export type SelectProps<T extends string = string> = {
 };
 
 export function Select<T extends string>({
-  value, options, onChange, ariaLabel, placeholder, disabled, size = 'md', align = 'start', className,
+  value, options, onChange, ariaLabel, title, placeholder, disabled, size = 'md', align = 'start', className,
 }: SelectProps<T>) {
   const container = useOverlayHost();
   // Empty strings are valid options, even when Base UI marks the value as a placeholder.
@@ -31,7 +32,7 @@ export function Select<T extends string>({
     <BaseSelect.Root<T> modal={false} items={options} value={value} disabled={disabled}
       onValueChange={next => { if (next !== null) onChange(next); }}>
       <BaseSelect.Trigger className={[styles.trigger, className].filter(Boolean).join(' ')}
-        aria-label={ariaLabel} data-size={size} data-own-focus>
+        aria-label={ariaLabel} title={title} data-size={size} data-own-focus>
         <BaseSelect.Value className={styles.value}>{() => selectedLabel}</BaseSelect.Value>
         <CaretDown className={styles.caret} size={12} aria-hidden="true" />
       </BaseSelect.Trigger>

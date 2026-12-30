@@ -89,50 +89,59 @@
 .da-strip.kind-ambience { --track-color: var(--vc-emerald); }
 .da-strip.kind-effect { --track-color: var(--vc-warn); }
 
-.da-strip-head { gap: var(--vc-space-1); flex-wrap: wrap; }
-.da-select {
-  position: relative;
+.da-candidate-banner {
   display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--vc-space-1);
+}
+.da-candidate-banner button.dd-text {
+  padding: 0;
+  min-height: 0;
+  height: var(--vc-h-xs);
+  color: inherit;
+  font-weight: var(--vc-fw-medium);
+}
+.da-strip-head { gap: var(--vc-space-1); flex-wrap: wrap; }
+.da-kind-wrap {
+  display: inline-flex;
   align-items: center;
+  gap: var(--vc-space-1);
   min-width: 0;
 }
-.da-select select {
-  appearance: none;
-  width: 100%;
-  min-width: 0;
-  height: var(--vc-h-sm);
-  min-height: var(--vc-h-sm);
-  padding: 0 var(--vc-space-6) 0 var(--vc-space-2);
-  background: var(--vc-bg-canvas);
-  border-radius: var(--vc-r-sm);
-  color: var(--vc-ink-2);
-  font-size: var(--vc-text-sm);
-  text-overflow: ellipsis;
-}
-.da-select svg {
-  position: absolute;
-  right: var(--vc-space-2);
-  color: var(--vc-ink-2);
-  pointer-events: none;
-}
-.da-strip-head .da-select::before {
-  content: "";
-  position: absolute;
-  left: var(--vc-space-2);
-  width: var(--vc-space-1);
-  height: var(--vc-space-1);
+.da-kind-dot {
+  flex: none;
+  width: var(--vc-space-2);
+  height: var(--vc-space-2);
   border-radius: var(--vc-r-full);
   background: var(--track-color);
-  pointer-events: none;
 }
-.da-select .da-kind-select {
-  color: var(--vc-ink);
-  padding-left: var(--vc-space-4);
-  font-weight: var(--vc-fw-semibold);
+.da-kind-select {
   width: auto;
-  font-size: var(--vc-text-base);
+  min-width: 0;
   background: transparent;
   border-color: transparent;
+  font-weight: var(--vc-fw-semibold);
+  font-size: var(--vc-text-base);
+  color: var(--vc-ink);
+  padding-inline: var(--vc-space-1) var(--vc-space-2);
+}
+@media (hover: hover) and (pointer: fine) {
+  .da-kind-select:hover:not([data-disabled]) {
+    background: var(--vc-hover);
+    border-color: transparent;
+  }
+}
+.da-kind-select:focus-visible {
+  border-color: var(--vc-focus-ring);
+  outline: 2px solid var(--vc-focus-ring);
+  outline-offset: 1px;
+}
+.da-asset-select {
+  width: 100%;
+  min-width: 0;
+  background: var(--vc-bg-canvas);
+  color: var(--vc-ink-2);
 }
 .da-muted-tag {
   flex: none;
@@ -145,10 +154,6 @@
   color: var(--vc-ink-2);
   margin-right: auto;
 }
-@media (hover: hover) and (pointer: fine) {
-  .da-select .da-kind-select:hover { background: var(--vc-hover); }
-}
-.da-select select:focus { border-color: var(--vc-ink); }
 .da-actions { display: flex; gap: var(--vc-space-1); margin-left: auto; }
 .da-actions svg, .da-head-btns svg, .da-automix-bar svg { font-size: var(--vc-text-md); }
 @media (hover: hover) and (pointer: fine) {

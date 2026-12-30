@@ -89,6 +89,7 @@ test('批准只消费一次，重启可重读原任务，未选提案与旧版�
   const original=b;
   for(let i=0;i<7;i++)b=await discuss({agent:'agy',proposalId:b.id,discussion:'parallel',prompt:'补充意见'+i});
   assert.equal(b.proposal?.revision,8);
+  assert.deepEqual(b.scope,{time:0,end:2,rect:{x:0,y:0,w:.3,h:.4}});
   assert.equal(calls.every(c=>c.mode==='chat'),true);
   await assert.rejects(jobs.approve(id,original.id),/失效/);
   await assert.rejects(jobs.approve(id,b.id,'claude'),/不可用/);
@@ -96,6 +97,7 @@ test('批准只消费一次，重启可重读原任务，未选提案与旧版�
   await Promise.all([jobs.approve(id,b.id,'codex'),jobs.approve(id,b.id,'codex','同意')]);
   const rows=await wait(entries=>entries.some(j=>j.type==='make'&&j.status==='error'));
   const production=rows.at(-1)!;
+  assert.deepEqual(production.scope,b.scope);
   assert.equal(production.agent,'codex');
   assert.equal(production.approvedProposalId,b.id);
   assert.equal(production.attachments?.[0].id,attachment.id);

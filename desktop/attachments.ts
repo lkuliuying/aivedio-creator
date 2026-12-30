@@ -145,6 +145,48 @@ export async function stageAttachmentFromBytes(projectDir: string, input: Staged
   };
 }
 
+export async function filterValidAttachments(
+  projectDir: string,
+  refs?: AttachmentRef[],
+): Promise<{ valid: AttachmentRef[]; missing: string[] }> {
+  if (!Array.isArray(refs) || !refs.length) return { valid: [], missing: [] };
+  const valid: AttachmentRef[] = [];
+  const missing: string[] = [];
+  const seen = new Set<string>();
+  for (const ref of refs.slice(0, MAX_ATTACHMENTS)) {
+    const labelName = typeof ref?.name === 'string' && ref.name.trim() ? ref.name.trim() : String(ref?.path ?? '未知附件');
+    if (!ref || typeof ref !== 'object' || typeof ref.path !== 'string' || !ATTACHMENT_REL_RE.test(ref.path)) {
+      missing.push(labelName);
+      continue;
+    }
+    if (seen.has(ref.path)) continue;
+    seen.add(ref.path);
+    try {
+      const full = await checked(projectDir, ref.path);
+      const info = await lstat(full);
+      if (!info.isFile()) { missing.push(labelName); continue; }
+      const { type, ext, maxBytes, label } = classifyAttachment(ref.path);
+      assertSize(info.size, type, maxBytes, label);
+      const fileId = basename(ref.path, extname(ref.path));
+      valid.push({
+        id: typeof ref.id === 'string' && ref.id.trim() ? ref.id.slice(0, 64) : fileId,
+        name: cleanDisplayName(typeof ref.name === 'string' ? ref.name : basename(ref.path), ext),
+        path: ref.path,
+        type,
+        size: info.size,
+        ...(typeof ref.mime === 'string' && ref.mime ? { mime: ref.mime.slice(0, 100) } : {}),
+      });
+    } catch {
+      missing.push(labelName);
+    }
+  }
+  for (const ref of refs.slice(MAX_ATTACHMENTS)) {
+    const labelName = typeof ref?.name === 'string' && ref.name.trim() ? ref.name.trim() : String(ref?.path ?? '超出数量上限的附件');
+    missing.push(labelName);
+  }
+  return { valid, missing };
+}
+
 export async function validateAttachmentRefs(projectDir: string, refs?: AttachmentRef[]): Promise<AttachmentRef[]> {
   if (!refs?.length) return [];
   if (!Array.isArray(refs) || refs.length > MAX_ATTACHMENTS) {

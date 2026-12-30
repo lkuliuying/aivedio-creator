@@ -2,16 +2,19 @@ import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowClockwise, ArrowRight, ArrowsLeftRight, Check, FilmSlate, FolderOpen, Plus,
-  ShieldCheck, Star, TextAlignLeft, X,
+  Star, TextAlignLeft, WarningCircle, X,
 } from '@phosphor-icons/react';
-import type { AgentInfo, Project, SyncPlan, Version } from '../../../shared/desktop.ts';
+import type { AgentInfo, Project, SyncPlan, Version, VersionReviewStatus } from '../../../shared/desktop.ts';
 import { categoryKey, MAX_CATEGORY_LENGTH, UNCATEGORIZED_LABEL, validateCategoryName } from '../../../shared/categories.ts';
 import { INLINE_REVEAL_VARIANTS } from '../lib/motion.ts';
 import { useShortcuts } from '../lib/shortcuts.ts';
 import { Select } from '../ui/Select/Select.tsx';
 import crewStyles from '../features/crew/Crew.module.css';
 import type { Common } from './model.ts';
-import { agents, kinds, linked, lyricsSummary, message, running, selected, stages, stamp } from './model.ts';
+import {
+  agents, exportTransformNotices, kinds, linked, lyricsSummary, message, running, selected, stages, stamp,
+  versionStatusInfo,
+} from './model.ts';
 import styles from './ProjectDialog.module.css';
 import { Dialog, DialogCloseButton, IconButton, when } from './ui.tsx';
 
@@ -31,10 +34,6 @@ const sizePresets = [
 ] as const;
 
 export function TeamPanel({ project: p, patch, agents: available }: Common & { agents: AgentInfo[] }) {
-  const [service, setService] = useState('');
-  const [category, setCategory] = useState('');
-  const [adding, toggle] = useState(false);
-
   return <>
     <div className="dd-panel-intro">
       <div className="dd-between">
@@ -96,39 +95,36 @@ export function TeamPanel({ project: p, patch, agents: available }: Common & { a
     </div>
 
     <hr />
-    <div className="dd-panel-intro">
-      <div className="dd-between">
-        <h3>此作品的素材授权</h3>
-        <IconButton title="登记授权" aria-pressed={adding} onClick={() => toggle(!adding)}><Plus /></IconButton>
+    {p.grants.length > 0 ? <>
+      <div className="dd-panel-intro">
+        <h3>历史素材授权记录</h3>
+        <p className="dd-help">仅作历史登记保留，不自动拦截 CLI 调用；任务内容及所选附件可能由对应模型服务处理，请勿提交未经授权的敏感素材。</p>
       </div>
-      <p className="dd-help">仅登记可外发的素材，不上传或启用未验证工具。</p>
-    </div>
-    {adding && <form className="dd-grant" onSubmit={async e => {
-      e.preventDefault();
-      const next = { service: service.trim(), category: category.trim() };
-      if (p.grants.some(g => g.service === next.service && g.category === next.category)) return;
-      if (await patch({ grants: [...p.grants, next] })) { setService(''); setCategory(''); toggle(false); }
-    }}>
-      <input placeholder="接收服务名称" aria-label="接收服务" value={service} onChange={e => setService(e.target.value)} />
-      <input placeholder="素材类型，例如对白文本" aria-label="素材类型" value={category} onChange={e => setCategory(e.target.value)} />
-      <button className="dd-primary" disabled={!service.trim() || !category.trim()}><ShieldCheck weight="bold" />允许本作品使用</button>
-    </form>}
-    {p.grants.map(g => <div key={g.service + '-' + g.category} className="dd-between dd-grant-row">
-      <span>{g.service} · {g.category}</span>
-      <button className="dd-text" onClick={() => patch({ grants: p.grants.filter(x => x !== g) })}>撤销</button>
-    </div>)}
+      {p.grants.map(g => <div key={g.service + '-' + g.category} className="dd-between dd-grant-row">
+        <span>{g.service} · {g.category}</span>
+        <button className="dd-text" onClick={() => patch({ grants: p.grants.filter(x => x !== g) })}>撤销</button>
+      </div>)}
+    </> : (
+      <p className="dd-help">协作通过本机已配置的 CLI 执行。任务内容及所选附件可能由对应模型服务处理，请勿提交未经授权的敏感素材。</p>
+    )}
   </>;
 }
 
-export function Versions({ project: p, run, patch, version, compare, watch, pair, adopt, revise }: Common & {
+export function Versions({
+  project: p, run, patch, version, compare, watch, pair, adopt, revise, reviewVersions, restoreApproved,
+}: Common & {
   version?: Version; compare?: Version; watch: (v: Version) => void; pair: (v?: Version) => void;
-  adopt: (v: Version) => void; revise: (versions: Version[]) => void;
+  adopt: (v: Version) => void; revise: (versions: Version[]) => Promise<void> | void;
+  reviewVersions: (versionIds: string[], status: VersionReviewStatus) => Promise<void>;
+  restoreApproved: () => Promise<void>;
 }) {
+  const [rejecting, setRejecting] = useState(false);
   const stageIdx = stageOrder.indexOf(p.stage);
   const { label } = useShortcuts();
   const switchKeys = [label('compare-a') && label('compare-a') + ' 看 A', label('compare-b') && label('compare-b') + ' 看 B',
     label('peek') && '按住 ' + label('peek') + ' 暂看 B'].filter(Boolean);
   const previewBusy = p.jobs.some(j => j.type === 'preview' && running(j));
+  const hasMasterInPair = !!version && !!compare && (version.id === p.selected || compare.id === p.selected);
 
   return <>
     <div className="dd-between">
@@ -166,8 +162,12 @@ export function Versions({ project: p, run, patch, version, compare, watch, pair
           </div>
           <small>{switchKeys.length > 0 && switchKeys.join('，') + '。'}全程沿用 A 的时钟与声音。</small>
           <div className="dd-row">
-            <button onClick={() => watch(compare)}><ArrowsLeftRight />交换 A / B</button>
-            <button onClick={() => revise([version, compare])}>两版都退回</button>
+            <button disabled={rejecting} onClick={() => watch(compare)}><ArrowsLeftRight />交换 A / B</button>
+            <button disabled={rejecting} onClick={async () => {
+              setRejecting(true);
+              try { await revise([version, compare]); }
+              finally { setRejecting(false); }
+            }}>{hasMasterInPair ? '退回候选，保留主版' : '两版都退回'}</button>
           </div>
         </motion.div>
       )}
@@ -177,7 +177,10 @@ export function Versions({ project: p, run, patch, version, compare, watch, pair
       const isSelected = v.id === p.selected;
       const isWatching = v.id === version?.id;
       const isCompare = v.id === compare?.id;
-      return <article key={v.id} className={'dd-version' + (isWatching ? ' watching' : isCompare ? ' comparing' : '')}>
+      const status = versionStatusInfo(p, v);
+      const isRejected = status.kind === 'rejected';
+      const isPending = status.kind === 'pending';
+      return <article key={v.id} className={'dd-version' + (isWatching ? ' watching' : isCompare ? ' comparing' : '') + (isRejected ? ' rejected' : '')}>
         <button className="dd-version-button" aria-pressed={isWatching} onClick={() => watch(v)}>
           <span className="dd-version-thumb">
             {v.poster ? <img alt="" src={studio.media(p.id, v.poster)} /> : <FilmSlate size={22} />}
@@ -185,12 +188,14 @@ export function Versions({ project: p, run, patch, version, compare, watch, pair
           <span className="dd-version-info">
             <strong>{v.label}</strong>
             <span className="dd-version-badges">
-              {isSelected && <span className="dd-pill ok"><Check size={11} weight="bold" aria-hidden="true" />已采用</span>}
+              {isSelected && <span className="dd-pill ok"><Check size={11} weight="bold" aria-hidden="true" />{status.label}</span>}
               {isWatching && compare && <span className="dd-pill running">A 当前</span>}
               {isCompare && <span className="dd-pill compare-b">B 对照</span>}
-              {!isSelected && !isCompare && (isWatching && !compare
+              {isRejected && <span className="dd-pill rejected">{status.label}</span>}
+              {isPending && <span className="dd-pill pending">{status.label}</span>}
+              {!isSelected && !isCompare && status.kind === 'reviewed' && (isWatching
                 ? <span className="dd-pill running">当前预览</span>
-                : <span className="dd-pill muted">候选</span>)}
+                : <span className="dd-pill muted">{status.label}</span>)}
               <small>{when(v.created)}</small>
             </span>
           </span>
@@ -202,6 +207,11 @@ export function Versions({ project: p, run, patch, version, compare, watch, pair
           {version && v.id !== version.id && <button aria-pressed={isCompare} onClick={() => pair(isCompare ? undefined : v)}>
             {isCompare ? '取消对照' : '设为对照'}
           </button>}
+          {!isSelected && (isRejected ? (
+            <button className="dd-text" onClick={() => { void reviewVersions([v.id], 'pending'); }}>恢复候选</button>
+          ) : (
+            <button className="dd-text" onClick={() => { void reviewVersions([v.id], 'rejected'); }}>退回</button>
+          ))}
           <button className="dd-text" onClick={() => revise([v])}>返修</button>
         </div>
       </article>;
@@ -221,6 +231,16 @@ export function Versions({ project: p, run, patch, version, compare, watch, pair
           </div>
         ))}
       </div>
+      {p.approvedSnapshot && p.stage !== 'approved' && (
+        <div className="dd-between dd-snapshot-bar">
+          <small title={`上次定稿：${p.approvedSnapshot.versionLabel}`}>
+            定稿快照：{p.approvedSnapshot.versionLabel}
+          </small>
+          <button type="button" className="dd-text" onClick={() => { void restoreApproved(); }}>
+            <ArrowClockwise size={13} />恢复定稿
+          </button>
+        </div>
+      )}
       <div className="dd-row">
         {p.stage === 'idea' && <button className="dd-primary" onClick={() => patch({ stage: 'sample' })}>方向通过，进入样片</button>}
         {p.stage === 'sample' && <button className="dd-primary" disabled={!p.selected} onClick={() => patch({ stage: 'film' })}>样片通过，进入全片</button>}
@@ -406,6 +426,7 @@ export function ExportDialog({ project: p, close, run, tasks }: Common & Close &
   const [size, resize] = useState('');
   const [busy, lock] = useState(false);
   const count = p.tracks.filter(t => !t.muted && t.gain > 0).length;
+  const notices = exportTransformNotices(version, size);
 
   return <Dialog title="导出成片" subtitle="输出标准 H.264 / AAC MP4 文件，导出与写回原工程相互独立" close={close} busy={busy}>
     <div className="dd-form">
@@ -431,6 +452,17 @@ export function ExportDialog({ project: p, close, run, tasks }: Common & Close &
             ))}
           </div>
         </label>
+
+        {notices.length > 0 && (
+          <div className="dd-export-notices" role="status">
+            {notices.map((item, idx) => (
+              <p key={idx} className={'dd-export-notice ' + item.tone}>
+                <WarningCircle size={14} weight="fill" aria-hidden="true" />
+                <span>{item.text}</span>
+              </p>
+            ))}
+          </div>
+        )}
 
         <label>输出帧率
           <div className="dd-preset-grid fps" role="group" aria-label="帧率">

@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MAX_ATTACHMENTS, type AttachmentRef, type Project, type Version } from '../../../../shared/desktop.ts';
-import { directionRange, directionTime, mergeAttachments, removeAttachment, resolveDirectionTarget, type Draft } from './direction.ts';
+import {
+  buildRetryDraft, buildReviseDraft, directionRange, directionTime, mergeAttachments, removeAttachment,
+  resolveDirectionTarget, type Draft,
+} from './direction.ts';
 
 const a: Version = { id: 'a', label: '初版', created: 0, path: 'a.mp4' };
 const b: Version = {
@@ -98,4 +101,53 @@ test('the dispatch bar uses the source frame rate, with full timecodes available
   assert.equal(directionTime({ ...target, end: 59.999 }).short, '00:07:11 – 01:00:00');
   assert.equal(directionTime({ ...target, fps: 23.976 }).short, '00:07.46 – 00:09.00');
   assert.equal(directionTime({ ...target, fps: undefined, end: undefined }).short, '00:07.46');
+});
+
+test('retry draft clears stale markers, attachments, and snapshot metadata so loop scope wins cleanly', () => {
+  const retried = buildRetryDraft(
+    { targets: ['codex'], mode: 'single', session: undefined, fresh: true },
+    '调整渡船速度',
+    [],
+    undefined,
+  );
+  assert.deepEqual(retried.attachments, []);
+  assert.equal(retried.marker, undefined);
+  assert.equal(retried.snapshotMeta, undefined);
+  assert.equal(retried.omitTarget, false);
+  const resolved = resolveDirectionTarget({
+    project, version: b, position: 2, loop: [2, 4],
+    marker: retried.marker, attachments: retried.attachments, snapshotMeta: retried.snapshotMeta,
+  });
+  assert.equal(resolved.kind, 'loop');
+  assert.equal(resolved.versionId, b.id);
+  assert.equal(resolved.time, 2);
+  assert.equal(resolved.end, 4);
+});
+
+test('revise draft strips stale markers, attachments, and sessions from a rejected candidate', () => {
+  const stale: Draft = {
+    text: '旧草稿',
+    targets: ['claude'],
+    mode: 'single',
+    session: 'old-session',
+    proposalId: 'prop-1',
+    attachments: [file('shot-b')],
+    snapshotMeta: { 'shot-b': { versionId: b.id, time: 5 } },
+    marker: { versionId: b.id, time: 5, rect: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 } },
+    omitTarget: true,
+  };
+  const next = buildReviseDraft(stale, '退回对照候选「候选」，保留主版「初版」，换个方向，');
+  assert.deepEqual(next.targets, ['claude']);
+  assert.equal(next.marker, undefined);
+  assert.deepEqual(next.attachments, []);
+  assert.equal(next.snapshotMeta, undefined);
+  assert.equal(next.proposalId, undefined);
+  assert.equal(next.session, undefined);
+  assert.equal(next.omitTarget, false);
+  const target = resolveDirectionTarget({
+    project, version: a, position: 4,
+    marker: next.marker, attachments: next.attachments, snapshotMeta: next.snapshotMeta,
+  });
+  assert.equal(target.versionId, a.id);
+  assert.equal(target.kind, 'position');
 });

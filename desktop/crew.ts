@@ -137,6 +137,7 @@ function advance(j:Job,c:Crew,p:Project) {
     const {version,assets}=assemble(j);
     version.label='剧组候选 · '+new Date(version.created).toLocaleTimeString('zh-CN',{hour12:false});
     version.note=c.summary;
+    version.reviewStatus='pending';
     p.assets.push(...assets);
     p.versions.push(version);
     j.versionId=version.id;j.status='done';j.reply=c.summary;j.message='剧组已交回一版候选，请审阅';

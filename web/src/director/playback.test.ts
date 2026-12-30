@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { containRect, follow, onFrame, rectangle, resolveCaptureTarget, resolveVersionSeek, waveform } from './playback.ts';
+import {
+  containRect, follow, onFrame, rectangle, resolveCaptureTarget, resolveVersionLoop, resolveVersionSeek, waveform,
+} from './playback.ts';
 
 test('跨版定位等目标版本、媒体地址和元数据一致才按新时长与帧率取帧', () => {
   const target = { versionId: 'b', time: 8.6 };
@@ -11,6 +13,9 @@ test('跨版定位等目标版本、媒体地址和元数据一致才按新时�
   assert.equal(resolveVersionSeek(target, 'b', 'b.mp4', { ...media, duration: NaN }, 24), undefined);
   assert.equal(resolveVersionSeek(target, 'b', 'b.mp4', media, 24), 206 / 24);
   assert.equal(resolveVersionSeek({ ...target, time: 0 }, 'b', 'b.mp4', media, 24), 0);
+  assert.deepEqual(resolveVersionLoop({ versionId: 'b', time: 2, loop: [2, 12] }, 'b', 9), [2, 9]);
+  assert.equal(resolveVersionLoop({ versionId: 'b', time: 2, loop: [4, 2] }, 'b', 9), undefined);
+  assert.equal(resolveVersionLoop({ versionId: 'a', time: 2, loop: [2, 4] }, 'b', 9), undefined);
 });
 
 test('反向框选和拖出画面的坐标相对于真实图像且不越界', () => {

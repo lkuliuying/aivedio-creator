@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, copyFile, constants, unlink, readFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { atomicWrite, exists, serialized } from '../server/storage.ts';
+import { validRegion } from '../server/validation.ts';
 import { mistNote } from '../shared/mist.ts';
-import { copyLyricsToWorkDir, Library } from './library.ts';
-import { appendTrack } from '../shared/desktop.ts';
+import { appendMainTrack, copyLyricsToWorkDir, Library } from './library.ts';
 import type { AgentId, AgentInfo, AppSettings, Asset, Job, LocalSound, OutputOptions, Project, Shot, TaskInput, Track, Version } from '../shared/desktop.ts';
 import { approvalIntent } from '../shared/proposals.ts';
 import { assignmentModel } from './assignment.ts';
@@ -32,6 +32,20 @@ type Events = {changed:(id:string)=>void; notify:(id:string,title:string,message
 const active=(j:Job)=>j.status==='running'||j.status==='queued';
 const validAgents:AgentId[]=['codex','claude','agy'];
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e);
+
+function setJobScope(job: Job, {time, end, rect}: TaskInput) {
+  if ([time,end].some(t => t !== undefined && (!Number.isFinite(t) || t < 0)) ||
+      (end !== undefined && end < (time ?? 0))) throw Error('交办时间范围无效');
+  if (rect !== undefined && !validRegion({...rect, kind:'box'})) throw Error('交办框选范围无效');
+  if (time === undefined && end === undefined && rect === undefined) {
+    delete job.scope;
+    return;
+  }
+  job.scope = {
+    ...(time !== undefined && {time}), ...(end !== undefined && {end}),
+    ...(rect && {rect:structuredClone(rect)}),
+  };
+}
 
 export class Jobs {
   readonly library:Library;
@@ -114,7 +128,7 @@ export class Jobs {
         signal.throwIfAborted();
         p.assets.push(asset);
         if(p.selected!==project.selected)return;
-        p.tracks=appendTrack(p,track);
+        appendMainTrack(p,track);
       });
       if(!signal.aborted)this.events.notify(id,project.title,'已生成声音素材');
       return result;
@@ -151,15 +165,12 @@ export class Jobs {
       throw new Error('请选择团队成员并输入任务');
     if(task?.mode!==undefined && (task.mode!=='crew'||task.type!=='make'||task.session))
       throw new Error('请选择有效的协作方式');
-    if(task){
-      if([task.time,task.end].some(t=>t!==undefined&&(!Number.isFinite(t)||t<0))||
-        (task.end!==undefined&&task.end<(task.time??0)))throw Error('交办时间范围无效');
-      if(task.type!=='chat'&&(task.proposalId||task.discussion))throw Error('制作不能携带讨论指令');
-    }
+    if(task && task.type!=='chat'&&(task.proposalId||task.discussion))throw Error('制作不能携带讨论指令');
     const approval='task' in action?action.approval:undefined;
     const job:Job={id:randomUUID(),created:Date.now(),type:task?.type??('output' in action?'export':'delivery' in action?'make':'preview'),
       agent:task?.agent,prompt:task?.prompt??('output' in action?'导出成片':'delivery' in action?'导入本地制作稿':'生成预览'),status:'queued',
       ...(approval && {approvedProposalId:approval.id})};
+    if(task)setJobScope(job,task);
     if(task?.mode==='crew')return this.crew.start(id,job,task,approval);
     if(task?.dispatchId && typeof task.dispatchId==='string')job.dispatchId=task.dispatchId.slice(0,80);
     const controller=new AbortController();
@@ -171,6 +182,8 @@ export class Jobs {
         job.base=task?.versionId??state.selected;
         if(task){
           prepareDiscussion(state,job,task,'amendment' in action && !!action.amendment);
+          // 续议时以原方案的范围为准，不能跟随当前播放头。
+          if(task.proposalId)setJobScope(job,task);
           const actor=job.proposal?.reviewer ?? task.agent;
           Object.assign(job,assignmentModel(state,actor,defaults,this.agentInfo(),task));
           if(approval)acceptProposal(state,approval,job);
@@ -414,7 +427,7 @@ export class Jobs {
     signal.throwIfAborted();
     if(!info.width||!info.height||!info.duration)throw new Error('交回的文件缺少有效画面');
     const folder='jobs/'+job.id+'/work/';
-    const v:Version={id:randomUUID(),jobId:job.id,path:folder+'result.mp4',created:Date.now(),parent:job.base,
+    const v:Version={id:randomUUID(),jobId:job.id,path:folder+'result.mp4',created:Date.now(),parent:job.base,reviewStatus:'pending',
       label:(job.agent||(job.type==='make'?'本地制作稿':'预览'))+' · '+new Date(job.created).toLocaleTimeString('zh-CN',{hour12:false}),
       duration:info.duration,width:info.width,height:info.height,fps:info.fps,hasAudio:info.audio,note,
       shots:shots.length?shots:p.shots,tracks:p.tracks};

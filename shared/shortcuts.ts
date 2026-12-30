@@ -31,6 +31,9 @@ export const SHORTCUTS = {
   'next-alt': command('下一帧 · 备用', '播放与逐帧', '.', 'review', true),
   back: command('后退一秒', '播放与逐帧', 'Shift+ArrowLeft', 'review', true),
   forward: command('前进一秒', '播放与逐帧', 'Shift+ArrowRight', 'review', true),
+  'zoom-in': command('放大时间轴', '播放与逐帧', '=', 'review', true),
+  'zoom-out': command('缩小时间轴', '播放与逐帧', '-', 'review', true),
+  'zoom-fit': command('时间轴适配全片', '播放与逐帧', 'Shift+Z', 'review'),
   'compare-a': command('单看当前版 A', '版本对比', '1'),
   'compare-b': command('单看对照版 B', '版本对比', '2'),
   peek: command('按住暂看 B', '版本对比', 'Q'),
@@ -119,5 +122,11 @@ export function restoreShortcuts(raw: unknown): ShortcutOverrides {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const { make: _make, discuss, ...current } = raw as Record<string, unknown>;
   if (!Object.hasOwn(current, 'send') && discuss !== undefined) current.send = discuss;
+  // 已保存的自定义键优先于新增的默认键，不因升级丢失整组设置。
+  for (const id of ['zoom-in', 'zoom-out', 'zoom-fit'] as const) {
+    if (!Object.hasOwn(current, id) && conflicts(current as ShortcutOverrides, id, SHORTCUTS[id].key).length) {
+      current[id] = '';
+    }
+  }
   return parseShortcuts(current) ?? {};
 }

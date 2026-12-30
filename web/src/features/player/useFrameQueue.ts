@@ -44,8 +44,7 @@ export function useFrameQueue(source: string | undefined, shots: readonly Shot[]
   useEffect(() => {
     const container = strip.current;
     if (!source || !enabled || !container) return;
-    const frames = container.querySelectorAll<HTMLCanvasElement>('canvas[data-at]');
-    if (!frames.length) return;
+    if (!shots.some(s => !s.image)) return;
     const controller = new AbortController();
     const { signal } = controller;
     const queue = new Set<HTMLCanvasElement>();
@@ -98,6 +97,25 @@ export function useFrameQueue(source: string | undefined, shots: readonly Shot[]
       running = false;
     }
 
+    const observed = new Set<HTMLCanvasElement>();
+    const syncFrames = () => {
+      const current = new Set(container.querySelectorAll<HTMLCanvasElement>('canvas[data-at]'));
+      for (const canvas of observed) {
+        if (!current.has(canvas)) {
+          observer.unobserve(canvas);
+          observed.delete(canvas);
+          queue.delete(canvas);
+          visible.delete(canvas);
+        }
+      }
+      for (const canvas of current) {
+        if (!observed.has(canvas)) {
+          observed.add(canvas);
+          observer.observe(canvas);
+        }
+      }
+    };
+
     const observer = new IntersectionObserver(entries => {
       for (const entry of entries) {
         const canvas = entry.target as HTMLCanvasElement;
@@ -111,10 +129,14 @@ export function useFrameQueue(source: string | undefined, shots: readonly Shot[]
       }
       void drain();
     }, { root: container, rootMargin: '180px' });
-    for (const frame of frames) observer.observe(frame);
+    syncFrames();
+    const mutations = new MutationObserver(syncFrames);
+    mutations.observe(container, { childList: true, subtree: true });
     return () => {
       controller.abort();
+      mutations.disconnect();
       observer.disconnect();
+      observed.clear();
       for (const canvas of visible) canvas.getContext('2d')?.reset();
       video.removeAttribute('src');
       video.load();

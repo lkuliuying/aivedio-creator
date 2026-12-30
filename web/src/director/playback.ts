@@ -17,7 +17,7 @@ export function onFrame(seconds: number, fps: number, duration: number) {
   return clamp(Math.round(seconds * fps), 0, last) / fps;
 }
 
-export type VersionSeek = { versionId: string; time: number };
+export type VersionSeek = { versionId: string; time: number; loop?: readonly [number, number] };
 
 /** Only the requested version's own loaded metadata can bound a cross-version jump. */
 export function resolveVersionSeek(target: VersionSeek | null, versionId: string, source: string,
@@ -25,6 +25,15 @@ export function resolveVersionSeek(target: VersionSeek | null, versionId: string
   if (!target || target.versionId !== versionId || media.currentSrc !== source || media.readyState < 1 ||
       !Number.isFinite(media.duration) || media.duration <= 0) return undefined;
   return onFrame(target.time, fps, media.duration);
+}
+
+export function resolveVersionLoop(
+  target: VersionSeek | null, versionId: string, duration: number,
+): readonly [number, number] | undefined {
+  if (!target || target.versionId !== versionId || !target.loop || !Number.isFinite(duration) || duration <= 0) return undefined;
+  const start = clamp(target.loop[0], 0, duration);
+  const end = clamp(target.loop[1], 0, duration);
+  return end > start ? [start, end] : undefined;
 }
 
 /** Downsample the real channels together without cancelling out-of-phase stereo. */

@@ -1,7 +1,7 @@
 import {
   CATEGORY_ALL, CATEGORY_UNCATEGORIZED, UNCATEGORIZED_LABEL, categoryKey, collectCategories,
 } from '../../../../shared/categories.ts';
-import type { Project, Version } from '../../../../shared/desktop.ts';
+import { isVersionPending, type Project, type Version } from '../../../../shared/desktop.ts';
 import { mistDefaults, mistNote, mistShots } from '../../../../shared/mist.ts';
 import { currentShot, selected } from '../../director/model.ts';
 import { getProjectStatus } from '../projects/projectStatus.ts';
@@ -48,8 +48,9 @@ export function resolveLibraryTarget(project: Project, session: LibrarySession |
   const adopted = selected(project);
   let pending: Version | undefined;
   if (intent === 'review') {
+    const cutoff = adopted?.created ?? 0;
     for (const version of project.versions) {
-      if (version.jobId && version.created > (adopted?.created ?? 0) &&
+      if (version.id !== project.selected && isVersionPending(version, cutoff) &&
           (!pending || version.created >= pending.created)) pending = version;
     }
   }

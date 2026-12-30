@@ -13,7 +13,7 @@ import { Library, normKey, readLyricsFile, sanitizeFolderName } from './library.
 import { LYRIC_EXTENSIONS } from '../shared/lyrics.ts';
 import { Jobs } from './jobs.ts';
 import { createAgentBridge } from './agents.ts';
-import { ATTACHMENT_FILTERS, formatChatMarkdown, importAttachmentFromFile, stageAttachmentFromBytes } from './attachments.ts';
+import { ATTACHMENT_FILTERS, filterValidAttachments, formatChatMarkdown, importAttachmentFromFile, stageAttachmentFromBytes } from './attachments.ts';
 import { atomicWrite, serialized } from '../server/storage.ts';
 import { draw, projectScene, inside } from './render.ts';
 import { poster } from './media.ts';
@@ -382,9 +382,27 @@ function bind(){
       return folder?library.relink(availableProject(id),folder):library.get(id);
     },
     patch:(id,patch)=>saveWithCategory(()=>library.patch(availableProject(id),patch)),
-    async addAsset(id){
+    async reviewVersions(id,versionIds,status){
+      const project=await library.reviewVersions(availableProject(id),versionIds,status);
+      notifyChange(id);
+      return project;
+    },
+    async updateVersionTracks(id,versionId,tracks){
+      const project=await library.updateVersionTracks(availableProject(id),versionId,tracks);
+      notifyChange(id);
+      return project;
+    },
+    async restoreApproved(id){
+      const project=await library.restoreApproved(availableProject(id));
+      notifyChange(id);
+      return project;
+    },
+    async addAsset(id,targetVersionId,targetRole){
       const file=await pick('media');
-      if(file)await library.addAsset(availableProject(id),file);
+      if(file){
+        await library.addAsset(availableProject(id),file,targetVersionId,targetRole);
+        notifyChange(id);
+      }
       return library.get(id);
     },
     async receive(id){
@@ -447,6 +465,10 @@ function bind(){
     async stageAttachment(id:string,input:StagedAttachmentInput):Promise<AttachmentRef>{
       await library.get(id);
       return stageAttachmentFromBytes(library.dir(id),input);
+    },
+    async checkAttachments(id:string,refs:AttachmentRef[]){
+      await library.get(availableProject(id));
+      return filterValidAttachments(library.dir(id),refs);
     },
     async exportChat(id:string):Promise<boolean>{
       const p=await library.get(id);

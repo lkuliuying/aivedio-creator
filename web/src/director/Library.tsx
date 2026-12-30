@@ -3,6 +3,7 @@ import {
   ArrowDown, ArrowRight, ArrowUp, MagnifyingGlass, Plus, Sidebar, Tag, X,
 } from '@phosphor-icons/react';
 import { BRAND_ZH } from '../../../shared/brand.ts';
+import { shot1, shot2, shot3, shot4 } from '../assets/mist/index.ts';
 import { CATEGORY_ALL, CATEGORY_UNCATEGORIZED, UNCATEGORIZED_LABEL, categoryKey } from '../../../shared/categories.ts';
 import type { AgentInfo, Kind, Project } from '../../../shared/desktop.ts';
 import {
@@ -156,7 +157,9 @@ export function Library({
             {folded && <span>{BRAND_ZH}</span>}
           </div>
           <span className={styles.view} title={view}>{view}</span>
-          <button onClick={() => setCreate({ kind: 'linked', category: customCategory })}>导入工程或视频</button>
+          {(filtered || !empty) && (
+            <button onClick={() => setCreate({ kind: 'linked', category: customCategory })}>导入工程或视频</button>
+          )}
         </header>
 
         {!folded && (
@@ -222,13 +225,23 @@ export function Library({
               <section className={styles.recent} aria-label="继续最近的作品">
                 {canSample && empty && (
                   <div className={styles.sampleBanner}>
-                    <div className={styles.info}>
-                      <h2>《雾海来信》内置示例</h2>
-                      <p>9 秒四镜有声样片，一键体验监看审片与 AI 剧组协作</p>
+                    <div className={styles.sampleHead}>
+                      <div className={styles.info}>
+                        <h2>《雾海来信》内置示例</h2>
+                        <p>9 秒四镜有声样片，一键体验监看审片与 AI 剧组协作</p>
+                      </div>
+                      <button className={styles.sampleBtn} disabled={sampleBusy} onClick={onOpenSample}>
+                        {sampleBusy ? '准备示例…' : '打开示例工程'}<ArrowRight size={14} />
+                      </button>
                     </div>
-                    <button className={styles.sampleBtn} disabled={sampleBusy} onClick={onOpenSample}>
-                      {sampleBusy ? '准备示例…' : '打开示例工程'}<ArrowRight size={14} />
-                    </button>
+                    <div className={styles.sampleStrip} aria-hidden="true">
+                      {[shot1, shot2, shot3, shot4].map((src, i) => (
+                        <span key={i} className={styles.sampleFrame}>
+                          <img src={src} alt="" />
+                          <small>{String(i + 1).padStart(2, '0')}</small>
+                        </span>
+                      ))}
+                    </div>
                   </div>
                 )}
                 {!empty && <>

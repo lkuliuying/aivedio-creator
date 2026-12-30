@@ -1,5 +1,5 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { motion } from 'motion/react';
 import {
   ArrowsOutSimple, CaretDown, CaretLeft, Check, Columns, Export, MonitorPlay, Sidebar, SidebarSimple,
   SquaresFour, WarningCircle,
@@ -9,6 +9,7 @@ import { defaultRoleFor } from '../../../shared/crew.ts';
 import {
   ATTACHMENT_LIMITS,
   MAX_ATTACHMENTS,
+  isVersionPending,
   type AgentInfo,
   type AppSettings,
   type AttachmentRef,
@@ -17,12 +18,13 @@ import {
   type Mark as Annotation,
   type Project,
   type Version,
+  type VersionReviewStatus,
 } from '../../../shared/desktop.ts';
 import { chooseMode, confirmProposal, proposalTarget, recipients, submission, type Action } from '../features/crew/dispatch.ts';
 import type { ComposerPreferences } from '../features/notebook/preferences.ts';
-import { mergeAttachments, resolveDirectionTarget } from '../features/notebook/direction.ts';
+import { buildRetryDraft, buildReviseDraft, mergeAttachments, resolveDirectionTarget } from '../features/notebook/direction.ts';
 import { useShortcuts } from '../lib/shortcuts.ts';
-import { INLINE_REVEAL_VARIANTS, PANEL_VARIANTS } from '../lib/motion.ts';
+import { PANEL_VARIANTS } from '../lib/motion.ts';
 import { DesktopStatus, ProjectSidebar, type NavigationProps } from '../features/library/DesktopShell.tsx';
 import type { ProjectActions, Review } from '../features/library/ProjectLead.tsx';
 import { ProjectTree } from '../features/library/ProjectTree.tsx';
@@ -31,7 +33,7 @@ import library from '../features/library/Library.module.css';
 import { SplitHandle } from '../ui/SplitHandle/SplitHandle.tsx';
 import { AudioPanel } from './AudioPanel.tsx';
 import { Conversation, ConversationTools, type Draft, type Pending } from './Conversation.tsx';
-import { adopt, currentShot, selected, stages, type Common } from './model.ts';
+import { currentShot, selected, stages, versionStatusInfo, type Common } from './model.ts';
 import { Player, type PlayerHandle } from './Player.tsx';
 import { ExportDialog, TeamPanel, Versions } from './Production.tsx';
 import { Shots } from './Shots.tsx';
@@ -176,6 +178,52 @@ export function Workspace(props: Props) {
   const submitting = useRef(false);
   const [focusJob, setFocusJob] = useState<Job>();
   const [stagingCount, setStagingCount] = useState(0);
+  const latestProjectRef = useRef(p);
+  latestProjectRef.current = p;
+  const draftEpochRef = useRef(0);
+  const draftGenerationRef = useRef(0);
+  const retrySeqRef = useRef(0);
+  const adoptingVersionRef = useRef<string | undefined>(undefined);
+  const pendingTrackSavesRef = useRef(new Map<string, Promise<Project | undefined>>());
+  const failedTrackBatchRef = useRef(new Set<string>());
+  const trackSaveKey = (projectId: string, versionId?: string) => `${projectId}:${versionId ?? 'draft'}`;
+  const enqueueTrackSave = useCallback((key: string, task: () => Promise<Project | undefined>): Promise<Project | undefined> => {
+    const existing = pendingTrackSavesRef.current.get(key);
+    if (!existing) failedTrackBatchRef.current.delete(key);
+    const prev = existing ?? Promise.resolve(undefined);
+    const next = prev.catch(() => undefined).then(async () => {
+      try {
+        const result = await task();
+        if (!result) failedTrackBatchRef.current.add(key);
+        return result;
+      } catch {
+        failedTrackBatchRef.current.add(key);
+        return undefined;
+      }
+    });
+    pendingTrackSavesRef.current.set(key, next);
+    void next.finally(() => {
+      if (pendingTrackSavesRef.current.get(key) === next) pendingTrackSavesRef.current.delete(key);
+    });
+    return next;
+  }, []);
+  const [gainOverrides, setGainOverrides] = useState<Record<string, { versionKey: string; gain: number; token: number }>>({});
+  const handlePreviewGain = useCallback((versionKey: string, trackId: string, gain: number, token: number) => {
+    setGainOverrides(prev => {
+      const existing = prev[trackId];
+      if (existing && existing.versionKey === versionKey && existing.token > token) return prev;
+      return { ...prev, [trackId]: { versionKey, gain, token } };
+    });
+  }, []);
+  const handleClearPreviewGain = useCallback((versionKey: string, trackId: string, token?: number) => {
+    setGainOverrides(prev => {
+      const existing = prev[trackId];
+      if (!existing || existing.versionKey !== versionKey) return prev;
+      if (token !== undefined && existing.token !== token) return prev;
+      const { [trackId]: _, ...rest } = prev;
+      return rest;
+    });
+  }, []);
   const [leftWidth, setLeftW] = useState(() => readPaneWidth(LEFT_W_KEY, DEFAULT_LEFT_W, 204, 300));
   const [rightWidth, setRightW] = useState(() => readPaneWidth(RIGHT_W_KEY, DEFAULT_RIGHT_W, MIN_RIGHT_W, 520));
   // Keep enough room for the monitor even if both panes are explicitly open at minimum size.
@@ -201,6 +249,31 @@ export function Workspace(props: Props) {
   const previousView = useRef<View>('desk');
 
   const version = p.versions.find((v) => v.id === watchId) ?? selected(p) ?? p.versions[0];
+  const audioVersionKey = version?.id ?? 'draft';
+  const previewGainForActive = useCallback((trackId: string, gain: number, token: number) => {
+    handlePreviewGain(audioVersionKey, trackId, gain, token);
+  }, [audioVersionKey, handlePreviewGain]);
+  const clearPreviewGainForActive = useCallback((trackId: string, token?: number) => {
+    handleClearPreviewGain(audioVersionKey, trackId, token);
+  }, [audioVersionKey, handleClearPreviewGain]);
+  const liveGains = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const [trackId, entry] of Object.entries(gainOverrides)) {
+      if (entry.versionKey === audioVersionKey) out[trackId] = entry.gain;
+    }
+    return out;
+  }, [gainOverrides, audioVersionKey]);
+  const saveTracks = useCallback((targetVersionId: string | undefined, next: Project['tracks']) => {
+    const key = trackSaveKey(p.id, targetVersionId);
+    if (targetVersionId !== undefined && adoptingVersionRef.current === key) {
+      return Promise.resolve(undefined);
+    }
+    if (targetVersionId !== undefined) {
+      // Every versioned mix edit always targets its exact versionId so adopting another cut can never be overwritten.
+      return enqueueTrackSave(key, () => props.update(() => studio.updateVersionTracks(p.id, targetVersionId, next)));
+    }
+    return enqueueTrackSave(key, () => patch({ tracks: next }));
+  }, [enqueueTrackSave, p.id, patch, props.update]);
   const compare = p.versions.find((v) => v.id === compareId && v.id !== version?.id);
   const board = view === 'board';
   const cinema = view === 'cinema';
@@ -219,7 +292,7 @@ export function Workspace(props: Props) {
 
   const newlyReturned = useMemo(() => {
     const selCreated = selected(p)?.created ?? 0;
-    return p.versions.filter((v) => v.jobId && v.id !== version?.id && v.created > selCreated).length;
+    return p.versions.filter((v) => v.id !== p.selected && v.id !== version?.id && isVersionPending(v, selCreated)).length;
   }, [p, version?.id]);
 
   // Keep per-project session synced up to Director so switching works never drops unsent content.
@@ -236,15 +309,18 @@ export function Workspace(props: Props) {
     });
   }, [compareId, draft, hidden, folded, leftLocked, onSessionChange, tab, view, watchId]);
 
-  const change = (next: Partial<Draft>) => compose((prev) => {
-    const changed = { ...prev, ...next };
-    if (!changed.text.trim()) changed.approvalTarget = undefined;
-    else if (!prev.text.trim() && !changed.proposalId && !changed.replyTo) {
-      // A reply in progress must never approve a proposal that arrived after typing started.
-      changed.approvalTarget = proposalTarget(p, changed, target)?.id ?? null;
-    }
-    return changed;
-  });
+  const change = (next: Partial<Draft>) => {
+    draftEpochRef.current += 1;
+    compose((prev) => {
+      const changed = { ...prev, ...next };
+      if (!changed.text.trim()) changed.approvalTarget = undefined;
+      else if (!prev.text.trim() && !changed.proposalId && !changed.replyTo) {
+        // A reply in progress must never approve a proposal that arrived after typing started.
+        changed.approvalTarget = proposalTarget(p, changed, target)?.id ?? null;
+      }
+      return changed;
+    });
+  };
   const savePosition = useEffectEvent(() => {
     clearTimeout(timer.current);
     if (Math.abs(saved.current - location.current) < 0.001) return;
@@ -283,12 +359,41 @@ export function Workspace(props: Props) {
     mark(undefined);
   }
   async function choose(v: Version) {
-    const values = adopt(v, player.current?.time() ?? pos);
-    if (p.stage === 'approved') values.stage = 'film';
-    if (await patch(values)) {
-      watch(v);
-      setCompare(undefined);
-      mark(undefined);
+    const pid = p.id;
+    const key = trackSaveKey(pid, v.id);
+    if (adoptingVersionRef.current === key) return;
+    adoptingVersionRef.current = key;
+    try {
+      while (true) {
+        const pendingSave = pendingTrackSavesRef.current.get(key);
+        if (!pendingSave) break;
+        const saved = await pendingSave;
+        if (!saved || failedTrackBatchRef.current.has(key)) {
+          failedTrackBatchRef.current.delete(key);
+          onNotice?.('候选混音保存失败，已取消采用，请重试');
+          return;
+        }
+      }
+      if (failedTrackBatchRef.current.has(key)) {
+        failedTrackBatchRef.current.delete(key);
+        onNotice?.('候选混音保存失败，已取消采用，请重试');
+        return;
+      }
+      const latest = latestProjectRef.current;
+      if (!mountedRef.current || latest.id !== pid) return;
+      const freshVersion = latest.versions.find(item => item.id === v.id) ?? v;
+      const wasApproved = latest.stage === 'approved';
+      const seconds = Math.min(player.current?.time() ?? pos, freshVersion.duration ?? Infinity);
+      // Let backend apply the authoritative persisted tracks/shots of this version so stale UI snapshots never overwrite a recent save.
+      const values = { selected: freshVersion.id, position: seconds, ...(wasApproved && { stage: 'film' as const }) };
+      if (await patch(values)) {
+        watch(freshVersion);
+        setCompare(undefined);
+        mark(undefined);
+        if (wasApproved) onNotice?.('已切换采用版本，定稿签核已回退为「全片」待重新确认');
+      }
+    } finally {
+      if (adoptingVersionRef.current === key) adoptingVersionRef.current = undefined;
     }
   }
   function goto(m: Annotation) {
@@ -309,27 +414,89 @@ export function Workspace(props: Props) {
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
-    return () => { mountedRef.current = false; };
+    return () => {
+      mountedRef.current = false;
+      draftGenerationRef.current += 1;
+    };
   }, []);
 
   const updateProjectDraft = (targetProjectId: string, updater: (prev: Draft) => Draft) => {
     if (mountedRef.current) {
+      draftEpochRef.current += 1;
       compose(updater);
     } else {
       onPatchSession?.(targetProjectId, (sess) => ({ ...sess, draft: updater(sess.draft) }));
     }
   };
 
+  async function retryJob(j: Job) {
+    if (!j.agent || !p.team.some(t => t.agent === j.agent)) return;
+    const seq = ++retrySeqRef.current;
+    const startEpoch = draftEpochRef.current;
+    const session = j.type === 'chat' ? j.session : undefined;
+    const scope = j.scope
+      ?? (j.proposal ? { time: j.proposal.time, end: j.proposal.end, rect: j.proposal.rect }
+        : j.crew ? { time: j.crew.time, end: j.crew.end, rect: j.crew.rect } : undefined);
+    const loopBounds = scope?.time !== undefined && scope.end !== undefined && scope.end > scope.time && !scope.rect
+      ? ([scope.time, scope.end] as const) : undefined;
+    let checked: { valid: AttachmentRef[]; missing: string[] } = { valid: [], missing: [] };
+    if (j.attachments?.length) {
+      try {
+        checked = await studio.checkAttachments(p.id, j.attachments);
+      } catch {
+        if (mountedRef.current && seq === retrySeqRef.current) {
+          onNotice?.('检查历史附件失败，已保留当前草稿，请重试');
+        }
+        return;
+      }
+    }
+    if (!mountedRef.current || seq !== retrySeqRef.current || draftEpochRef.current !== startEpoch) return;
+    const latest = latestProjectRef.current;
+    const base = j.base ? latest.versions.find(v => v.id === j.base) : undefined;
+    const targetVersion = j.base ? base : version;
+    if (base) {
+      watch(base);
+      setCompare(undefined);
+      if (scope?.time !== undefined) player.current?.seekVersion(base.id, scope.time, loopBounds);
+      else player.current?.clearLoop();
+    } else {
+      player.current?.clearLoop();
+      if (!j.base && !version && scope?.time !== undefined) setStoryTime(scope.time);
+    }
+    const restoredMarker = scope?.rect && scope.time !== undefined && targetVersion
+      ? { versionId: targetVersion.id, time: scope.time, end: scope.end, rect: scope.rect }
+      : undefined;
+    const modePatch = chooseMode(latest, j.crew && latest.team.length > 1 ? 'crew' : 'single', [j.agent]);
+    draftEpochRef.current += 1;
+    draftGenerationRef.current += 1;
+    compose(() => buildRetryDraft(
+      { targets: modePatch.targets ?? [j.agent!], mode: modePatch.mode, session, fresh: !session },
+      j.prompt,
+      checked.valid,
+      restoredMarker,
+    ));
+    if (checked.missing.length) {
+      onNotice?.(`已恢复任务，已跳过失效附件：${checked.missing.join('、')}`);
+    } else if (checked.valid.length || scope) {
+      onNotice?.('已恢复上次任务的文案、附件与时间范围');
+    }
+  }
+
   function resume(j: Job, opts?: { preserveDraft?: boolean }) {
     panel('chat');
     setMarksOpen(false);
     if (opts?.preserveDraft && (draft.text.trim() || draft.attachments.length || draft.marker)) return;
-    if (j.agent && p.team.some(t => t.agent === j.agent)) {
+    if (!j.agent || !p.team.some(t => t.agent === j.agent)) return;
+    if (j.status === 'error' || j.status === 'interrupted' || j.status === 'cancelled') {
+      void retryJob(j);
+      return;
+    }
+    if (j.status === 'done') {
       const session = j.type === 'chat' ? j.session : undefined;
+      draftGenerationRef.current += 1;
       change({
         ...chooseMode(p, j.crew && p.team.length > 1 ? 'crew' : 'single', [j.agent]), replyTo: null,
         session, fresh: !session,
-        ...(j.status !== 'done' && { text: j.prompt }),
       });
     }
   }
@@ -360,16 +527,20 @@ export function Workspace(props: Props) {
 
   async function pickAttachments() {
     const pid = p.id;
+    const gen = draftGenerationRef.current;
     setStagingCount((c) => c + 1);
     try {
       const picked = await run(() => studio.pickAttachments(pid));
-      if (picked?.length) updateProjectDraft(pid, (prev) => mergeAttachments(prev, picked));
+      if (picked?.length && mountedRef.current && gen === draftGenerationRef.current) {
+        updateProjectDraft(pid, (prev) => mergeAttachments(prev, picked));
+      }
     } finally {
       if (mountedRef.current) setStagingCount((c) => c - 1);
     }
   }
   async function stageFiles(files: File[]) {
     const pid = p.id;
+    const gen = draftGenerationRef.current;
     const room = MAX_ATTACHMENTS - draft.attachments.length;
     if (room <= 0) return;
     setStagingCount((c) => c + 1);
@@ -389,13 +560,16 @@ export function Workspace(props: Props) {
         }));
         if (ref) staged.push(ref);
       }
-      if (staged.length) updateProjectDraft(pid, (prev) => mergeAttachments(prev, staged));
+      if (staged.length && mountedRef.current && gen === draftGenerationRef.current) {
+        updateProjectDraft(pid, (prev) => mergeAttachments(prev, staged));
+      }
     } finally {
       if (mountedRef.current) setStagingCount((c) => c - 1);
     }
   }
   async function snapshotFrame() {
     const pid = p.id;
+    const gen = draftGenerationRef.current;
     if (draft.attachments.length >= MAX_ATTACHMENTS) return;
     setStagingCount((c) => c + 1);
     try {
@@ -406,7 +580,7 @@ export function Workspace(props: Props) {
         mime: 'image/png',
         data: snap.data,
       }));
-      if (ref) {
+      if (ref && mountedRef.current && gen === draftGenerationRef.current) {
         updateProjectDraft(pid, (prev) =>
           mergeAttachments(prev, [ref], { versionId: snap.versionId, time: snap.time }),
         );
@@ -475,6 +649,7 @@ export function Workspace(props: Props) {
           return;
         }
       }
+      draftGenerationRef.current += 1;
       updateProjectDraft(pid, prev => ({
         ...prev, text: '', session: undefined, fresh: false, proposalId: undefined, approvalTarget: undefined,
         attachments: [], snapshotMeta: undefined, omitTarget: false, replyTo: undefined,
@@ -486,8 +661,10 @@ export function Workspace(props: Props) {
   }
 
   const isMaster = !!version && version.id === p.selected;
+  const versionStatus = version ? versionStatusInfo(p, version) : undefined;
   const compareLabel = compare ? '结束对照' : 'A/B 对照';
-  const stageStatus = version ? (isMaster ? '已采用' : '待审') : stages[p.stage];
+  const stageStatus = versionStatus?.label ?? stages[p.stage];
+  const versionTone = versionStatus?.tone;
   const versionName = version?.label ?? '尚未生成画面';
   const specs = version && [
     version.width && version.height && version.width + '×' + version.height,
@@ -553,7 +730,7 @@ export function Workspace(props: Props) {
               <Columns size={16} /><span>{compareLabel}</span>
             </button>
           )}
-          <button className="dd-version-trigger" data-tone={version && !isMaster ? 'preview' : isMaster ? 'master' : undefined}
+          <button className="dd-version-trigger" data-tone={versionTone}
             onClick={() => panel('versions')} title={versionName + ' · ' + stageStatus + '，查看和比较版本'}>
             <span>{versionName}</span> · {stageStatus}<CaretDown size={12} aria-hidden="true" />
           </button>
@@ -606,6 +783,7 @@ export function Workspace(props: Props) {
             project={p}
             version={version}
             compare={compare}
+            liveGains={liveGains}
             immersive={cinema}
             board={board}
             poster={p.sample && (!version || p.versions[0]?.id === version.id) ? entry?.poster : undefined}
@@ -628,7 +806,14 @@ export function Workspace(props: Props) {
           position={position}
           board={board}
           marker={marker}
-          writeShots={(shots) => patch({ shots })}
+          writeShots={async (shots) => {
+            const wasApproved = p.stage === 'approved';
+            const updated = await patch({ shots });
+            if (wasApproved && updated?.stage === 'film') {
+              onNotice?.('已修改分镜，定稿签核已回退为「全片」待重新确认');
+            }
+            return updated;
+          }}
           seek={(next) => {
             if (player.current?.duration()) { setStoryTime(undefined); player.current.seek(next); }
             else setStoryTime(next);
@@ -698,23 +883,17 @@ export function Workspace(props: Props) {
             <motion.div key={tab} className="dd-panel-scroll" variants={PANEL_VARIANTS} initial="hidden" animate="visible">
               {tab === 'team' && <TeamPanel {...common} agents={agents} />}
               {tab === 'audio' && (
-                <>
-                  <AnimatePresence initial={false}>
-                    {version && version.id !== p.selected && version.tracks && (
-                      <motion.p
-                        key="audio-preview-banner"
-                        className="dd-banner-note"
-                        variants={INLINE_REVEAL_VARIANTS}
-                        initial="hidden"
-                        animate="visible"
-                        exit="exit"
-                      >
-                        当前试听候选版本的独立混音。下方调节仅作用于已采用主版。
-                      </motion.p>
-                    )}
-                  </AnimatePresence>
-                  <AudioPanel {...common} pause={() => player.current?.pause()} />
-                </>
+                <AudioPanel
+                  key={`${p.id}:${audioVersionKey}`}
+                  {...common}
+                  editingVersion={version}
+                  onSaveTracks={saveTracks}
+                  onPreviewGain={previewGainForActive}
+                  onClearPreviewGain={clearPreviewGainForActive}
+                  onSwitchToMaster={selected(p) ? () => watch(selected(p)!) : undefined}
+                  onNotice={onNotice}
+                  pause={() => player.current?.pause()}
+                />
               )}
               {tab === 'versions' && (
                 <Versions
@@ -724,16 +903,50 @@ export function Workspace(props: Props) {
                   watch={watch}
                   adopt={choose}
                   pair={(v) => setCompare(v?.id)}
-                  revise={(versions) => {
+                  reviewVersions={async (ids, status) => {
+                    const updated = await props.update(() => studio.reviewVersions(p.id, ids, status));
+                    if (updated) onNotice?.(status === 'rejected' ? '已标记为退回' : '已恢复为待审候选');
+                  }}
+                  restoreApproved={async () => {
+                    const updated = await props.update(() => studio.restoreApproved(p.id));
+                    if (updated) {
+                      const restored = selected(updated);
+                      if (restored) watch(restored);
+                      setCompare(undefined);
+                      onNotice?.('已恢复上次定稿快照');
+                    }
+                  }}
+                  revise={async (versions) => {
                     const base = versions[0];
+                    if (versions.length > 1) {
+                      const rejectable = versions.filter((v) => v.id !== p.selected);
+                      const keptMaster = versions.find((v) => v.id === p.selected);
+                      if (rejectable.length) {
+                        const updated = await props.update(() => studio.reviewVersions(p.id, rejectable.map((v) => v.id), 'rejected'));
+                        if (!updated) return;
+                        onNotice?.(keptMaster ? `已退回对照候选「${rejectable[0].label}」，已采用主版保持不变` : '已将两个版本均标记为退回');
+                      }
+                      watch(keptMaster ?? base);
+                      setCompare(undefined);
+                      mark(undefined);
+                      player.current?.clearLoop();
+                      panel('chat');
+                      draftEpochRef.current += 1;
+                      draftGenerationRef.current += 1;
+                      const promptText = keptMaster && rejectable.length
+                        ? `退回对照候选「${rejectable[0].label}」，保留主版「${keptMaster.label}」，换个方向，`
+                        : '「' + versions.map((v) => v.label).join('」和「') + '」都退回。换个方向，';
+                      compose((prev) => buildReviseDraft(prev, promptText));
+                      return;
+                    }
                     watch(base);
                     setCompare(undefined);
+                    mark(undefined);
+                    player.current?.clearLoop();
                     panel('chat');
-                    change({
-                      text: versions.length > 1
-                        ? '「' + versions.map((v) => v.label).join('」和「') + '」都退回。换个方向，'
-                        : '修改「' + base.label + '」在 ' + time(pos) + ' 的动作，',
-                    });
+                    draftEpochRef.current += 1;
+                    draftGenerationRef.current += 1;
+                    compose((prev) => buildReviseDraft(prev, '修改「' + base.label + '」在 ' + time(pos) + ' 的动作，'));
                   }}
                 />
               )}

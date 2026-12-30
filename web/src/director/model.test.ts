@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { AgentId, Job, Project, Version } from '../../../shared/desktop.ts';
-import { adopt, balanceTracks, currentShot, linked, lyricsSummary, mergeProjects, reconcileProjects, removeProject, sessionFor } from './model.ts';
+import {
+  adopt, balanceTracks, currentShot, exportTransformNotices, linked, lyricsSummary,
+  mergeProjects, reconcileProjects, removeProject, sessionFor, versionStatusInfo,
+} from './model.ts';
 
 test('歌词摘要在新建预览和工程信息中按句数、时间轴与格式一致显示', () => {
   const file = { name: '片段.lrc', path: 'media/test.lrc', format: 'lrc' as const, timed: true };
@@ -87,4 +90,49 @@ test('以片名命名的工作区以实际路径区分副本和原工程，兼�
   assert.equal(linked({ ...p, source: 'c:/works/沿岸的风/Source/' }), false);
   assert.equal(linked({ ...p, source: 'D:/其它/id/source' }), true);
   assert.equal(linked({ ...p, source: 'C:\\Works\\沿岸的风\\source2' }), true);
+});
+
+test('导出尺寸提示按等比适配口径区分实际放大与补黑边', () => {
+  const hd: Version = { id: 'v', label: 'v', path: 'v.mp4', created: 1, width: 1280, height: 720 };
+  assert.deepEqual(exportTransformNotices(hd, ''), []);
+  assert.deepEqual(exportTransformNotices(hd, '1280x720'), []);
+
+  // 720p -> 4K：等比放大 3 倍，无黑边
+  const uhd = exportTransformNotices(hd, '3840x2160');
+  assert.equal(uhd.length, 1);
+  assert.equal(uhd[0].tone, 'info');
+  assert.match(uhd[0].text, /放大转码/);
+
+  // 720p / 1080p 横屏 -> 1080x1920 竖屏：实际是缩小后补黑边，不应误报放大
+  for (const src of [hd, { ...hd, width: 1920, height: 1080 }]) {
+    const portrait = exportTransformNotices(src, '1080x1920');
+    assert.equal(portrait.length, 1);
+    assert.equal(portrait[0].tone, 'warn');
+    assert.match(portrait[0].text, /补黑边/);
+  }
+
+  // 小画幅横屏 640x360 -> 1080x1920 竖屏：既放大（1.6875x）又补黑边
+  const smallToPortrait = exportTransformNotices({ ...hd, width: 640, height: 360 }, '1080x1920');
+  assert.deepEqual(smallToPortrait.map(n => n.tone), ['info', 'warn']);
+
+  // 轻微比例差异与 FFmpeg 偶数取整临界点严格对齐
+  assert.deepEqual(exportTransformNotices({ ...hd, width: 3840, height: 2159 }, '1280x720'), []);
+  assert.deepEqual(exportTransformNotices({ ...hd, width: 3840, height: 2158 }, '1280x720'), []);
+  assert.deepEqual(exportTransformNotices({ ...hd, width: 3840, height: 2157 }, '1280x720'), []);
+  assert.deepEqual(exportTransformNotices({ ...hd, width: 3840, height: 2156 }, '1280x720').map(n => n.tone), ['warn']);
+  const slightPad = exportTransformNotices({ ...hd, width: 1920, height: 1080 }, '1920x1120');
+  assert.deepEqual(slightPad.map(n => n.tone), ['warn']);
+});
+
+test('版本展示状态在顶栏与版本卡间统一解析', () => {
+  const v1: Version = { id: 'v1', label: 'v1', path: '1.mp4', created: 10 };
+  const v2: Version = { id: 'v2', label: 'v2', path: '2.mp4', jobId: 'j', created: 20, reviewStatus: 'pending' };
+  const v3: Version = { id: 'v3', label: 'v3', path: '3.mp4', jobId: 'j2', created: 30, reviewStatus: 'rejected' };
+  const v4: Version = { id: 'v4', label: 'v4', path: '4.mp4', jobId: 'j3', created: 40, reviewStatus: 'reviewed' };
+  const p = { ...project(), selected: 'v1', stage: 'approved' as const, versions: [v1, v2, v3, v4] };
+  assert.deepEqual(versionStatusInfo(p, v1), { kind: 'approved', label: '已定稿', tone: 'master' });
+  assert.deepEqual(versionStatusInfo({ ...p, stage: 'film' }, v1), { kind: 'adopted', label: '已采用', tone: 'master' });
+  assert.deepEqual(versionStatusInfo(p, v2), { kind: 'pending', label: '待审', tone: 'preview' });
+  assert.deepEqual(versionStatusInfo(p, v3), { kind: 'rejected', label: '已退回', tone: 'rejected' });
+  assert.deepEqual(versionStatusInfo(p, v4), { kind: 'reviewed', label: '已阅' });
 });

@@ -219,6 +219,36 @@
     background: color-mix(in srgb, var(--locator) 10%, var(--vc-bg-surface));
   }
   .timeline[data-board="true"] .cursor { top: 0; }
+  .timeline[data-zoomed="true"] {
+    grid-template-rows: minmax(0, 1fr) auto;
+    row-gap: var(--vc-space-1);
+    padding-bottom: var(--vc-space-2);
+  }
+  .overview {
+    grid-column: 2;
+    height: var(--vc-space-3);
+    display: flex;
+    align-items: center;
+    cursor: grab;
+    touch-action: none;
+  }
+  .overview:active { cursor: grabbing; }
+  .overviewTrack {
+    position: relative;
+    width: 100%;
+    height: var(--vc-space-1);
+    border-radius: var(--vc-r-full);
+    background: var(--vc-border-subtle);
+  }
+  .overviewThumb {
+    position: absolute;
+    inset-block: 0;
+    border-radius: var(--vc-r-full);
+    background: var(--vc-ink-3);
+    transition: background-color var(--dur-hover) ease;
+  }
+  .overview:hover .overviewThumb { background: var(--vc-ink-2); }
+  .pin:hover, .pin:focus-within { z-index: 4; }
   @container (max-width: 76px) {
     .cell span em { display: none; }
   }

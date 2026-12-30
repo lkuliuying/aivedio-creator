@@ -43,6 +43,43 @@ export type DirectionTarget = {
   title: string;
 };
 
+export function buildRetryDraft(
+  base: Pick<Draft, 'targets' | 'mode' | 'session' | 'fresh'>,
+  prompt: string,
+  attachments: AttachmentRef[],
+  marker: Pending | undefined,
+): Draft {
+  return {
+    ...base,
+    text: prompt,
+    replyTo: null,
+    proposalId: undefined,
+    approvalTarget: undefined,
+    attachments: [...attachments],
+    snapshotMeta: undefined,
+    marker,
+    omitTarget: false,
+  };
+}
+
+export function buildReviseDraft(prev: Draft, text: string): Draft {
+  return {
+    targets: prev.targets,
+    mode: prev.mode,
+    assignees: prev.assignees,
+    text,
+    replyTo: null,
+    proposalId: undefined,
+    approvalTarget: undefined,
+    session: undefined,
+    fresh: true,
+    attachments: [],
+    snapshotMeta: undefined,
+    marker: undefined,
+    omitTarget: false,
+  };
+}
+
 /** Bind the frame only when its file actually entered this draft. */
 export function mergeAttachments(prev: Draft, added: AttachmentRef[], snapshot?: Snapshot): Draft {
   const attachments = [...prev.attachments];

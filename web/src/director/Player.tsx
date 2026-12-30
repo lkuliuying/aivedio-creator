@@ -4,7 +4,8 @@ import {
 } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import {
-  ArrowsIn, ArrowsOutSimple, Camera, CaretLeft, CaretRight, Columns, FilmSlate, Pause, Play, Repeat,
+  ArrowsIn, ArrowsOutSimple, Camera, CaretLeft, CaretRight, Columns, FilmSlate,
+  MagnifyingGlassMinus, MagnifyingGlassPlus, Pause, Play, Repeat,
   SelectionPlus, SkipBack, SkipForward, SpeakerHigh, SpeakerSlash, SquareHalf, X,
 } from '@phosphor-icons/react';
 import type { Mark, Project, Version } from '../../../shared/desktop.ts';
@@ -15,10 +16,12 @@ import { clamp, fmtTime2 } from '../lib/time.ts';
 import { isShortcutBlocked } from '../lib/shortcutScope.ts';
 import { useShortcuts } from '../lib/shortcuts.ts';
 import { ReviewTimeline } from '../features/player/ReviewTimeline.tsx';
-import { timecode } from '../features/player/timeScale.ts';
+import {
+  clampViewport, followViewport, isTimelineZoomed, minTimelineSpan, timecode, zoomViewport, type TimeRange,
+} from '../features/player/timeScale.ts';
 import { currentShot, kinds, message, running } from './model.ts';
 import {
-  containRect, follow, onFrame, rectangle, resolveCaptureTarget, resolveVersionSeek,
+  containRect, follow, onFrame, rectangle, resolveCaptureTarget, resolveVersionLoop, resolveVersionSeek,
   type CaptureViewMode, type Point, type Rect, type VersionSeek,
 } from './playback.ts';
 import { resumeMix, Stem, usePeaks } from './playerAudio.tsx';
@@ -27,7 +30,8 @@ import './player.css';
 
 export type PlayerHandle = {
   seek(time: number): void;
-  seekVersion(versionId: string, time: number): void;
+  seekVersion(versionId: string, time: number, loop?: readonly [number, number]): void;
+  setLoop(start: number, end: number): void;
   clearLoop(): void;
   pause(): void;
   time(): number;
@@ -42,6 +46,7 @@ type Props = {
   project: Project;
   version?: Version;
   compare?: Version;
+  liveGains?: Record<string, number>;
   immersive?: boolean;
   compact?: boolean;
   board?: boolean;
@@ -101,13 +106,16 @@ function TitleFrame({ project, audio, progress, bars }: { project: Project; audi
 type Mode = CaptureViewMode;
 type Drag = { type: 'mark'; from: Point; time: number; playing: boolean } | { type: 'wipe' } | { type: 'scrub' };
 
-export function Player({ ref, project, version, compare, compact, immersive, marker, board = false, poster, startAt,
+export function Player({ ref, project, version, compare, liveGains, compact, immersive, marker, board = false, poster, startAt,
   onPosition, onDuration, onMark, onExit, onIdle, onGoToMark, onRangeChange, onSnapshot, onEnterCinema }: Props) {
   const media = (path: string) => window.studio!.media(project.id, path);
   const source = version && media(version.path);
   const other = version && compare?.id !== version.id ? compare : undefined;
   const otherSource = other && media(other.path);
-  const tracks = version?.id !== project.selected && version?.tracks ? version.tracks : project.tracks;
+  const baseTracks = version?.id !== project.selected && version?.tracks ? version.tracks : project.tracks;
+  const tracks = useMemo(() => (
+    liveGains ? baseTracks.map(t => liveGains[t.id] !== undefined ? { ...t, gain: liveGains[t.id] } : t) : baseTracks
+  ), [baseTracks, liveGains]);
   const stems = tracks.flatMap(track => {
     const asset = project.assets.find(item => item.id === track.assetId);
     return asset ? [{ track, asset, url: media(asset.path) }] : [];
@@ -142,6 +150,8 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
   const [wiping, setWiping] = useState(false);
   const [error, setError] = useState('');
   const [tip, setTip] = useState('');
+  const viewportKey = `${project.id}:${version?.id ?? ''}:${duration}`;
+  const [viewState, setViewState] = useState<{ key: string; range: TimeRange }>(() => ({ key: viewportKey, range: [0, duration] }));
   const tipTimer = useRef(0), idleTimer = useRef(0);
   const drag = useRef<Drag>(null);
   const primary = useRef<HTMLVideoElement>(null), secondary = useRef<HTMLVideoElement>(null);
@@ -192,17 +202,48 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
       engine.seek(onFrame(startAt ?? project.position, fps, duration));
     }
   }, [engine, duration, fps]);
+  const setViewRange = useCallback((next: TimeRange | ((prev: TimeRange) => TimeRange)) => {
+    setViewState(prev => {
+      const base = prev.key === viewportKey && prev.range[1] > prev.range[0] ? prev.range : ([0, duration] as TimeRange);
+      const resolved = typeof next === 'function' ? next(base) : next;
+      return { key: viewportKey, range: resolved };
+    });
+  }, [viewportKey, duration]);
+  const activeRange = useMemo<TimeRange>(() => {
+    if (duration <= 0) return [0, 0];
+    if (viewState.key !== viewportKey || viewState.range[1] <= viewState.range[0] || viewState.range[1] > duration + 1e-4) {
+      return [0, duration];
+    }
+    return clampViewport(viewState.range[0], viewState.range[1], duration, minTimelineSpan(duration, fps));
+  }, [viewState, viewportKey, duration, fps]);
+  const zoomed = !board && isTimelineZoomed(activeRange, duration);
+  const canZoomIn = duration > minTimelineSpan(duration, fps) + 1e-4 && (activeRange[1] - activeRange[0]) > minTimelineSpan(duration, fps) + 1e-4;
+  const zoomRatio = zoomed && (activeRange[1] - activeRange[0]) > 0 ? duration / (activeRange[1] - activeRange[0]) : 1;
+  const zoomBy = useCallback((factor: number) => {
+    if (!duration) return;
+    setViewRange(prev => zoomViewport(prev, duration, engine.time, factor, fps));
+  }, [duration, engine, fps, setViewRange]);
+  const fitTimeline = useCallback(() => setViewRange([0, duration]), [duration, setViewRange]);
+  useEffect(() => {
+    if (!zoomed || !engine.isPlaying || drag.current) return;
+    const next = followViewport(activeRange, duration, engine.time);
+    if (next !== activeRange) setViewRange(next);
+  }, [time, zoomed, engine, activeRange, duration, setViewRange]);
 
   const flushSeek = useCallback(() => {
     const video = primary.current;
     if (!video || !version || !source) return;
-    const target = resolveVersionSeek(pendingSeek.current, version.id, source, video, fps);
+    const pending = pendingSeek.current;
+    const target = resolveVersionSeek(pending, version.id, source, video, fps);
     if (target === undefined) return;
+    const loopBounds = resolveVersionLoop(pending, version.id, video.duration);
     pendingSeek.current = null;
     initialized.current = true;
     engine.pause();
     if (engine.duration !== video.duration) engine.updateMeta({ duration: video.duration, fps });
     engine.seek(target);
+    if (loopBounds) engine.setLoop(loopBounds[0], loopBounds[1]);
+    else engine.clearLoop();
   }, [engine, source, version?.id, fps]);
 
   // The first version remains the sole clock and soundtrack while previewing B.
@@ -294,9 +335,9 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
     engine.pause();
     engine.seek(onFrame(value, fps, duration));
   }
-  function seekVersion(versionId: string, at: number) {
+  function seekVersion(versionId: string, at: number, loopRange?: readonly [number, number]) {
     engine.pause();
-    pendingSeek.current = { versionId, time: at };
+    pendingSeek.current = { versionId, time: at, ...(loopRange && { loop: loopRange }) };
     flushSeek();
   }
   function toggle() {
@@ -307,10 +348,14 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
   }
   function mark() {
     if (!version || !duration) return;
+    const wasOther = !!other && viewed === 'other';
+    const wasComparing = !!other && viewed !== 'single';
     setHold(false);
     setMode('single');
     engine.pause();
     setArmed(!armed);
+    if (!armed && wasOther) notify('已切回当前版 A 框选批注；如需标记 B 请先交换 A / B');
+    else if (!armed && wasComparing) notify('已切回单画面 A 框选批注');
   }
   function changeMode(next: Mode) {
     setMode(next);
@@ -430,7 +475,7 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
   }
   function step(delta: number) { seek(engine.time + delta / fps); }
   useImperativeHandle(ref, () => ({
-    seek, seekVersion, clearLoop: () => engine.clearLoop(),
+    seek, seekVersion, setLoop: (start: number, end: number) => engine.setLoop(start, end), clearLoop: () => engine.clearLoop(),
     pause: () => engine.pause(), time: () => engine.time, duration: () => duration, mark,
     range: () => engine.loopRange ? [engine.loopRange.start, engine.loopRange.end] : undefined,
     snapshot,
@@ -455,6 +500,9 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
     else if (action === 'next' || action === 'next-alt') step(1);
     else if (action === 'back') step(-fps);
     else if (action === 'forward') step(fps);
+    else if (action === 'zoom-in' && !board) zoomBy(0.75);
+    else if (action === 'zoom-out' && !board) zoomBy(1 / 0.75);
+    else if (action === 'zoom-fit' && !board) fitTimeline();
     else if (action === 'mute') toggleMute();
     else if (action === 'mark' && !board) mark();
     else if (action === 'snapshot' && version && !board && onSnapshot) onSnapshot();
@@ -557,7 +605,18 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
             onError={() => setError('对照版本无法播放，请检查源文件。')} />
           {beyond && <div className="dp-end">对照版本已结束</div>}
         </div>}
-        {viewed === 'wipe' && <div className="dp-divider" data-dragging={wiping ? 'true' : undefined} style={{ left: pct(divider) }}
+        {viewed === 'wipe' && <div className="dp-divider" role="slider" tabIndex={0} aria-label="A/B 卷帘分界线"
+          aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(divider * 100)}
+          aria-valuetext={`${Math.round(divider * 100)}%`}
+          data-dragging={wiping ? 'true' : undefined} style={{ left: pct(divider) }}
+          onKeyDown={e => {
+            const delta = e.shiftKey ? 0.1 : 0.02;
+            if (e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); setDivider(v => clamp(v - delta, 0, 1)); }
+            else if (e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); setDivider(v => clamp(v + delta, 0, 1)); }
+            else if (e.key === 'Home') { e.preventDefault(); e.stopPropagation(); setDivider(0); }
+            else if (e.key === 'End') { e.preventDefault(); e.stopPropagation(); setDivider(1); }
+            else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); }
+          }}
           onPointerDown={e => { drag.current = { type: 'wipe' }; setWiping(true); e.currentTarget.setPointerCapture(e.pointerId); }}
           onPointerMove={e => {
             if (drag.current?.type !== 'wipe') return;
@@ -634,6 +693,20 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
           </div>
         </div>
         <div className="dp-options">
+          {duration > 0 && !board && (
+            <div className="dp-zoom" role="group" aria-label="时间轴缩放">
+              <IconButton title={shortcuts.hint('缩小时间轴', 'zoom-out')} disabled={!zoomed} onClick={() => zoomBy(1 / 0.75)}>
+                <MagnifyingGlassMinus size={15} />
+              </IconButton>
+              {zoomed && (
+                <button type="button" className="dp-zoom-reset" title={shortcuts.hint('适配全片时间轴', 'zoom-fit')}
+                  onClick={fitTimeline}>{zoomRatio >= 10 ? Math.round(zoomRatio) : zoomRatio.toFixed(1)}×</button>
+              )}
+              <IconButton title={shortcuts.hint('放大时间轴', 'zoom-in')} disabled={!canZoomIn} onClick={() => zoomBy(0.75)}>
+                <MagnifyingGlassPlus size={15} />
+              </IconButton>
+            </div>
+          )}
           <button className="dp-rate" title="切换播放速度" onClick={() => {
             const speeds = [1, 1.25, 1.5, 2, .25, .5, .75];
             setSpeed(speeds[(speeds.indexOf(speed) + 1) % speeds.length]);
@@ -649,6 +722,7 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
       {duration > 0 && <ReviewTimeline engine={engine} duration={duration} fps={version?.fps} time={time}
         projectId={project.id} source={source} saved={timelineShots} marks={marks} board={board}
         audio={audioLabel} peaks={peaks} start={original?.track.start ?? 0} length={audioLength} muted={muted}
+        viewRange={board ? [0, duration] : activeRange} onViewRangeChange={board ? undefined : setViewRange}
         seek={seek} onJump={m => onGoToMark ? onGoToMark(m) : seek(m.time)}
         onScrubbing={active => { if (active) drag.current = { type: 'scrub' }; else releaseDrag(); }} />}
     </div>}

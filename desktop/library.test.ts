@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { exists } from '../server/storage.ts';
-import type { ProjectPatch } from '../shared/desktop.ts';
+import type { ProjectPatch, Track, VersionReviewStatus } from '../shared/desktop.ts';
 import { MAX_LYRICS_BYTES } from '../shared/lyrics.ts';
 import { Library, readLyricsFile, sanitizeFolderName } from './library.ts';
 import { ffmpeg } from './media.ts';
@@ -53,7 +53,7 @@ test('草稿、授权和进度按作品持久化；并发保存不会丢失任�
   assert.equal(first.position,1.5);
   assert.equal(first.grants[0].service,'图片工具');
   assert.deepEqual(second.grants,[]);
-  for (const field of ['source','location','external','id','jobs','versions','assets','lyrics','live','updated','__proto__']) {
+  for (const field of ['source','location','external','id','jobs','versions','assets','lyrics','live','updated','approvedSnapshot','__proto__']) {
     await assert.rejects(lib.patch(a.id,{[field]:'x'} as ProjectPatch), /保留字段/);
   }
   await assert.rejects(lib.patch(a.id,{selected:'abc'}),/版本/);
@@ -431,6 +431,151 @@ test('歌词选择与落盘都校验路径、格式、大小和内容，导入�
   await symlink(outside, media, 'junction');
   await assert.rejects(lib.setLyrics(p.id, lyricsFile), /联接/);
   assert.deepEqual(await readdir(outside), []);
+});
+
+async function reviewFixture(t: TestContext) {
+  const {lib,link} = await fixture(t);
+  const {id,tracks} = await lib.create(link);
+  await candidate(lib,id,'A');
+  await candidate(lib,id,'B');
+  const shots = [{id:'1',title:'雨前',start:0,end:3}];
+  return {lib,id,tracks,shots};
+}
+
+test('批量审阅去重并原子落盘，采用只更新目标版本，不能退回主版', async t => {
+  const {lib,id} = await reviewFixture(t);
+  const rejected = await lib.reviewVersions(id,['A','B','A'],'rejected');
+  assert.deepEqual(rejected.versions.map(v => v.reviewStatus), ['rejected','rejected']);
+  const at = rejected.versions[0].reviewedAt;
+  assert.ok(at && at === rejected.versions[1].reviewedAt);
+  const adopted = await lib.patch(id,{selected:'A'});
+  assert.equal(adopted.versions[0].reviewStatus,'reviewed');
+  assert.ok(adopted.versions[0].reviewedAt! >= at);
+  assert.deepEqual(adopted.versions[1], rejected.versions[1]);
+  for (const status of ['reviewed','pending'] as const) {
+    const result = await lib.reviewVersions(id,['B'],status);
+    assert.equal(result.versions[1].reviewStatus,status);
+    assert.ok(result.versions[1].reviewedAt);
+  }
+  const before = await lib.get(id);
+  await assert.rejects(lib.reviewVersions(id,['B','A'],'rejected'), /不能直接退回当前已采用的主版，请先采用其他版本/);
+  await assert.rejects(lib.reviewVersions(id,['B'],'other' as VersionReviewStatus), /状态/);
+  for (const ids of [null, 'A', [], [''], [' '], ['B',1], ['B','missing']]) {
+    await assert.rejects(lib.reviewVersions(id,ids as string[],'reviewed'), /版本/);
+  }
+  assert.deepEqual(await new Library(lib.root).get(id),before);
+});
+
+test('定稿冻结最终采用内容，自动保存不降级，变更主版、混音或分镜后可跨重启恢复', async t => {
+  const {lib,id,tracks,shots} = await reviewFixture(t);
+  await assert.rejects(lib.patch(id,{stage:'approved'}), /请先采用一个版本再定稿/);
+  await assert.rejects(lib.patch(id,{selected:'missing',stage:'approved'}), /请先采用一个版本再定稿/);
+  const approved = await lib.patch(id,{selected:'A',tracks,shots,stage:'approved'});
+  const snap = approved.approvedSnapshot!;
+  assert.ok(snap.approvedAt > 0);
+  assert.deepEqual(snap,{versionId:'A',versionLabel:'A',tracks,shots,approvedAt:snap.approvedAt});
+  assert.notEqual(snap.tracks[0],approved.tracks[0]);
+  assert.notEqual(snap.shots[0],approved.shots[0]);
+  const same = await lib.patch(id,{position:1,selected:'A',tracks:structuredClone(tracks),
+    shots:[{end:3,start:0,title:'雨前',id:'1'}]});
+  assert.equal(same.stage,'approved');
+  assert.deepEqual(same.approvedSnapshot,snap);
+  for (const patch of [{tracks:[]}, {shots:[]}, {selected:'B'}]) {
+    const changed = await lib.patch(id,patch);
+    assert.equal(changed.stage,'film');
+    assert.deepEqual(changed.approvedSnapshot,snap);
+    if (changed.selected === 'B') {
+      await lib.reviewVersions(id,['A'],'rejected');
+      await lib.updateVersionTracks(id,'A',[]);
+    }
+    const restored = await new Library(lib.root).restoreApproved(id);
+    assert.equal(restored.selected,'A');
+    assert.equal(restored.stage,'approved');
+    assert.deepEqual(restored.approvedSnapshot,snap);
+    assert.deepEqual(restored.tracks,tracks);
+    assert.deepEqual(restored.shots,shots);
+    assert.deepEqual(restored.versions[0].tracks,tracks);
+    assert.deepEqual(restored.versions[0].shots,shots);
+    assert.equal(restored.versions[0].reviewStatus,'reviewed');
+    assert.notEqual(restored.tracks[0],restored.approvedSnapshot!.tracks[0]);
+    assert.notEqual(restored.shots[0],restored.approvedSnapshot!.shots[0]);
+  }
+  const replaced = await lib.patch(id,{selected:'B',stage:'approved',shots:[],tracks:[]});
+  assert.equal(replaced.approvedSnapshot?.versionId,'B');
+  assert.deepEqual(replaced.approvedSnapshot?.shots,[]);
+  assert.deepEqual(replaced.approvedSnapshot?.tracks,[]);
+});
+
+test('没有快照的旧定稿仍可读取，快照缺少版本或素材时恢复失败且不写盘', async t => {
+  const {lib,id,tracks} = await reviewFixture(t);
+  await lib.update(id,p => { p.selected='A'; p.stage='approved'; });
+  assert.equal((await lib.get(id)).stage,'approved');
+  await assert.rejects(lib.restoreApproved(id), /当前作品尚未保存定稿快照/);
+  await lib.patch(id,{stage:'approved',tracks});
+  await lib.patch(id,{selected:'B',tracks:[]});
+  const {assets} = await lib.get(id);
+  for (const missing of ['asset','version']) {
+    const before = await lib.update(id,p => {
+      if (missing === 'asset') p.assets = [];
+      else { p.assets=assets; p.versions=p.versions.filter(v => v.id !== 'A'); }
+    });
+    await assert.rejects(lib.restoreApproved(id), /定稿快照对应的版本或音频素材已不存在，无法恢复/);
+    assert.deepEqual(await lib.get(id),before);
+  }
+  // 恢复完整元数据后，删除物理音频文件同样必须阻止定稿恢复且不改变当前状态
+  await lib.update(id, p => { p.assets = assets; p.versions.unshift({ id: 'A', label: 'A', path: 'media/a.mp4', created: 1 }); });
+  const beforeMissingFile = await lib.get(id);
+  await assert.rejects(lib.restoreApproved(id), /定稿快照对应的视频或音频文件已缺失，无法恢复/);
+  assert.deepEqual(await lib.get(id), beforeMissingFile);
+});
+
+test('候选混音隔离，主版混音仅实质变动时回退，两个入口使用相同音轨校验', async t => {
+  const {lib,id,tracks} = await reviewFixture(t);
+  const {approvedSnapshot} = await lib.patch(id,{selected:'A',stage:'approved'});
+  const mix = [{...tracks[0], gain:2, start:.5}];
+  const candidateMix = await lib.updateVersionTracks(id,'B',mix);
+  assert.deepEqual(candidateMix.versions[1].tracks,mix);
+  assert.notEqual(candidateMix.versions[1].tracks![0],mix[0]);
+  assert.deepEqual(candidateMix.tracks,tracks);
+  assert.equal(candidateMix.stage,'approved');
+  assert.equal((await lib.updateVersionTracks(id,'A',tracks)).stage,'approved');
+  const main = await lib.updateVersionTracks(id,'A',[]);
+  assert.equal(main.stage,'film');
+  assert.deepEqual(main.tracks,[]);
+  assert.deepEqual(main.versions[0].tracks,[]);
+  assert.deepEqual(main.approvedSnapshot,approvedSnapshot);
+  await assert.rejects(lib.updateVersionTracks(id,'missing',[]),/版本/);
+  const invalid = [{id:''},{id:'   '},{gain:-.1},{gain:2.1},{gain:NaN},{start:-1},{start:Infinity},{kind:'unknown'},{muted:0},{assetId:'missing'}];
+  for (const bad of [null, [null], [tracks[0], { ...tracks[0] }], ...invalid.map(change => [{...tracks[0],...change}])]) {
+    await assert.rejects(lib.updateVersionTracks(id,'B',bad as Track[]), /音轨设置无效/);
+    await assert.rejects(lib.patch(id,{tracks:bad as Track[]}), /音轨设置无效/);
+  }
+  assert.deepEqual(await lib.get(id),main);
+  assert.deepEqual((await lib.patch(id,{selected:'B'})).tracks,mix);
+  await lib.restoreApproved(id);
+  const candidateImport = await lib.addAsset(id, join(import.meta.dirname, 'demo/wind.wav'), 'B');
+  const afterCandidateImport = await lib.get(id);
+  assert.equal(afterCandidateImport.stage, 'approved');
+  assert.deepEqual(afterCandidateImport.tracks, tracks);
+  assert.equal(afterCandidateImport.versions[1].tracks?.some(t => t.assetId === candidateImport.id), true);
+  assert.deepEqual(afterCandidateImport.approvedSnapshot, approvedSnapshot);
+  await assert.rejects(lib.addAsset(id, join(import.meta.dirname, 'demo/wind.wav'), 'missing'), /找不到所选版本/);
+
+  // 模拟候选导入期间候选已被采纳为已定稿主版，锁内复核应拒绝过期候选导入而非静默改主版
+  const racedImport = lib.addAsset(id, join(import.meta.dirname, 'demo/wind.wav'), 'B', 'candidate');
+  await lib.patch(id, { selected: 'B', stage: 'approved' });
+  await assert.rejects(racedImport, /已切换为当前主版/);
+  // 模拟文件选择返回前 B 已成为已定稿主版，携带点击时捕获的 candidate 角色同样应拒绝
+  await assert.rejects(lib.addAsset(id, join(import.meta.dirname, 'demo/wind.wav'), 'B', 'candidate'), /已切换为当前主版/);
+  await assert.rejects(lib.addAsset(id, join(import.meta.dirname, 'demo/wind.wav'), 'A', 'master'), /主版已切换/);
+  const afterRace = await lib.get(id);
+  assert.equal(afterRace.stage, 'approved');
+  assert.equal(afterRace.selected, 'B');
+
+  await lib.addAsset(id,join(import.meta.dirname,'demo/wind.wav'));
+  const appended = await lib.get(id);
+  assert.equal(appended.stage,'film');
+  assert.deepEqual(appended.approvedSnapshot,afterRace.approvedSnapshot);
 });
 
 test('各版分镜单独保存，切换时尊重显式提交的分镜和混音，包括空数组', async t => {

@@ -1,4 +1,4 @@
-import type { Project } from '../../../../shared/desktop.ts';
+import { isVersionPending, type Project } from '../../../../shared/desktop.ts';
 import { running, selected, stages } from '../../director/model.ts';
 
 export type ProjectGroup = 'attention' | 'working' | 'settled';
@@ -16,7 +16,7 @@ export type ProjectStatusInfo = {
 export function getProjectStatus(project: Project): ProjectStatusInfo {
   const currentSelected = selected(project);
   const cutoff = currentSelected?.created ?? 0;
-  const pendingCount = project.versions.filter((item) => item.jobId && item.created > cutoff).length;
+  const pendingCount = project.versions.filter((item) => item.id !== project.selected && isVersionPending(item, cutoff)).length;
   const working = project.jobs.some(running);
 
   if (project.missing?.length) {

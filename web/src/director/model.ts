@@ -1,4 +1,7 @@
-import type { AgentId, Job, Kind, LyricsData, LyricsPreview, Project, ProjectPatch, Track, TrackKind, Version } from '../../../shared/desktop.ts';
+import {
+  isVersionPending, type AgentId, type Job, type Kind, type LyricsData, type LyricsPreview,
+  type Project, type ProjectPatch, type Track, type TrackKind, type Version,
+} from '../../../shared/desktop.ts';
 
 export const kinds: Record<Kind, string> = {
   music: '歌曲 MV', narration: '已有旁白', article: '文章改编', idea: '一句灵感', linked: '已有工程', video: '视频',
@@ -83,4 +86,52 @@ export function adopt(version: Version, position: number): ProjectPatch {
   const seconds = Math.min(position, version.duration ?? Infinity);
   return { selected: version.id, position: seconds, ...(version.shots && { shots: version.shots }),
     ...(version.tracks && {tracks:version.tracks}) };
+}
+
+export type VersionDisplayStatus = {
+  kind: 'approved' | 'adopted' | 'rejected' | 'pending' | 'reviewed';
+  label: string;
+  tone?: 'master' | 'rejected' | 'preview';
+};
+
+export function versionStatusInfo(project: Project, version: Version): VersionDisplayStatus {
+  if (version.id === project.selected) {
+    return project.stage === 'approved'
+      ? { kind: 'approved', label: '已定稿', tone: 'master' }
+      : { kind: 'adopted', label: '已采用', tone: 'master' };
+  }
+  if (version.reviewStatus === 'rejected') {
+    return { kind: 'rejected', label: '已退回', tone: 'rejected' };
+  }
+  const masterCreated = selected(project)?.created ?? 0;
+  if (isVersionPending(version, masterCreated)) {
+    return { kind: 'pending', label: '待审', tone: 'preview' };
+  }
+  return { kind: 'reviewed', label: '已阅' };
+}
+
+export type ExportNotice = { tone: 'info' | 'warn'; text: string };
+
+/** Match FFmpeg scale=force_original_aspect_ratio=decrease:force_divisible_by=2 + pad math. */
+export function exportTransformNotices(version: Version | undefined, size: string): ExportNotice[] {
+  if (!version?.width || !version?.height || !size) return [];
+  const [targetW, targetH] = size.split('x').map(Number);
+  if (!Number.isFinite(targetW) || !Number.isFinite(targetH) || targetW <= 0 || targetH <= 0) return [];
+  const notices: ExportNotice[] = [];
+  const scale = Math.min(targetW / version.width, targetH / version.height);
+  const scaledW = Math.min(targetW, Math.max(2, Math.round((version.width * scale) / 2) * 2));
+  const scaledH = Math.min(targetH, Math.max(2, Math.round((version.height * scale) / 2) * 2));
+  if (scaledW > version.width || scaledH > version.height) {
+    notices.push({
+      tone: 'info',
+      text: `当前版本为 ${version.width} × ${version.height}，导出 ${targetW} × ${targetH} 将进行像素放大转码，不会重新绘制高分辨率源码。`,
+    });
+  }
+  if (scaledW < targetW || scaledH < targetH) {
+    notices.push({
+      tone: 'warn',
+      text: '目标画幅比例与当前版本不同，将按等比缩放并补黑边输出（不包含画面重构图）。',
+    });
+  }
+  return notices;
 }

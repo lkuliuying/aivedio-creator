@@ -92,9 +92,27 @@ export type Asset = {id:string; name:string; path:string; type:'video'|'audio'|'
 export type Track = {id:string; assetId:string; kind:TrackKind; gain:number; muted:boolean; start:number};
 export type Shot = {id:string; title:string; start:number; end:number; description?:string; image?:string;
   scale?:string; composition?:string; camera?:string; sound?:string};
+export type VersionReviewStatus = 'pending' | 'reviewed' | 'rejected';
 export type Version = {id:string; label:string; path:string; jobId?:string; parent?:string; created:number;
+  reviewStatus?:VersionReviewStatus; reviewedAt?:number;
   duration?:number; fps?:number; width?:number; height?:number; hasAudio?:boolean; note?:string; poster?:string; shots?:Shot[]; tracks?:Track[]};
+export function isVersionPending(version: Version, selectedCreated: number): boolean {
+  if (version.reviewStatus !== undefined) return version.reviewStatus === 'pending';
+  return Boolean(version.jobId && version.created > selectedCreated);
+}
+export type ApprovedSnapshot = {
+  versionId: string;
+  versionLabel: string;
+  tracks: Track[];
+  shots: Shot[];
+  approvedAt: number;
+};
 export type Mark = {id:string; versionId:string; time:number; text:string; end?:number; rect?:{x:number;y:number;w:number;h:number}};
+export type JobScope = {
+  time?: number;
+  end?: number;
+  rect?: Mark['rect'];
+};
 export type Proposal = {
   route:'crew'|'single'|'parallel';
   status:'pending'|'approved'|'superseded';
@@ -110,6 +128,7 @@ export type Proposal = {
   rect?:Mark['rect'];
 };
 export type Job = {id:string; type:'chat'|'make'|'export'|'preview'; agent?:AgentId; prompt:string;
+  scope?: JobScope;
   crew?: Crew;
   proposal?:Proposal;
   approvedProposalId?:string;
@@ -119,6 +138,7 @@ export type Job = {id:string; type:'chat'|'make'|'export'|'preview'; agent?:Agen
   model?:string; effort?:ReasoningEffort; attachments?:AttachmentRef[]};
 export type Grant = {service:string; category:string};
 export type Project = {
+  readonly approvedSnapshot?: ApprovedSnapshot;
   sample?:'mist';
   workMode?:'discuss'|'make';
   agentModels?:AppSettings['agentDefaults'];
@@ -174,13 +194,17 @@ export type StudioApi = {
   pickFolder(title?:string, defaultPath?:string):Promise<string|null>;
   pickAttachments(id:string):Promise<AttachmentRef[]>;
   stageAttachment(id:string, input:StagedAttachmentInput):Promise<AttachmentRef>;
+  checkAttachments(id:string, refs:AttachmentRef[]):Promise<{valid:AttachmentRef[]; missing:string[]}>;
   exportChat(id:string):Promise<boolean>;
   openPath(target:string):Promise<void>;
   create(input:CreateInput):Promise<Project>;
   remove(id:string,mode?:RemoveProjectMode):Promise<void>;
   relink(id:string):Promise<Project>;
   patch(id:string,values:ProjectPatch):Promise<Project>;
-  addAsset(id:string):Promise<Project>;
+  reviewVersions(id:string,versionIds:string[],status:VersionReviewStatus):Promise<Project>;
+  updateVersionTracks(id:string,versionId:string,tracks:Track[]):Promise<Project>;
+  restoreApproved(id:string):Promise<Project>;
+  addAsset(id:string, targetVersionId?:string, targetRole?:'master'|'candidate'):Promise<Project>;
   sound(id:string,cue:LocalSound):Promise<Project>;
   receive(id:string):Promise<boolean>;
   start(id:string,task:TaskInput):Promise<Project>;

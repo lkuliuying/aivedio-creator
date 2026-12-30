@@ -16,6 +16,8 @@ export function Stem({ engine, track, asset, url, speed, primary, onError, onLen
 }) {
   const ref = useRef<HTMLAudioElement>(null);
   const boost = useRef<GainNode>(null);
+  const connected = useRef(false);
+  const needsBoost = track.gain > 1;
   const fail = useEffectEvent(() => onError('无法播放音轨「' + asset.name + '」，请检查源文件。'));
   const mix = useEffectEvent(() => {
     const el = ref.current!;
@@ -25,20 +27,39 @@ export function Stem({ engine, track, asset, url, speed, primary, onError, onLen
     if (node) node.gain.value = track.gain;
   });
 
+  // Only create/connect the GainNode once when boosting is needed; never disconnect on every fader tick.
   useLayoutEffect(() => {
     const el = ref.current!;
-    if (track.gain > 1 && !boost.current) {
+    if (needsBoost && !boost.current) {
       context ??= new AudioContext();
+      resumeMix();
       const gain = context.createGain();
       context.createMediaElementSource(el).connect(gain);
       boost.current = gain;
     }
     const node = boost.current;
-    if (node) node.connect(node.context.destination);
+    if (node && !connected.current) {
+      resumeMix();
+      node.connect(node.context.destination);
+      connected.current = true;
+    }
+  }, [needsBoost]);
+
+  useLayoutEffect(() => {
+    return () => {
+      if (boost.current && connected.current) {
+        boost.current.disconnect();
+        connected.current = false;
+      }
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const el = ref.current!;
     el.playbackRate = speed;
     mix();
     const unsubscribe = engine.onSlow(mix);
-    return () => { unsubscribe(); node?.disconnect(); };
+    return () => { unsubscribe(); };
   }, [engine, speed, track.gain, track.muted]);
 
   useLayoutEffect(() => {

@@ -67,6 +67,20 @@ describe('resolveLibraryTarget', () => {
     const draft = project({ selected: undefined, versions: [] });
     assert.equal(resolveLibraryTarget(draft, undefined, 'review').shots, draft.shots);
   });
+
+  it('skips rejected versions when resolving review target and honors explicit pending status', () => {
+    const rejected: Version = { ...candidate, id: 'rej', created: 40, reviewStatus: 'rejected' };
+    const p = project({ versions: [original, rejected] });
+    const target = resolveLibraryTarget(p, undefined, 'review');
+    assert.equal(target.version?.id, original.id);
+    assert.equal(target.review, false);
+
+    const explicitPending: Version = { ...candidate, id: 'old-pending', created: 5, reviewStatus: 'pending' };
+    const p2 = project({ versions: [original, explicitPending, rejected] });
+    const target2 = resolveLibraryTarget(p2, undefined, 'review');
+    assert.equal(target2.version?.id, explicitPending.id);
+    assert.equal(target2.review, true);
+  });
 });
 
 describe('vault sorting', () => {
