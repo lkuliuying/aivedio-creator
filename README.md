@@ -3,13 +3,13 @@
   <h1>FrameCraft 帧匠</h1>
   <p><b>面向代码动画、歌曲 MV 与旁白短片的本地 AI 导演与审片工作台</b></p>
   <p>
-    <a href="https://github.com/lkuliuying/aivedio-creator/releases/tag/v2.2"><img src="https://img.shields.io/badge/release-v2.2-18181b?style=flat-square" alt="Release v2.2" /></a>
+    <a href="https://github.com/lkuliuying/aivedio-creator/releases/tag/v2.3"><img src="https://img.shields.io/badge/release-v2.3-18181b?style=flat-square" alt="Release v2.3" /></a>
     <img src="https://img.shields.io/badge/platform-Windows%20x64%20%7C%20Browser-27272e?style=flat-square" alt="Platform Windows x64 and Browser" />
     <img src="https://img.shields.io/badge/stack-Electron%20%2B%20React%2019%20%2B%20Node%2024-0f766e?style=flat-square" alt="Electron + React 19 + Node 24" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-15803d?style=flat-square" alt="MIT License" /></a>
   </p>
   <p>
-    <a href="https://github.com/lkuliuying/aivedio-creator/releases/tag/v2.2"><b>下载 Windows 桌面版 v2.2</b></a> ·
+    <a href="https://github.com/lkuliuying/aivedio-creator/releases/tag/v2.3"><b>下载 Windows 桌面版 v2.3</b></a> ·
     <a href="#界面一览">界面一览</a> ·
     <a href="#30-秒体验">30 秒体验</a> ·
     <a href="docs/Windows桌面版.md">桌面版指南</a> ·
@@ -36,7 +36,15 @@
 
 **FrameCraft 帧匠** 把这件事收回一张本机桌面工作台里。停在任意一帧直接拖框批注，切到分镜板看全片节奏，拖卷帘做 A/B 同声对照，在多轨混音台配音加环境声，最后把带时间码、坐标与参考帧的要求交给本机 Codex、Claude Code 或 Antigravity 协作返修，采用后再导出 MP4。所有工程和素材留在本地，采用版本与写回原工程始终分开操作。
 
-## v2.2 新增亮点
+## v2.3 新增亮点
+
+- **作品全生命周期管理（编辑、分类、安全删除）**：作品库与审片工作台统一共用「作品信息与工程」编辑弹窗，支持随时编辑片名、简介与所属分类；新增自定义单选分类体系（新建、重命名、删除分类均保留作品原 `updated` 时间戳不乱序），提供可折叠侧栏分类树、顶部快速分类切换条与右键 / `⋯` 级联「移动到分类」子菜单；删除默认移入系统回收站并自动中止运行中任务与关闭兼容审片，严密保护关联原工程目录，自定义外部目录额外支持「仅从作品库移除（保留本地文件）」。
+- **多维排序与一键图钉置顶**：作品库与审片工作台侧栏新增统一排序菜单，支持按 **最近更新 / 创建时间 / 作品名称** × **降序 / 升序** 排序并持久化偏好；支持通过右键、`⋯` 菜单、`Ctrl+K` 命令面板，或直接点按作品行与卡片上的图钉图标一键置顶 / 取消置顶（平铺与分类分组内均置顶优先，切换置顶不改动 `updated` 时间戳）。
+- **主题化下拉控件与弹窗交互加固**：基于 `@base-ui/react/select` 封装通用 `Select` 组件替换分类与排序处的系统原生 `<select>`，并统一「删除作品」柔和红框按钮；修复原生 `<dialog>` 遮罩按压起点判定与弹窗内下拉 `modal` 冲突，杜绝点击下拉或框选文字拖出窗外误关弹窗。
+
+---
+
+## v2.2 既有特性
 
 - **全仓统一设计系统**：桌面端、浏览器审片工作台与单镜试片室全部收敛到一套 `--vc-*` 语义 Token；30 个 CSS 文件严格落入 `4/8/12/16/24/32/48px` 间距网格与 `4/6/8/12/16px` 同心圆角梯度，清除全部硬编码色值与半像素字号，由常驻单测 `web/src/lib/designSystem.test.ts` 自动守门。
 - **更克制、好扫读的桌面层级**：顶栏重排为「片名身份 | 分段视图 | 版本状态 | 采用与导出」四组；Toast 移至顶栏下方居中，不再遮挡右栏页签或时间轴；`Ctrl+K` 命令面板补齐分类图标并收纳「兼容审片」入口；新建/设置弹窗对齐基线并修复中文折行；多轨混音台换装统一自定义下拉与内嵌 `s` 单位时间框。
@@ -95,12 +103,12 @@
 
 ## 下载与快速开始
 
-### Windows 桌面版 · v2.2（推荐）
+### Windows 桌面版 · v2.3（推荐）
 
-前往 **[GitHub Releases · v2.2](https://github.com/lkuliuying/aivedio-creator/releases/tag/v2.2)** 获取 Windows x64 预构建包（无需安装 Node.js 或 FFmpeg）：
+前往 **[GitHub Releases · v2.3](https://github.com/lkuliuying/aivedio-creator/releases/tag/v2.3)** 获取 Windows x64 预构建包（无需安装 Node.js 或 FFmpeg）：
 
-- **安装版**：`FrameCraft-Setup-2.2.0-x64.exe` — 当前用户安装，无需管理员权限，可自选目录，卸载不删除作品数据。
-- **免安装版**：`FrameCraft-2.2.0-win-x64.zip` — 完整解压后运行 `FrameCraft.exe`（配置与默认作品库保存在 `%APPDATA%`）。
+- **安装版**：`FrameCraft-Setup-2.3.0-x64.exe` — 当前用户安装，无需管理员权限，可自选目录，卸载不删除作品数据。
+- **免安装版**：`FrameCraft-2.3.0-win-x64.zip` — 完整解压后运行 `FrameCraft.exe`（配置与默认作品库保存在 `%APPDATA%`）。
 
 > 打包体当前未做代码签名，Windows SmartScreen 首次运行可能提示未知发布者，选择「仍要运行」即可。
 

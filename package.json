@@ -1,7 +1,7 @@
 {
   "name": "framecraft-studio",
   "private": true,
-  "version": "2.2.0",
+  "version": "2.3.0",
   "main": "desktop/dist/main.mjs",
   "author": "FrameCraft",
   "license": "MIT",
