@@ -68,7 +68,7 @@ function region(a: Point, b: Point): Region {
   return {kind: 'box', x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w, h};
 }
 
-// 画面轨与波形只随素材和尺寸变化，播放时只移动游标。
+// 画面轨与波形随素材、尺寸和主题变化重绘，播放时只移动游标。
 const Tracks = memo(function Tracks({strip, peaks, offset, duration}: Pick<Props, 'peaks'|'offset'|'duration'> & {strip: string}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const film = useRef<HTMLDivElement>(null);
@@ -76,7 +76,7 @@ const Tracks = memo(function Tracks({strip, peaks, offset, duration}: Pick<Props
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
     const el = canvas.current!;
-    const observer = new ResizeObserver(() => {
+    function paint() {
       const w = el.clientWidth, h = el.clientHeight;
       if (!w || !h) return;
       setWidth(w);
@@ -87,7 +87,7 @@ const Tracks = memo(function Tracks({strip, peaks, offset, duration}: Pick<Props
       el.height = h * scale;
       const ctx = el.getContext('2d')!;
       ctx.scale(scale, scale);
-      ctx.fillStyle = '#92c4cd';
+      ctx.fillStyle = getComputedStyle(el).color || 'currentColor';
       const bars = Math.floor(w / 3);
       for (let i = 0; i < bars; ++i) {
         const start = Math.floor(peaks.length * i / bars);
@@ -97,10 +97,13 @@ const Tracks = memo(function Tracks({strip, peaks, offset, duration}: Pick<Props
         const size = clamp(Math.round(sum / (end - start) * h), 2, h - 2);
         ctx.fillRect(Math.round(i * w / bars), (h - size) / 2, 2, size);
       }
-    });
-    observer.observe(el);
-    observer.observe(film.current!);
-    return () => observer.disconnect();
+    }
+    const resize = new ResizeObserver(paint);
+    resize.observe(el);
+    resize.observe(film.current!);
+    const theme = new MutationObserver(paint);
+    theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => { resize.disconnect(); theme.disconnect(); };
   }, [peaks]);
   const step = [1, 2, 3, 4, 5, 10].find(v => v * width / duration > 65) ?? 10;
   const ticks = [];

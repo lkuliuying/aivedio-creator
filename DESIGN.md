@@ -43,6 +43,7 @@
 
 ## 动效与 CSS 约定
 
+- 浏览器审片工作台（`styles.css`）和单镜试片室（`rehearsal/*.css`）与桌面端共用 `--vc-*` 设计令牌。`web/src/lib/designSystem.test.ts` 检查 `web/src/` 下所有 CSS 的间距、圆角、字号和颜色，以及所有 TSX 的图标字重。
 - 播放、逐帧、拖轨、卷帘、分栏和命令执行即时响应。悬停和按压过渡约 100–140ms，浮层约 120–170ms。原生弹窗标准入场 220ms，退场 160ms，减弱动效时退场 80ms。滑块使用 `motion/react` 的 `layoutId`，仅做位移和透明度变化。
 - `resolveEffectiveMotion` 统一解析偏好和系统设置，驱动根节点 `data-effective-motion`、`MotionConfig` 和退场定时器。保留键盘焦点轮廓。
 - 固定层序为 `@layer reset, tokens, base, legacy, components, features, utilities;`。共用基础样式留在原层，新增通用组件与业务组件分别使用 `components` 和 `features` 层的 CSS Modules。视觉状态优先复用语义变量，混色用 `color-mix`。避免强制优先级、组件内硬编码色值和直接注入 HTML。

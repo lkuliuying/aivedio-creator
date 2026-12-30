@@ -60,20 +60,20 @@ export function TimelinePanel({ engine, timeline, annotations, selectedId, onSel
     <footer className="timeline-panel">
       <div className="transport">
         <button className="icon-btn" onClick={() => engine.step(-1)} title="上一帧 (,)" aria-label="上一帧">
-          <SkipBack size={13} />
+          <SkipBack size={14} />
         </button>
         <button className="primary" onClick={() => engine.toggle()} title="播放 / 暂停（空格）">
           <span className="label-stack">
             <span data-hidden={engine.isPlaying ? 'true' : 'false'}>
-              <Play size={13} weight="fill" />播放
+              <Play size={14} weight="fill" />播放
             </span>
             <span data-hidden={engine.isPlaying ? 'false' : 'true'}>
-              <Pause size={13} weight="fill" />暂停
+              <Pause size={14} weight="fill" />暂停
             </span>
           </span>
         </button>
         <button className="icon-btn" onClick={() => engine.step(1)} title="下一帧 (.)" aria-label="下一帧">
-          <SkipForward size={13} />
+          <SkipForward size={14} />
         </button>
         <span className="mono timecode">
           {fmtTime(engine.time)}{' '}

@@ -299,10 +299,10 @@ function AnnotationEditor(props: Props & { a: Annotation }) {
         <button className="primary" onClick={() => props.onCopy(a)}>
           <span className="label-stack">
             <span data-hidden={props.copiedId === a.id ? 'true' : 'false'}>
-              <Copy size={13} />复制为任务书
+              <Copy size={14} />复制为任务书
             </span>
             <span data-hidden={props.copiedId === a.id ? 'false' : 'true'}>
-              <Check size={13} />已复制
+              <Check size={14} />已复制
             </span>
           </span>
         </button>
@@ -312,7 +312,7 @@ function AnnotationEditor(props: Props & { a: Annotation }) {
             onClick={() => props.onCompare(a)}
             title="改前截图盖在当前画面上，拖动分界线对比；按住 C 看改前"
           >
-            <SplitHorizontal size={13} />
+            <SplitHorizontal size={14} />
             <span className="label-stack">
               <span data-hidden={props.comparingId === a.id ? 'true' : 'false'}>对比改前</span>
               <span data-hidden={props.comparingId === a.id ? 'false' : 'true'}>退出对比</span>
