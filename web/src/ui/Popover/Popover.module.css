@@ -5,7 +5,7 @@
     border: 1px solid var(--vc-border);
     border-radius: var(--vc-r-md);
     box-shadow: var(--vc-shadow-popover);
-    padding: 6px;
+    padding: var(--vc-space-2);
     min-width: 200px;
     max-width: min(360px, 92vw);
     z-index: 60;

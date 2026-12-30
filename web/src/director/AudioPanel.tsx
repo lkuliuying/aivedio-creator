@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { AnimatePresence, LayoutGroup, motion, useIsPresent } from 'motion/react';
 import {
-  Check, CircleNotch, FileAudio, FilmStrip, Headphones, ImageSquare, Link, Microphone, Plus,
+  CaretDown, Check, CircleNotch, FileAudio, FilmStrip, Headphones, ImageSquare, Link, Microphone, Plus,
   SlidersHorizontal, SpeakerHigh, SpeakerSlash, Trash, WarningCircle, Waveform, X,
 } from '@phosphor-icons/react';
 import type { Asset, Project, Track, TrackKind } from '../../../shared/desktop.ts';
@@ -156,16 +156,18 @@ function Fader({ track, set }: { track: Track; set(values: Partial<Track>): void
     </label>
     <label className="da-start-wrap" title="从成片的第几秒开始播放这条音轨">
       <span>起点</span>
-      <input type="number" step=".01" min="0" aria-label={tracks[track.kind] + '起点（秒）'} value={start}
-        onChange={e => move(e.target.value)} onKeyDown={e => {
-          if (e.key === 'Enter') e.currentTarget.blur();
-          if (e.key === 'Escape') move(String(track.start));
-        }} onBlur={e => {
-          const value = e.currentTarget.valueAsNumber;
-          if (Number.isFinite(value) && value >= 0 && value !== track.start) set({ start: value });
-          else move(String(track.start));
-        }} />
-      <span>s</span>
+      <span className="da-start-box">
+        <input type="number" step=".01" min="0" aria-label={tracks[track.kind] + '起点（秒）'} value={start}
+          onChange={e => move(e.target.value)} onKeyDown={e => {
+            if (e.key === 'Enter') e.currentTarget.blur();
+            if (e.key === 'Escape') move(String(track.start));
+          }} onBlur={e => {
+            const value = e.currentTarget.valueAsNumber;
+            if (Number.isFinite(value) && value >= 0 && value !== track.start) set({ start: value });
+            else move(String(track.start));
+          }} />
+        <span aria-hidden="true">s</span>
+      </span>
     </label>
   </div>;
 }
@@ -267,7 +269,7 @@ export function AudioPanel({ project, patch, run, update, pause }: Common & { pa
     {project.tracks.length === 0 ? <p className="dd-help">
       {picture ? '当前使用影片自带原声。添加独立音轨时，已识别的原声将一并转入混音台。' :
         '导入歌曲、旁白或音效，可在画面出现之前先试听编排。'}
-    </p> : <p className="dd-help">预览与导出采用以下多轨混音。耳机键单听原始素材，扬声器键静音该轨。</p>}
+    </p> : <p className="dd-help">预览与导出采用以下多轨混音。</p>}
 
     {project.tracks.length > 1 && <div className="dd-between da-automix-bar">
       <button title="按用途自动平衡各轨音量，有配音时自动压低配乐与原声" onClick={() => {
@@ -293,10 +295,13 @@ export function AudioPanel({ project, patch, run, update, pause }: Common & { pa
 
         return <div key={track.id} className={'da-strip kind-' + track.kind + (track.muted ? ' muted' : '')}>
           <div className="dd-between da-strip-head">
-            <select aria-label="音轨用途" className="da-kind-select" value={track.kind}
-              onChange={e => set({ kind: e.currentTarget.value as TrackKind })}>
-              {Object.entries(tracks).map(([id, label]) => <option value={id} key={id}>{label}</option>)}
-            </select>
+            <span className="da-select">
+              <select aria-label="音轨用途" className="da-kind-select" value={track.kind}
+                onChange={e => set({ kind: e.currentTarget.value as TrackKind })}>
+                {Object.entries(tracks).map(([id, label]) => <option value={id} key={id}>{label}</option>)}
+              </select>
+              <CaretDown size={12} aria-hidden="true" />
+            </span>
             {track.muted && <span className="da-muted-tag">已静音</span>}
             <div className="da-actions">
               <IconButton title={active ? '停止试听' : '单独试听'} aria-pressed={active}
@@ -312,12 +317,15 @@ export function AudioPanel({ project, patch, run, update, pause }: Common & { pa
             </div>
           </div>
 
-          <select aria-label={'替换' + tracks[track.kind] + '素材'} title={asset?.name} value={track.assetId}
-            onChange={e => { listen(undefined); set({ assetId: e.currentTarget.value }); }}>
-            {(!asset || !available.some(a => a.id === track.assetId)) &&
-              <option value={track.assetId}>{asset?.name || '素材缺失'}</option>}
-            {available.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-          </select>
+          <span className="da-select">
+            <select aria-label={'替换' + tracks[track.kind] + '素材'} title={asset?.name} value={track.assetId}
+              onChange={e => { listen(undefined); set({ assetId: e.currentTarget.value }); }}>
+              {(!asset || !available.some(a => a.id === track.assetId)) &&
+                <option value={track.assetId}>{asset?.name || '素材缺失'}</option>}
+              {available.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+            </select>
+            <CaretDown size={12} aria-hidden="true" />
+          </span>
 
           <Fader track={track} set={set} />
 

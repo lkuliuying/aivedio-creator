@@ -1,7 +1,11 @@
+export type CommandIconId = 'music' | 'narration' | 'article' | 'idea' | 'folder' | 'sample'
+  | 'home' | 'project' | 'tasks' | 'settings' | 'theme' | 'legacy';
+
 export type CommandItem = {
   id: string;
   label: string;
   group: string;
+  icon?: CommandIconId;
   keywords?: string[];
   shortcut?: string;
   subtitle?: string;

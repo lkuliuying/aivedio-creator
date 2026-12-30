@@ -140,7 +140,7 @@ export function Create({ initial, initialBrief = '', worksRoot, open, close, run
               )}
               {kind === 'music' && (lyrics ? (
                 <div className={styles.lyricsSelected}>
-                  <TextAlignLeft size={18} />
+                  <TextAlignLeft />
                   <span title={lyrics.name}>
                     <b>{lyrics.name}</b>
                     <small>{lyricsSummary(lyrics)}</small>
@@ -152,12 +152,12 @@ export function Create({ initial, initialBrief = '', worksRoot, open, close, run
                 </div>
               ) : (
                 <button type="button" className={styles.lyricsPicker} onClick={pickLyrics}>
-                  <TextAlignLeft size={18} />
+                  <TextAlignLeft />
                   <span>
                     <b>导入歌词（可选）</b>
                     <small>支持 .lrc / .srt / .vtt / .ass / .txt</small>
                   </span>
-                  <ArrowRight size={15} />
+                  <ArrowRight />
                 </button>
               ))}
               {link && (

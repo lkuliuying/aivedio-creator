@@ -5,7 +5,7 @@
     border: 1px solid var(--vc-border);
     border-radius: var(--vc-r-md);
     box-shadow: var(--vc-shadow-popover);
-    padding: 4px;
+    padding: var(--vc-space-1);
     min-width: 172px;
     z-index: 70;
     outline: none;
@@ -24,12 +24,13 @@
   .item {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--vc-space-2);
     width: 100%;
-    padding: 6px 10px;
+    min-height: var(--vc-h-md);
+    padding: var(--vc-space-1) var(--vc-space-2);
     border-radius: var(--vc-r-xs);
-    font-size: 12.5px;
-    line-height: 1.4;
+    font-size: var(--vc-text-base);
+    line-height: var(--vc-leading-tight);
     color: var(--vc-ink);
     cursor: pointer;
     user-select: none;
@@ -58,13 +59,13 @@
   .separator {
     height: 1px;
     background: var(--vc-border-subtle);
-    margin: 4px 6px;
+    margin: var(--vc-space-1) var(--vc-space-2);
   }
 
   .shortcut {
     margin-left: auto;
     font-family: var(--vc-mono);
-    font-size: 11px;
+    font-size: var(--vc-text-xs);
     color: var(--vc-ink-3);
   }
 

@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  ArrowsOutSimple, CaretLeft, Check, Columns, Export, MonitorPlay, Sidebar, SidebarSimple,
+  ArrowsOutSimple, CaretDown, CaretLeft, Check, Columns, Export, MonitorPlay, Sidebar, SidebarSimple,
   SquaresFour, WarningCircle,
 } from '@phosphor-icons/react';
 import { BRAND_ZH } from '../../../shared/brand.ts';
@@ -19,7 +19,7 @@ import {
   type Project,
   type Version,
 } from '../../../shared/desktop.ts';
-import { chooseMode, confirmProposal, modes, proposalTarget, recipients, submission, type Action } from '../features/crew/dispatch.ts';
+import { chooseMode, confirmProposal, proposalTarget, recipients, submission, type Action } from '../features/crew/dispatch.ts';
 import type { ComposerPreferences } from '../features/notebook/preferences.ts';
 import { mergeAttachments, resolveDirectionTarget } from '../features/notebook/direction.ts';
 import { useShortcuts } from '../lib/shortcuts.ts';
@@ -481,6 +481,7 @@ export function Workspace(props: Props) {
   }
 
   const isMaster = !!version && version.id === p.selected;
+  const compareLabel = compare ? '结束对照' : 'A/B 对照';
   const stageStatus = version ? (isMaster ? '已采用' : '待审') : stages[p.stage];
   const versionName = version?.label ?? '尚未生成画面';
   const specs = version && [
@@ -518,7 +519,7 @@ export function Workspace(props: Props) {
             onClick={toggleLeft}><Sidebar /></IconButton>}
           <IconButton className="dd-home" onClick={leave} aria-label="返回作品库"
             title={shortcuts.hint('返回作品库', 'library')}><CaretLeft /></IconButton>
-          <span>{BRAND_ZH}</span>
+          {!showTree && <span>{BRAND_ZH}</span>}
         </div>
         <div className="dd-window-tabs">
           <button className="dd-title" onClick={() => show('info')} title={p.title + ' · 作品信息与工程设置'}>
@@ -529,29 +530,30 @@ export function Workspace(props: Props) {
               <WarningCircle weight="fill" color="var(--vc-crimson)" />
             </IconButton>
           )}
+          <span className="dd-view-divider" aria-hidden="true" />
           <nav className="dd-views" aria-label="切换视图">
             {(Object.keys(layouts) as View[]).map(k => {
               const [Icon, label] = layouts[k];
               return (
                 <button key={k} aria-label={label} aria-pressed={k === view && !(k === 'desk' && compare)}
                   onClick={() => { if (k === 'desk') setCompare(undefined); layout(k); }} title={shortcuts.hint(label, k)}>
-                  <Icon /><span>{label}</span>
+                  <Icon size={16} /><span>{label}</span>
                 </button>
               );
             })}
-            {version && p.versions.length > 1 && (
-              <button aria-pressed={!!compare && !board} onClick={() => compare ? setCompare(undefined) : startCompare()}>
-                <Columns />{compare ? '结束对照' : 'A/B 对照'}
-              </button>
-            )}
           </nav>
+          {version && p.versions.length > 1 && (
+            <button className="dd-compare-toggle" aria-label={compareLabel} title={compareLabel}
+              aria-pressed={!!compare && !board} onClick={() => compare ? setCompare(undefined) : startCompare()}>
+              <Columns size={16} /><span>{compareLabel}</span>
+            </button>
+          )}
           <button className="dd-version-trigger" data-tone={version && !isMaster ? 'preview' : isMaster ? 'master' : undefined}
             onClick={() => panel('versions')} title={versionName + ' · ' + stageStatus + '，查看和比较版本'}>
-            <span>{versionName}</span> · {stageStatus}
+            <span>{versionName}</span> · {stageStatus}<CaretDown size={12} aria-hidden="true" />
           </button>
         </div>
         <div className="dd-actions">
-          {p.legacy && <button className="dd-text" onClick={() => run(() => studio.legacy(p.id))}>兼容审片</button>}
           {hidden && !cinema && <IconButton title={shortcuts.hint('展开侧栏', 'sidebar')} onClick={() => hide(false)}><SidebarSimple /></IconButton>}
           {version && !isMaster && (
             <button className="dd-adopt-inline" onClick={() => choose(version)}>
@@ -737,7 +739,6 @@ export function Workspace(props: Props) {
       {!cinema && (
         <DesktopStatus agents={agents} checking={checkingAgents} onOpenPalette={onOpenPalette}>
           {specs && <span className="dd-specs">{specs}</span>}
-          <span className="dd-route">{modes[recipients(p, draft).mode]}</span>
         </DesktopStatus>
       )}
 

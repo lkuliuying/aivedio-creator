@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from
 import { Menu } from '@base-ui/react/menu';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  Aperture, ArrowUp, ArrowUpLeft, ArrowUpRight, Camera, CaretDown, CaretRight, ChatCircle, Check, ClockCounterClockwise,
+  Aperture, ArrowRight, ArrowUp, ArrowUpRight, Camera, CaretDown, CaretRight, ChatCircle, Check, ClockCounterClockwise,
   Columns, DotsThree, DownloadSimple, Eye, FileAudio, FileText, FileVideo, FilmSlate, FolderOpen, FrameCorners,
   Plus, Selection, Trash, VideoCamera, Waveform, X,
 } from '@phosphor-icons/react';
@@ -176,7 +176,7 @@ function Notebook({
         <div className="dd-marks">
           <button type="button" className={styles.pin} aria-current={!!active}
             title="回到批注帧并显示框选" onClick={() => openMark(note)}>
-            <DirectorNote {...heading} label={`批注 ${two(marks.indexOf(note) + 1)}`}
+            <DirectorNote {...heading} jumpable label={`批注 ${two(marks.indexOf(note) + 1)}`}
               time={timecode(note.time, version?.fps)} text={note.text} />
           </button>
         </div>
@@ -442,14 +442,14 @@ export function Conversation({
         <Notebook project={p} {...{ version, shot, position, board, marksOpen, onMarksChange, activeMarkId, goTo, deleteMark }} />
         {!marksOpen && !jobs.length && (!board || !shot) && (
           <div className={styles.intent}>
-            {p.brief && (shot || p.marks.length > 0) && <><h3><Aperture size={20} weight="fill" />创作简报</h3><p>{p.brief}</p></>}
+            {p.brief && (shot || p.marks.length > 0) && <><h3><Aperture size={14} />创作简报</h3><p>{p.brief}</p></>}
             {!draft.text && !draft.marker && (
               <section className="dd-starters">
                 <small>{directLight ? '你想让灯塔什么时候亮？' : version ? '针对 ' + subject + ' 的快捷指令' : '从这里开始'}</small>
                 {starters.map(([label, text]) => (
                   <button key={label} onClick={() => { change({ text }); input.current?.focus(); }}>
                     <span>{label}</span>
-                    <ArrowUpLeft />
+                    <ArrowRight size={14} />
                   </button>
                 ))}
               </section>
@@ -686,7 +686,7 @@ export function Conversation({
               {...{ project: p, draft, change, busy, agentList, settings, pendingPreferences, savePreferences, checkingAgents, onRetryDetect }} />
             <WorkModes {...{ project: p, draft, change, savePreferences, busy }} />
             {draft.marker && (
-              <button type="button" className="dd-text" disabled={!draft.text.trim() || blocked}
+              <button type="button" className={`dd-text ${styles.save}`} aria-label="保存批注" disabled={!draft.text.trim() || blocked}
                 onClick={() => dispatch('save')} title={hint('仅保存到此版本', 'save-mark')}>保存批注</button>
             )}
             <button type="button" className={`dd-primary ${styles.send}`} disabled={!canSend} aria-label={send}

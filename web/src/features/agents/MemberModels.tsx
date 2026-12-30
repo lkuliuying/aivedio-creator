@@ -90,7 +90,7 @@ export function MemberModels({ project, agents, settings, onChange, disabled, to
       {project.team.map(({ agent: id, role }) => {
         const agent = agents.find(a => a.id === id) ?? { id, name: id, available: false };
         const override = saved[id];
-        const useCli = !!override && !override.model && (!override.effort || override.effort === 'default');
+        const edit = edits[id];
         const save = (value?: AgentDefaults) => {
           const next = { ...saved };
           if (value) next[id] = value;
@@ -103,20 +103,24 @@ export function MemberModels({ project, agents, settings, onChange, disabled, to
             <div className={styles.meta}>
               <strong>{agent.name}</strong>
               <span title={role}>{role}</span>
-              <small>{edits[id]?.draft !== undefined ? '未保存' : !override ? '继承全局' : '本作品'}</small>
-              <button type="button" disabled={disabled} aria-label={agent.name + ' 使用 CLI 默认'}
-                aria-pressed={useCli} onMouseDown={e => e.preventDefault()}
-                onClick={() => save({ model: '', effort: 'default' })}>CLI 默认</button>
-              <button type="button" disabled={disabled || (!override && !edits[id])}
-                onMouseDown={e => e.preventDefault()}
-                aria-label={agent.name + ' 恢复全局'} onClick={() => save()}>
-                <ArrowCounterClockwise size={13} />恢复全局
-              </button>
+              <div className={styles.status}>
+                <small>{edit ? '未保存' : override ? '本作品' : '继承全局'}</small>
+                {override || edit ? (
+                  <button type="button" disabled={disabled} aria-label={agent.name + ' 恢复全局'}
+                    onMouseDown={e => e.preventDefault()} onClick={() => save()}>
+                    <ArrowCounterClockwise size={12} aria-hidden="true" />恢复全局
+                  </button>
+                ) : (
+                  <button type="button" disabled={disabled} aria-label={agent.name + ' 使用 CLI 默认'}
+                    onMouseDown={e => e.preventDefault()}
+                    onClick={() => save({ model: '', effort: 'default' })}>CLI 默认</button>
+                )}
+              </div>
             </div>
             <ModelFields
               topBoundary={topBoundary}
               agent={agent} value={override ?? settings.agentDefaults[id] ?? {}} disabled={disabled}
-              draft={edits[id]?.draft} error={edits[id]?.error}
+              draft={edit?.draft} error={edit?.error}
               onDraft={(draft, error) => setEdits(prev => ({ ...prev, [id]: draft === undefined ? undefined : { draft, error } }))}
               onCommit={next => save(next)}
             />

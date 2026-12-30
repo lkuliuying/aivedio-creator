@@ -2,38 +2,41 @@
   .note {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--vc-space-1);
     min-width: 0;
-    padding: 10px 12px;
-    background: var(--vc-bg-sidebar);
+    padding: var(--vc-space-3);
+    background: var(--vc-bg-subtle);
     border: 1px solid var(--vc-border-subtle);
-    border-radius: 10px;
+    border-radius: var(--vc-r-card);
     text-align: left;
     white-space: normal;
     color: var(--vc-ink-2);
-    font: 400 12.5px/1.55 var(--vc-sans);
+    font: var(--vc-fw-regular) var(--vc-text-base)/var(--vc-leading-normal) var(--vc-sans);
   }
-  button:hover .note { border-color: var(--vc-border-strong); }
+  button:is(:hover, :focus-visible) .note { border-color: var(--vc-border-strong); }
   .heading {
     display: flex;
-    gap: 6px;
+    gap: var(--vc-space-1);
     align-items: center;
-    font-size: 12px;
+    font-size: var(--vc-text-sm);
     color: var(--vc-ink-3);
   }
   .number, .clock {
     flex: none;
-    font: 12px var(--vc-mono);
+    font: var(--vc-text-sm) var(--vc-mono);
     font-variant-numeric: tabular-nums;
   }
-  .clock { margin-left: auto; }
+  .clock, .jump { margin-left: auto; }
+  .clock + .jump { margin-left: 0; }
+  .jump { transition: color var(--dur-hover) ease; }
+  button:is(:hover, :focus-visible) .jump { color: var(--vc-ink); }
   .heading b, .detail {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .heading b { font-weight: 500; color: var(--vc-ink); }
-  .detail { max-width: 35%; font-size: 11.5px; }
+  .heading b { font-weight: var(--vc-fw-medium); color: var(--vc-ink); }
+  .detail { max-width: 35%; }
   .quote {
     display: -webkit-box;
     -webkit-line-clamp: 2;

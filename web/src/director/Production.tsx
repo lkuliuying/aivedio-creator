@@ -39,8 +39,8 @@ export function TeamPanel({ project: p, patch, agents: available }: Common & { a
         <small className="dd-panel-count">{p.team.length} 名成员</small>
       </div>
       <p className="dd-help">{p.team.length > 1
-        ? '剧组协作时，星标主创按需分工，汇总后交回一版。单独交办和并行比稿可在导演手记中选择。'
-        : '当前默认单独交办。加入更多成员后，新交办默认由星标主创组织协作。'}</p>
+        ? '主创汇总交稿，手记可选单独交办或并行比稿。'
+        : '默认单独交办，加入新成员后由星标主创分工。'}</p>
     </div>
 
     <div className="dd-team-list">
@@ -48,16 +48,15 @@ export function TeamPanel({ project: p, patch, agents: available }: Common & { a
         const index = p.team.findIndex(t => t.agent === id);
         const member = p.team[index];
         const info = available.find(a => a.id === id);
-        const online = !!info?.available;
         return <div key={id} className={'dd-member' + (member ? ' joined' : '')}>
           <div className={`dd-member-head ${crewStyles.member}`}>
-            <span className={'dd-dot ' + (online ? 'ok' : 'off')} title={info?.version || info?.error || (online ? '已检测到' : '未检测到')} />
+            {!info && <span className="dd-dot off" title="未检测到" />}
             <b>{name}</b>
             {index === 0 && <span className="dd-pill">主创</span>}
             {info?.available ? (
-              <span className="dd-pill ok"><Check size={11} weight="bold" aria-hidden="true" />已就绪</span>
+              <span className="dd-pill ok" title={info.version}><Check size={12} weight="bold" aria-hidden="true" />已就绪</span>
             ) : info ? (
-              <span className="dd-pill muted">未检测到</span>
+              <span className="dd-pill muted" title={info.error}>未检测到</span>
             ) : null}
             {member && <IconButton className="dd-star-btn" title={index === 0 ? name + ' 是主创' : '设 ' + name + ' 为主创'} aria-pressed={index === 0}
               onClick={() => index > 0 && patch({ team: [member, ...p.team.filter(m => m !== member)] })}>
@@ -84,7 +83,7 @@ export function TeamPanel({ project: p, patch, agents: available }: Common & { a
     <hr />
     <div className="dd-panel-intro">
       <h3>自主程度</h3>
-      <p className="dd-help">出现重大分歧时始终由你拍板。你可以随时叫停，采用和写回都需由你操作。</p>
+      <p className="dd-help">可随时叫停，重大分歧、采用和写回由你决定。</p>
     </div>
     <div className="dd-autonomy">{(Object.keys(autonomy) as Project['autonomy'][]).map(k =>
       <button key={k} aria-pressed={p.autonomy === k} onClick={() => patch({ autonomy: k })}>
@@ -99,7 +98,7 @@ export function TeamPanel({ project: p, patch, agents: available }: Common & { a
         <h3>此作品的素材授权</h3>
         <IconButton title="登记授权" aria-pressed={adding} onClick={() => toggle(!adding)}><Plus /></IconButton>
       </div>
-      <p className="dd-help">仅登记你同意额外在线服务接收的素材类型。登记不会自动上传文件或启用未验证工具。</p>
+      <p className="dd-help">仅登记可外发的素材，不上传或启用未验证工具。</p>
     </div>
     {adding && <form className="dd-grant" onSubmit={async e => {
       e.preventDefault();
@@ -186,7 +185,9 @@ export function Versions({ project: p, run, patch, version, compare, watch, pair
               {isSelected && <span className="dd-pill ok"><Check size={11} weight="bold" aria-hidden="true" />已采用</span>}
               {isWatching && compare && <span className="dd-pill running">A 当前</span>}
               {isCompare && <span className="dd-pill compare-b">B 对照</span>}
-              {!isSelected && !isCompare && <span className="dd-pill muted">候选</span>}
+              {!isSelected && !isCompare && (isWatching && !compare
+                ? <span className="dd-pill running">当前预览</span>
+                : <span className="dd-pill muted">候选</span>)}
               <small>{when(v.created)}</small>
             </span>
           </span>
@@ -206,7 +207,7 @@ export function Versions({ project: p, run, patch, version, compare, watch, pair
     <div className="dd-stage-card">
       <div className="dd-between">
         <h3>导演签核</h3>
-        <span className={'dd-pill ' + (p.stage === 'approved' ? 'ok' : 'running')}>{stages[p.stage]}</span>
+        {p.stage === 'approved' && <span className="dd-pill ok">{stages[p.stage]}</span>}
       </div>
       <div className="dd-pipeline" aria-label="制作阶段进度">
         {stageOrder.map((st, idx) => (

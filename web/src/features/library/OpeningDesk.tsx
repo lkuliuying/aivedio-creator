@@ -9,9 +9,9 @@ import styles from './Library.module.css';
 
 const entries = ['idea', 'music', 'narration', 'article', 'linked'] as const;
 
-export function OpeningDesk({ idea, setIdea, input, create, worksRoot, rootLabel }: {
+export function OpeningDesk({ idea, setIdea, input, create }: {
   idea: string; setIdea: (text: string) => void; input: RefObject<HTMLInputElement | null>;
-  create: (kind: Kind) => void; worksRoot: string; rootLabel: string;
+  create: (kind: Kind) => void;
 }) {
   return (
     <>
@@ -19,14 +19,14 @@ export function OpeningDesk({ idea, setIdea, input, create, worksRoot, rootLabel
         <div className={styles.emblem}><BrandMark variant="app" size={44} /></div>
         <h1>你想在 <span>{BRAND_EN}</span> 中创作什么？</h1>
       </div>
-      <div>
+      <div className={styles.deskCard}>
         <div className={styles.starts} role="group" aria-label="创作起点">
           {entries.map(kind => {
             const Icon = kind === 'idea' ? Sparkle : icons[kind][0];
             return (
               <button key={kind} aria-pressed={kind === 'idea'}
                 onClick={() => kind === 'idea' ? input.current?.focus() : create(kind)}>
-                <Icon size={13} />{kind === 'linked' ? '导入工程或视频' : kinds[kind]}
+                <Icon size={14} />{kind === 'linked' ? '导入工程或视频' : kinds[kind]}
               </button>
             );
           })}
@@ -35,11 +35,13 @@ export function OpeningDesk({ idea, setIdea, input, create, worksRoot, rootLabel
           <input type="text" ref={input} aria-label="创作灵感" value={idea} onChange={e => setIdea(e.target.value)}
             placeholder="随心输入你的画面构想，例如：末班车开走以后，站台上只剩一只等人的小狗…" />
           <div className={styles.composerFoot}>
-            <button className={styles.icon} type="button" aria-label="打开新建作品弹窗"
-              title="打开新建作品弹窗" onClick={() => create('idea')}><Plus /></button>
-            <span title={worksRoot}>{rootLabel}</span>
+            <button className={styles.moreCreate} type="button" aria-label="打开新建作品弹窗"
+              title="打开完整新建作品弹窗" onClick={() => create('idea')}>
+              <Plus size={14} /><span>更多设置</span>
+            </button>
+            <kbd className={styles.enterHint}>Enter</kbd>
             <button className={styles.send} type="submit" aria-label="新建作品" title="新建作品">
-              <ArrowUp weight="bold" />
+              <ArrowUp size={16} weight="bold" />
             </button>
           </div>
         </form>

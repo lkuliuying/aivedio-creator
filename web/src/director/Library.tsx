@@ -86,8 +86,8 @@ export function Library({
         <header className={'dd-top ' + styles.top}>
           <div className={styles.left}>
             <IconButton title={folded ? '展开侧栏' : '收折侧栏'} aria-expanded={!folded}
-              onClick={() => setFolded(!folded)}><Sidebar /></IconButton>
-            {!folded && <span>{BRAND_ZH}</span>}
+              onClick={() => setFolded(!folded)}><Sidebar size={16} /></IconButton>
+            {folded && <span>{BRAND_ZH}</span>}
           </div>
           <span className={styles.view}>{view}</span>
           <button onClick={() => setCreate('linked')}>导入工程或视频</button>
@@ -107,7 +107,7 @@ export function Library({
                 {search && <IconButton title="清空搜索" onClick={() => {
                   onSearchChange('');
                   searchInput.current?.focus();
-                }}><X /></IconButton>}
+                }}><X size={16} /></IconButton>}
               </div>
               <div className={styles.filters} role="group" aria-label="按阶段筛选作品">
                 {filters.map(([key, label]) => (
@@ -131,27 +131,39 @@ export function Library({
                   <option value="created">最近创建</option>
                   <option value="title">作品名称</option>
                 </select>
-                <button onClick={resetFilters}><X />清空筛选</button>
+                <button onClick={resetFilters}><X size={14} />清空筛选</button>
               </div>
               {cards.map(card => <ProjectTile key={card.target.project.id} {...card} />)}
               {!cards.length && <p>没有匹配当前条件的作品</p>}
             </section>
           ) : (
             <div className={styles.center}>
-              <OpeningDesk idea={idea} setIdea={setIdea} input={ideaInput} create={setCreate}
-                worksRoot={worksRoot} rootLabel={rootLabel} />
+              <OpeningDesk idea={idea} setIdea={setIdea} input={ideaInput} create={setCreate} />
               <section className={styles.recent} aria-label="继续最近的作品">
-                <div className={styles.sectionHead}>
-                  {!empty && <h2>继续最近的作品</h2>}
-                  {canSample && (
-                    <button disabled={sampleBusy} onClick={onOpenSample}>
-                      {sampleBusy ? '准备示例…' : empty ? '打开示例工程' : '打开《雾海来信》内置示例'}<ArrowRight />
+                {canSample && empty && (
+                  <div className={styles.sampleBanner}>
+                    <div className={styles.info}>
+                      <h2>《雾海来信》内置示例</h2>
+                      <p>9 秒四镜有声样片，一键体验监看审片与 AI 剧组协作</p>
+                    </div>
+                    <button className={styles.sampleBtn} disabled={sampleBusy} onClick={onOpenSample}>
+                      {sampleBusy ? '准备示例…' : '打开示例工程'}<ArrowRight size={14} />
                     </button>
-                  )}
-                </div>
-                {!empty && <div className={styles.strip}>
-                  {cards.slice(0, 2).map(card => <ProjectTile key={card.target.project.id} {...card} />)}
-                </div>}
+                  </div>
+                )}
+                {!empty && <>
+                  <div className={styles.sectionHead}>
+                    <h2>继续最近的作品</h2>
+                    {canSample && (
+                      <button disabled={sampleBusy} onClick={onOpenSample}>
+                        {sampleBusy ? '准备示例…' : '打开《雾海来信》内置示例'}<ArrowRight size={14} />
+                      </button>
+                    )}
+                  </div>
+                  <div className={styles.strip}>
+                    {cards.slice(0, 2).map(card => <ProjectTile key={card.target.project.id} {...card} />)}
+                  </div>
+                </>}
               </section>
             </div>
           )}

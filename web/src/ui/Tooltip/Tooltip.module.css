@@ -2,15 +2,15 @@
   .popup {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    padding: 5px 9px;
-    border-radius: var(--vc-r-xs);
+    gap: var(--vc-space-2);
+    padding: var(--vc-space-1) var(--vc-space-2);
+    border-radius: var(--vc-r-md);
     background: var(--vc-bg-popover);
     color: var(--vc-ink);
     border: 1px solid var(--vc-border);
     box-shadow: var(--vc-shadow-popover);
-    font-size: 12px;
-    line-height: 1.35;
+    font-size: var(--vc-text-sm);
+    line-height: var(--vc-leading-tight);
     white-space: nowrap;
     z-index: 80;
     pointer-events: none;
@@ -28,13 +28,13 @@
 
   .kbd {
     font-family: var(--vc-mono);
-    font-size: 11px;
-    line-height: 1.2;
+    font-size: var(--vc-text-xs);
+    line-height: var(--vc-leading-tight);
     color: var(--vc-ink-2);
     background: var(--vc-bg-canvas);
     border: 1px solid var(--vc-border);
     border-radius: var(--vc-r-xs);
-    padding: 1px 5px;
+    padding: 0 var(--vc-space-1);
   }
 
   :root[data-effective-motion="reduced"] .popup[data-starting-style],

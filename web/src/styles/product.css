@@ -12,7 +12,7 @@
   .dd-message:not([hidden]) {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: var(--vc-space-4);
   }
   .dd-user-turn {
     align-self: flex-end;
@@ -20,28 +20,28 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     justify-items: end;
-    gap: 6px;
+    gap: var(--vc-space-2);
   }
   .dd-user-turn .dd-request {
     margin: 0;
-    padding: 8px 12px;
-    border-radius: 12px;
+    padding: var(--vc-space-2) var(--vc-space-3);
+    border-radius: var(--vc-r-card);
     background: var(--vc-groove);
     color: var(--vc-ink);
-    font-size: 13px;
-    line-height: 1.55;
+    font-size: var(--vc-text-base);
+    line-height: var(--vc-leading-normal);
   }
   .dd-user-turn .dd-att-list { justify-content: flex-end; }
 
   .dd-assistant-turn {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
+    gap: var(--vc-space-2);
   }
   .dd-step-dot {
     width: 6px;
     height: 6px;
-    border-radius: 50%;
+    border-radius: var(--vc-r-full);
     background: var(--vc-ink-3);
     flex: none;
   }
@@ -51,8 +51,8 @@
   .dd-step-dot.interrupted { background: var(--vc-crimson); }
   .dd-step-dot.waiting { background: var(--vc-warn); }
   .dd-step-msg {
-    font-size: 13px;
-    line-height: 1.6;
+    font-size: var(--vc-text-base);
+    line-height: var(--vc-leading-relaxed);
     color: var(--vc-ink-2);
   }
   .dd-reply-body {
@@ -61,8 +61,8 @@
   .dd-turn-actions {
     display: flex;
     align-items: center;
-    gap: 8px;
-    font-size: 12px;
+    gap: var(--vc-space-2);
+    font-size: var(--vc-text-sm);
     color: var(--vc-ink-3);
   }
   .dd-turn-actions > span {
@@ -74,9 +74,9 @@
   .dd .dd-turn-actions button {
     margin-left: auto;
     flex: none;
-    font-size: 12px;
-    min-height: 24px;
-    padding: 2px 6px;
+    font-size: var(--vc-text-sm);
+    min-height: var(--vc-h-xs);
+    padding: 0 var(--vc-space-2);
   }
 
   /* Suppress inner outline for borderless input inside composite CommandPalette search bar */

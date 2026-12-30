@@ -6,6 +6,7 @@
     --vc-canvas: var(--vc-bg-canvas);
     --vc-chrome: var(--vc-bg-sidebar);
     --vc-surface: var(--vc-bg-surface);
+    --vc-subtle: var(--vc-bg-subtle);
     --vc-elevated: var(--vc-bg-elevated);
     --vc-overlay: var(--vc-bg-popover);
     --vc-accent: var(--vc-ink);
@@ -24,8 +25,10 @@
     --vc-scrollbar-hover: color-mix(in srgb, var(--vc-ink) 32%, transparent);
     --vc-backdrop: light-dark(rgb(24 24 27 / 24%), rgb(0 0 0 / 52%));
     --vc-focus-ring: color-mix(in srgb, var(--vc-ink) 54%, transparent);
+    --vc-shadow-control: light-dark(0 1px 2px rgb(0 0 0 / 5%), 0 1px 2px rgb(0 0 0 / 28%));
     --vc-shadow-card: light-dark(0 1px 2px rgb(0 0 0 / 4%), 0 1px 3px rgb(0 0 0 / 24%));
-    --vc-shadow-composer: light-dark(0 2px 10px rgb(0 0 0 / 5%), 0 4px 16px rgb(0 0 0 / 28%)), 0 0 0 1px var(--vc-border);
+    --vc-shadow-composer-depth: light-dark(0 2px 10px rgb(0 0 0 / 5%), 0 4px 16px rgb(0 0 0 / 28%));
+    --vc-shadow-composer: var(--vc-shadow-composer-depth), 0 0 0 1px var(--vc-border);
     --vc-shadow-popover: 0 8px 24px rgb(0 0 0 / 26%), 0 0 0 1px var(--vc-border-subtle);
     --vc-shadow-dialog: 0 18px 48px light-dark(rgb(0 0 0 / 16%), rgb(0 0 0 / 36%));
     --vc-shadow-toast: 0 8px 20px rgb(0 0 0 / 23%);
@@ -37,7 +40,8 @@
     --vc-crimson-soft: color-mix(in srgb, var(--vc-crimson) 13%, transparent);
     --vc-display-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", SimSun, serif;
 
-    /* Spacing scale (4px rhythm) */
+    /* Spacing scale (4px rhythm, 2px inset for segmented controls) */
+    --vc-space-hairline: 2px;
     --vc-space-1: 4px;
     --vc-space-2: 8px;
     --vc-space-3: 12px;
@@ -50,14 +54,32 @@
     --vc-r-xs: 4px;
     --vc-r-sm: 6px;
     --vc-r-md: 8px;
-    --vc-r-lg: 14px;
+    --vc-r-card: 12px;
+    --vc-r-lg: 16px;
     --vc-r-xl: 16px;
+    --vc-r-full: 9999px;
+
+    /* Control heights */
+    --vc-h-xs: 24px;
+    --vc-h-sm: 28px;
+    --vc-h-md: 32px;
+    --vc-h-lg: 36px;
 
     /* Typography */
     --sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
     --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
     --vc-sans: var(--sans);
     --vc-mono: var(--mono);
+    --vc-text-xs: 11px;
+    --vc-text-sm: 12px;
+    --vc-text-base: 13px;
+    --vc-text-md: 14px;
+    --vc-text-lg: 16px;
+    --vc-text-xl: 20px;
+    --vc-text-display: 24px;
+    --vc-leading-tight: 1.35;
+    --vc-leading-normal: 1.5;
+    --vc-leading-relaxed: 1.65;
     --vc-fw-regular: 400;
     --vc-fw-medium: 500;
     --vc-fw-semibold: 600;
@@ -87,12 +109,14 @@
   /* Chromium versions that only accept colors inside light-dark(). */
   @supports not (box-shadow: light-dark(0 1px 2px black, 0 1px 3px black)) {
     :root {
+      --vc-shadow-control: 0 1px 2px rgb(0 0 0 / 5%);
       --vc-shadow-card: 0 1px 2px rgb(0 0 0 / 4%);
-      --vc-shadow-composer: 0 2px 10px rgb(0 0 0 / 5%), 0 0 0 1px var(--vc-border);
+      --vc-shadow-composer-depth: 0 2px 10px rgb(0 0 0 / 5%);
     }
     :root:is([data-theme="studio-slate"], [data-theme="darkroom"]) {
+      --vc-shadow-control: 0 1px 2px rgb(0 0 0 / 28%);
       --vc-shadow-card: 0 1px 3px rgb(0 0 0 / 24%);
-      --vc-shadow-composer: 0 4px 16px rgb(0 0 0 / 28%), 0 0 0 1px var(--vc-border);
+      --vc-shadow-composer-depth: 0 4px 16px rgb(0 0 0 / 28%);
     }
   }
 
@@ -126,7 +150,7 @@
   *::-webkit-scrollbar-thumb {
     background: var(--vc-scrollbar);
     border: 2px solid transparent;
-    border-radius: 9999px;
+    border-radius: var(--vc-r-full);
     background-clip: padding-box;
   }
   *::-webkit-scrollbar-thumb:hover {

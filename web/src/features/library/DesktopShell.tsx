@@ -31,15 +31,14 @@ export function ProjectSidebar({
   return (
     <aside className={styles.sidebar} aria-label="作品导航">
       <div className={styles.brand}>
-        <BrandMark />{BRAND_EN}
-        <IconButton title={shortcuts.hint('打开命令面板', 'palette')} onClick={onOpenPalette}><MagnifyingGlass /></IconButton>
-        <IconButton title="打开新建窗口" onClick={onCreate}><Plus /></IconButton>
+        <BrandMark size={16} />{BRAND_EN}
+        <IconButton title={shortcuts.hint('打开命令面板', 'palette')} onClick={onOpenPalette}><MagnifyingGlass size={16} /></IconButton>
       </div>
       <div className={styles.actions}>
         <button aria-label={onStart ? '新建作品，输入灵感' : '新建作品'} aria-current={startActive}
-          onClick={onStart ?? onCreate}><Plus />新建作品</button>
+          onClick={onStart ?? onCreate}><Plus size={16} />新建作品</button>
         <button aria-label="后台任务中心" onClick={onTasks}>
-          <Clock />后台任务
+          <Clock size={16} />后台任务
           {decisions > 0 ? <span className={styles.badge} data-tone="pending">待拍板 {decisions}</span>
             : activeTasks > 0 && <span className={styles.badge}>{activeTasks}</span>}
         </button>
@@ -50,9 +49,9 @@ export function ProjectSidebar({
       </div>
       <div className={styles.foot}>
         <button onClick={onToggleTheme}>
-          {theme === 'daylight' ? <><Moon />深色模式</> : <><Sun />浅色模式</>}
+          {theme === 'daylight' ? <><Moon size={16} />深色模式</> : <><Sun size={16} />浅色模式</>}
         </button>
-        <IconButton title="设置" onClick={onSettings}><GearSix /></IconButton>
+        <IconButton title="设置" onClick={onSettings}><GearSix size={16} /></IconButton>
       </div>
     </aside>
   );

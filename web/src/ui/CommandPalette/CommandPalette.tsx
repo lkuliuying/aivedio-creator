@@ -1,8 +1,26 @@
-import { MagnifyingGlass } from '@phosphor-icons/react';
+import {
+  Clock, FileText, FilmSlate, FilmStrip, FolderOpen, GearSix, House, Lightbulb,
+  MagnifyingGlass, Microphone, MonitorPlay, MusicNotes, Palette, type Icon,
+} from '@phosphor-icons/react';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { filterCommands, type CommandItem } from '../../lib/commands.ts';
+import { filterCommands, type CommandIconId, type CommandItem } from '../../lib/commands.ts';
 import { formatShortcut, shortcutChord, useShortcuts } from '../../lib/shortcuts.ts';
 import styles from './CommandPalette.module.css';
+
+const commandIcons: Record<CommandIconId, Icon> = {
+  music: MusicNotes,
+  narration: Microphone,
+  article: FileText,
+  idea: Lightbulb,
+  folder: FolderOpen,
+  sample: FilmSlate,
+  home: House,
+  project: FilmStrip,
+  tasks: Clock,
+  settings: GearSix,
+  theme: Palette,
+  legacy: MonitorPlay,
+};
 
 /** Local navigation always takes priority over application shortcuts. */
 export function CommandPalette({
@@ -16,6 +34,7 @@ export function CommandPalette({
   const { label } = useShortcuts();
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const results = useMemo(() => filterCommands(commands, query), [commands, query]);
 
   useEffect(() => {
@@ -24,6 +43,7 @@ export function CommandPalette({
 
   useEffect(() => {
     setActiveIndex(0);
+    listRef.current?.scrollTo({ top: 0 });
   }, [query]);
 
   const executeAt = (idx: number) => {
@@ -68,12 +88,14 @@ export function CommandPalette({
               e.preventDefault();
               (e.shiftKey ? last : first)?.focus();
             }
-          } else if (e.key === 'ArrowDown') {
+          } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             e.preventDefault();
-            if (results.length) setActiveIndex((i) => (i + 1) % results.length);
-          } else if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            if (results.length) setActiveIndex((i) => (i - 1 + results.length) % results.length);
+            if (!results.length) return;
+            const delta = e.key === 'ArrowDown' ? 1 : -1;
+            const next = (activeIndex + delta + results.length) % results.length;
+            setActiveIndex(next);
+            if (next === 0) listRef.current?.scrollTo({ top: 0 });
+            else listRef.current?.querySelectorAll('[role="option"]')[next]?.scrollIntoView({ block: 'nearest' });
           } else if (e.key === 'Enter') {
             e.preventDefault();
             if (!e.repeat && !e.shiftKey) executeAt(activeIndex);
@@ -94,11 +116,12 @@ export function CommandPalette({
           <kbd className={styles.kbd}>Esc</kbd>
         </div>
 
-        <div className={styles.list} role="listbox">
+        <div className={styles.list} role="listbox" ref={listRef}>
           {!results.length ? (
             <div className={styles.empty}>没有匹配的命令或工程</div>
           ) : (
             results.map((item, idx) => {
+              const ItemIcon = item.icon && commandIcons[item.icon];
               const showGroup = item.group !== lastGroup;
               lastGroup = item.group;
               return (
@@ -110,10 +133,11 @@ export function CommandPalette({
                     aria-selected={idx === activeIndex}
                     data-active={idx === activeIndex ? 'true' : undefined}
                     className={styles.item}
-                    onMouseEnter={() => setActiveIndex(idx)}
+                    onMouseMove={() => setActiveIndex(idx)}
                     onFocus={() => setActiveIndex(idx)}
                     onClick={() => executeAt(idx)}
                   >
+                    {ItemIcon && <ItemIcon className={styles.itemIcon} size={14} aria-hidden="true" />}
                     <span className={styles.itemMeta}>
                       <b>{item.label}</b>
                       {item.subtitle && <small>{item.subtitle}</small>}

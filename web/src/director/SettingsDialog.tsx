@@ -313,7 +313,6 @@ export function SettingsDialog({
                       <div className="fc-agent-card" key={a.id}>
                         <div className="dd-between">
                           <div className="dd-agent-meta">
-                            <span className={'dd-dot ' + (a.available ? 'ok' : 'off')} aria-hidden="true" />
                             <div>
                               <b>{a.name}</b>
                               <small>{a.version || a.error || '未找到可执行命令'}</small>

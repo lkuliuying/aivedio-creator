@@ -53,9 +53,10 @@ export function RecipientPicker({
       trigger={
         <button type="button" aria-label={maker ? '成员模型' : '交办方式与成员'} className={styles.picker} title={title}>
           <span>{maker ? '制作人 · ' + maker : <>
-            <span className={styles.mode}>{modes[mode]} · </span>{name}{effort && ' · ' + effort}
+            <span className={styles.mode}>{modes[mode]} · </span>{name}
+            {effort && <span className={styles.effort}> · {effort}</span>}
           </>}</span>
-          <CaretDown size={12} />
+          <CaretDown size={12} aria-hidden="true" />
         </button>
       }>
       {!maker && <>

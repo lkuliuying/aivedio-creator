@@ -2,15 +2,15 @@
   .feed {
     display: flex;
     flex-direction: column;
-    gap: 14px;
-    padding: 14px 16px 8px;
+    gap: var(--vc-space-4);
+    padding: var(--vc-space-4) var(--vc-space-4) var(--vc-space-2);
     scrollbar-gutter: auto;
   }
   .feed > * { flex: none; min-width: 0; }
   .feed button.trace {
-    font-size: 12px;
+    font-size: var(--vc-text-sm);
     color: var(--vc-ink);
-    padding: 8px 12px;
+    padding: var(--vc-space-2) var(--vc-space-3);
     border-radius: var(--vc-r-md);
     background: var(--vc-groove);
     border: 0;
@@ -19,20 +19,19 @@
   .feed button.pin {
     display: block;
     width: 100%;
-    border-radius: 10px;
+    border-radius: var(--vc-r-card);
     text-align: left;
     white-space: normal;
     border: 0;
     background: transparent;
     padding: 0;
   }
-  .feed button.pin:hover, .feed button.pin:focus-visible { outline: 2px solid var(--vc-ink-2); outline-offset: 2px; }
-  .list { display: grid; gap: 8px; }
+  .list { display: grid; gap: var(--vc-space-2); }
   .row {
     display: flex;
     align-items: flex-start;
     border-bottom: 1px solid var(--vc-border-subtle);
-    padding-bottom: 8px;
+    padding-bottom: var(--vc-space-2);
   }
   .row button.jump {
     flex: 1;
@@ -40,21 +39,21 @@
     grid-template-columns: minmax(0, 1fr);
     text-align: left;
     min-width: 0;
-    padding: 8px;
+    padding: var(--vc-space-2);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    font-size: 13px;
-    line-height: 1.65;
+    font-size: var(--vc-text-base);
+    line-height: var(--vc-leading-relaxed);
     background: transparent;
     border-color: transparent;
   }
   .byline {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--vc-space-2);
     color: var(--vc-ink-2);
   }
-  .byline time, .guide h3 time { font: 500 12px var(--vc-mono); color: var(--vc-ink-2); }
+  .byline time, .guide h3 time { font: var(--vc-fw-medium) var(--vc-text-sm) var(--vc-mono); color: var(--vc-ink-2); }
   .byline > span, .version > span, .scope strong, .scope time, .picker > span, .step summary > span:last-of-type {
     white-space: nowrap;
     overflow: hidden;
@@ -64,41 +63,41 @@
   .row button.jump:hover { background: var(--vc-hover); }
   .guide, .intent {
     display: grid;
-    gap: 12px;
+    gap: var(--vc-space-3);
     grid-template-columns: minmax(0, 1fr);
-    font-size: 13px;
+    font-size: var(--vc-text-base);
   }
   .guide h3, .intent h3 {
     display: flex;
     align-items: center;
-    gap: 8px;
-    font-size: 13px;
+    gap: var(--vc-space-2);
+    font-size: var(--vc-text-base);
   }
   .guide h3 {
     justify-content: space-between;
-    padding-bottom: 8px;
+    padding-bottom: var(--vc-space-2);
     border-bottom: 1px solid var(--vc-border);
   }
   .guide > div {
     display: grid;
     grid-template-columns: auto 2.8em minmax(0, 1fr);
     align-items: start;
-    gap: 8px;
+    gap: var(--vc-space-2);
     color: var(--vc-ink-2);
   }
-  .guide svg { margin-top: .2em; }
+  .guide svg { margin-top: var(--vc-space-1); }
   .intent p { color: var(--vc-ink-2); }
 
   .step summary {
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 5px 8px;
-    min-height: 30px;
-    border-radius: 7px;
+    gap: var(--vc-space-2);
+    padding: var(--vc-space-1) var(--vc-space-2);
+    min-height: var(--vc-h-md);
+    border-radius: var(--vc-r-md);
     background: var(--vc-bg-sidebar);
     border: 1px solid var(--vc-border-subtle);
-    font-size: 12px;
+    font-size: var(--vc-text-sm);
     color: var(--vc-ink-2);
     cursor: pointer;
   }
@@ -107,25 +106,25 @@
   .step[open] > summary > svg:last-child { transform: rotate(90deg); }
   .stepInfo {
     display: grid;
-    padding: 8px;
+    padding: var(--vc-space-2);
     color: var(--vc-ink-2);
-    font-size: 12px;
-    line-height: 1.65;
+    font-size: var(--vc-text-sm);
+    line-height: var(--vc-leading-relaxed);
     overflow-wrap: anywhere;
     user-select: text;
   }
   .review {
-    padding-top: 8px;
+    padding-top: var(--vc-space-2);
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-    font-size: 14px;
+    gap: var(--vc-space-3);
+    font-size: var(--vc-text-md);
   }
   .pair {
     display: grid;
     grid-auto-columns: minmax(0, 1fr);
     grid-auto-flow: column;
-    gap: 12px;
+    gap: var(--vc-space-3);
   }
   .pair button {
     display: block;
@@ -134,7 +133,7 @@
     padding: 0;
     text-align: left;
     min-width: 0;
-    font-size: 12px;
+    font-size: var(--vc-text-sm);
   }
   .poster {
     position: relative;
@@ -151,28 +150,28 @@
   .poster img { width: 100%; height: 100%; object-fit: cover; }
   .poster b {
     position: absolute;
-    top: 6px;
-    left: 6px;
-    padding: 2px 6px;
+    top: var(--vc-space-2);
+    left: var(--vc-space-2);
+    padding: var(--vc-space-1) var(--vc-space-2);
     border-radius: var(--vc-r-xs);
     background: var(--vc-matte);
-    font: 600 12px var(--vc-mono);
+    font: var(--vc-fw-semibold) var(--vc-text-sm) var(--vc-mono);
   }
   .pair button:hover .poster { outline-color: var(--vc-ink-2); }
   .pair [aria-current="true"] .poster { outline: 2px solid var(--vc-primary); outline-offset: -2px; }
   .version, .version em {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--vc-space-1);
     color: var(--vc-ink-2);
   }
-  .version { justify-content: space-between; margin-top: 8px; }
+  .version { justify-content: space-between; margin-top: var(--vc-space-2); }
   .version em { font-style: normal; color: var(--vc-ink); }
-  .review .compare { min-height: 34px; color: var(--vc-ink); background: var(--vc-bg-surface); }
+  .review .compare { min-height: var(--vc-h-md); color: var(--vc-ink); background: var(--vc-bg-surface); }
   .review .compare:hover { background: var(--vc-hover); }
 
   .compose {
-    padding: 8px 12px 10px;
+    padding: var(--vc-space-2) var(--vc-space-3) var(--vc-space-3);
     flex: none;
     min-width: 0;
     container-type: inline-size;
@@ -180,9 +179,9 @@
   .input {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 6px;
-    padding: 8px 10px;
-    border-radius: 13px;
+    gap: var(--vc-space-2);
+    padding: var(--vc-space-2) var(--vc-space-3);
+    border-radius: var(--vc-r-card);
     box-shadow: var(--vc-shadow-composer);
     background: var(--vc-bg-surface);
   }
@@ -192,31 +191,41 @@
   .input textarea {
     display: block;
     height: 44px;
-    padding: 2px 4px;
+    padding: 0 var(--vc-space-1);
     border: 0;
     background: transparent;
-    font-size: 13px;
-    line-height: 1.5;
+    font-size: var(--vc-text-base);
+    line-height: var(--vc-leading-normal);
     resize: none;
   }
   .location, .scope, .submit, .files, .anchor, .workModes, .modelHeading {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--vc-space-1);
     min-width: 0;
   }
   .location {
-    padding: 0 4px;
-    font-size: 11.5px;
+    padding: 0 var(--vc-space-1);
+    font-size: var(--vc-text-sm);
     min-height: 20px;
     color: var(--vc-ink-3);
   }
   .location > :last-child:not(.scope, .restore) { margin-left: auto; white-space: nowrap; }
-  .location kbd { font: 11px var(--vc-sans); }
-  .scope { flex: 1; padding-right: 4px; }
+  .location kbd {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 var(--vc-space-1);
+    border-radius: var(--vc-r-xs);
+    background: var(--vc-bg-elevated);
+    border: 1px solid var(--vc-border-subtle);
+    font-family: var(--vc-mono);
+    font-size: var(--vc-text-xs);
+  }
+  .scope { flex: 1; padding-right: var(--vc-space-1); }
   .scope > span { flex: none; }
-  .scope strong { color: var(--vc-ink); font-weight: 500; }
-  .scope time { font: 11.5px var(--vc-mono); }
+  .scope strong { color: var(--vc-ink); font-weight: var(--vc-fw-medium); }
+  .scope time { font: var(--vc-text-sm) var(--vc-mono); }
   .scope button {
     width: 20px;
     height: 20px;
@@ -230,48 +239,62 @@
     padding: 0;
     background: transparent;
     border: 0;
-    font-size: 12px;
+    font-size: var(--vc-text-sm);
     color: var(--vc-ink-2);
   }
-  .notice { padding-inline: 4px; color: var(--vc-warn); }
-  .input :global(.dd-att-strip) { padding: 0 4px; border: 0; max-height: 64px; }
-  .input button.restore:hover, .submit button:not(.send):hover:not(:disabled), .submit button[aria-expanded="true"] {
+  .notice { padding-inline: var(--vc-space-1); color: var(--vc-warn); }
+  .input :global(.dd-att-strip) { padding: 0 var(--vc-space-1); border: 0; max-height: 64px; }
+  .input button.restore:hover, .submit button:not(.send, [aria-pressed="true"]):hover:not(:disabled), .submit button[aria-expanded="true"] {
     color: var(--vc-ink);
     background: var(--vc-hover);
   }
   .submit button {
-    padding: 0 6px;
-    font-size: 12px;
-    min-height: 26px;
+    padding: 0 var(--vc-space-1);
+    font-size: var(--vc-text-sm);
+    min-height: var(--vc-h-sm);
     border: 0;
     background: transparent;
   }
   .submit > button:disabled:not(.send) { color: var(--vc-ink-3); opacity: .7; cursor: not-allowed; }
-  .files { gap: 2px; }
-  .files button { width: 24px; height: 26px; padding: 0; color: var(--vc-ink-2); }
+  .files, .save { flex: none; }
+  .files button { width: var(--vc-h-xs); height: var(--vc-h-sm); padding: 0; color: var(--vc-ink-2); }
   .submit button.picker {
-    gap: 4px;
+    gap: var(--vc-space-1);
     min-width: 0;
-    border-radius: 10px;
+    border-radius: var(--vc-r-sm);
     color: var(--vc-ink);
   }
   .submit button[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
   .workModes {
     flex: none;
     margin-left: auto;
-    gap: 0;
   }
-  .workModes button { color: var(--vc-ink-3); }
-  .workModes button[aria-pressed="true"] {
+  .workModes, .modes {
+    padding: var(--vc-space-hairline);
+    gap: var(--vc-space-hairline);
+    border-radius: var(--vc-r-md);
     background: var(--vc-groove);
+  }
+  .workModes button {
+    height: var(--vc-h-xs);
+    min-height: var(--vc-h-xs);
+    padding: 0 var(--vc-space-2);
+    border-radius: var(--vc-r-sm);
+    font-weight: var(--vc-fw-regular);
+    color: var(--vc-ink-2);
+  }
+  .workModes button[aria-pressed="true"] {
+    background: var(--vc-bg-surface);
+    box-shadow: var(--vc-shadow-control);
     color: var(--vc-ink);
+    font-weight: var(--vc-fw-medium);
   }
   .submit button.send {
     flex: none;
-    width: 28px;
-    height: 28px;
+    width: var(--vc-h-sm);
+    height: var(--vc-h-sm);
     padding: 0;
-    border-radius: 50%;
+    border-radius: var(--vc-r-full);
     background: var(--vc-primary);
     color: var(--vc-on-primary);
     box-shadow: none;
@@ -286,55 +309,51 @@
     max-height: min(70vh, var(--available-height, 480px));
     overflow-y: auto;
     overscroll-behavior: contain;
-    font-size: 13px;
+    font-size: var(--vc-text-base);
   }
   .models {
     display: grid;
-    gap: 8px;
+    gap: var(--vc-space-2);
     grid-template-columns: minmax(0, 1fr);
-    padding: 12px;
+    padding: var(--vc-space-3);
   }
-  .models > small, .modeHelp small { line-height: 1.5; font-size: 12px; color: var(--vc-ink-2); overflow-wrap: anywhere; }
-  .modeHelp { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .models > small, .modeHelp small { line-height: var(--vc-leading-normal); font-size: var(--vc-text-sm); color: var(--vc-ink-2); overflow-wrap: anywhere; }
+  .modeHelp { display: flex; align-items: center; justify-content: space-between; gap: var(--vc-space-2); }
   .modeHelp button { flex: none; border-radius: var(--vc-r-sm); }
   .modelHeading { justify-content: space-between; }
-  .memberRow + .modelHeading { border-top: 1px solid var(--vc-border); padding-top: 8px; }
-  .modelHeading strong { font-size: 13px; font-weight: 600; }
+  .memberRow + .modelHeading { border-top: 1px solid var(--vc-border); padding-top: var(--vc-space-2); }
+  .modelHeading strong { font-size: var(--vc-text-base); font-weight: var(--vc-fw-semibold); }
   .modeHelp button, .modelHeading button, .location .retry {
     background: transparent;
     border: 0;
-    padding: 2px 4px;
-    min-height: 22px;
-    font-size: 12px;
+    padding: 0 var(--vc-space-1);
+    min-height: var(--vc-h-xs);
+    font-size: var(--vc-text-sm);
     color: var(--vc-ink-2);
     cursor: pointer;
   }
   .modelHeading .retry, .location .retry { color: var(--vc-crimson); }
-  .modeHelp button:hover, .modelHeading button:hover, .location .retry:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .modeHelp button:hover, .modelHeading button:hover, .location .retry:hover { text-decoration: underline; text-underline-offset: var(--vc-space-1); }
   .modes {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 4px;
-    padding: 4px;
-    border-radius: 9px;
-    background: var(--vc-groove);
   }
-  .memberRow, .recipients { display: flex; gap: 4px; flex-wrap: wrap; }
+  .memberRow, .recipients { display: flex; gap: var(--vc-space-1); flex-wrap: wrap; }
   .addMember {
-    gap: 4px;
-    height: 28px;
-    padding: 0 8px;
+    gap: var(--vc-space-1);
+    height: var(--vc-h-sm);
+    padding: 0 var(--vc-space-2);
     border: 1px dashed var(--vc-border-strong);
     border-radius: var(--vc-r-sm);
     background: transparent;
     color: var(--vc-ink-2);
-    font-size: 12px;
+    font-size: var(--vc-text-sm);
   }
   .addMember:hover:not(:disabled) { border-style: solid; background: var(--vc-hover); color: var(--vc-ink-hover); }
   .modes button, .recipients button {
-    padding: 4px 6px;
-    min-height: 28px;
-    font-size: 12px;
+    padding: var(--vc-space-1) var(--vc-space-2);
+    min-height: var(--vc-h-sm);
+    font-size: var(--vc-text-sm);
     cursor: pointer;
     color: var(--vc-ink-2);
     background: transparent;
@@ -343,12 +362,12 @@
   }
   .modes button[aria-pressed="true"], .recipients button[aria-pressed="true"] {
     color: var(--vc-ink);
-    font-weight: 500;
+    font-weight: var(--vc-fw-medium);
     background: var(--vc-bg-surface);
     border-color: var(--vc-border);
   }
   .recipients button[aria-pressed="true"] { border-color: var(--vc-ink); }
-  .models button:hover:not(:disabled) { background: var(--vc-hover); }
+  .models button:hover:not(:disabled, [aria-pressed="true"]) { background: var(--vc-hover); }
   .modes button:disabled { opacity: .55; cursor: default; }
   .recipients button:disabled { opacity: 1; cursor: default; }
   .models :is(button, select):focus-visible { outline: 2px solid var(--vc-focus-ring); }
@@ -362,8 +381,8 @@
     border: 0;
     background: transparent;
     color: inherit;
-    font-size: 12px;
-    padding: 0 4px;
+    font-size: var(--vc-text-sm);
+    padding: 0 var(--vc-space-1);
   }
   .anchor button:hover { color: var(--vc-ink); }
   .anchor button span {
@@ -374,20 +393,20 @@
   .anchor button .context {
     display: flex;
     flex-wrap: wrap;
-    gap: 2px 8px;
+    gap: var(--vc-space-1) var(--vc-space-2);
     text-align: left;
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .context b { font-weight: 500; }
+  .context b { font-weight: var(--vc-fw-medium); }
   .context small { font-variant-numeric: tabular-nums; }
   .anchor button + button { color: var(--vc-ink-2); flex: none; }
   .choices { min-width: 0; }
   .choices button {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    padding: 8px;
-    gap: 4px;
+    padding: var(--vc-space-2);
+    gap: var(--vc-space-1);
     width: 100%;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -400,22 +419,26 @@
   .choices button:hover { background: var(--vc-hover); }
   .choices button + button { border-top: 1px solid var(--vc-border); }
   .choices span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .choices span, .choices small { color: var(--vc-ink-2); font-size: 12px; line-height: 1.5; }
-  @container (max-width: 370px) {
-    .submit:has(> button + button) .mode { display: none; }
+  .choices span, .choices small { color: var(--vc-ink-2); font-size: var(--vc-text-sm); line-height: var(--vc-leading-normal); }
+  @container (max-width: 320px) {
+    .submit:not(:has(.save)) .mode { display: none; }
   }
-  @container (max-width: 335px) {
-    .submit .mode { display: none; }
+  @container (320px < width <= 368px) {
+    .submit:not(:has(.save)) .effort { display: none; }
   }
-  @container (max-width: 315px) {
-    .input { padding-inline: 8px; }
-    .submit { gap: 2px; }
-    .submit button { padding-inline: 4px; }
-    .submit .files button, .submit button.send { padding: 0; }
+  @container (328px < width <= 392px) {
+    .submit:has(.save) :is(.mode, .effort) { display: none; }
+  }
+  @container (max-width: 328px) {
+    .submit:has(.save) {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto auto;
+    }
+    .submit:has(.save) .picker { grid-column: 2 / -1; justify-self: start; }
+    .submit:has(.save) .workModes { grid-column: 1 / 3; }
   }
   @media (max-height: 740px) {
-    .feed { gap: 12px; padding: 12px; }
-    .guide, .intent { gap: 8px; }
-    .input { gap: 4px; }
+    .feed { gap: var(--vc-space-3); padding: var(--vc-space-3); }
+    .guide, .intent { gap: var(--vc-space-2); }
   }
 }

@@ -5,7 +5,7 @@ export const THEME_ORDER: readonly ThemeId[] = [DEFAULT_THEME, 'studio-slate', '
 
 type Palette = {
   'bg-canvas': string; 'bg-sidebar': string; 'bg-surface': string; 'bg-elevated': string;
-  'bg-popover': string; hover: string; active: string; groove: string;
+  'bg-subtle': string; 'bg-popover': string; hover: string; active: string; groove: string;
   ink: string; 'ink-2': string; 'ink-3': string; 'ink-hover': string;
   primary: string; 'on-primary': string; locator: string; warn: string;
   cyan: string; emerald: string; crimson: string; 'crimson-hover': string;
@@ -32,9 +32,9 @@ export type ThemeChrome = ThemeSpec['chrome'];
 export type ThemePreview = ThemeSpec['preview'];
 
 const studio: Palette = {
-  'bg-sidebar': '#161618', 'bg-canvas': '#1c1c1f', 'bg-surface': '#222226',
+  'bg-sidebar': '#161618', 'bg-canvas': '#1c1c1f', 'bg-surface': '#222226', 'bg-subtle': '#1f1f24',
   'bg-elevated': '#29292e', 'bg-popover': '#242429', groove: '#131316', hover: '#2c2c32', active: '#33333a',
-  ink: '#ececef', 'ink-2': '#a8a8b3', 'ink-3': '#9696a2', 'ink-hover': '#ffffff',
+  ink: '#ececef', 'ink-2': '#a8a8b3', 'ink-3': '#9b9ba7', 'ink-hover': '#ffffff',
   primary: '#f4f4f6', 'on-primary': '#141416', locator: '#f05252', warn: '#f59e0b',
   cyan: '#2dd4bf', emerald: '#34d399', crimson: '#f87171', 'crimson-hover': '#fca5a5',
   'border-subtle': '#24242a', border: '#2d2d34', 'border-strong': '#3e3e47',
@@ -42,18 +42,18 @@ const studio: Palette = {
 
 export const THEME_SPECS: Record<ThemeId, ThemeSpec> = {
   daylight: theme('daylight', '清朗白', '纯白画布与浅灰侧栏', {
-    'bg-sidebar': '#f7f7f8', 'bg-canvas': '#ffffff', 'bg-surface': '#ffffff',
+    'bg-sidebar': '#f7f7f8', 'bg-canvas': '#ffffff', 'bg-surface': '#ffffff', 'bg-subtle': '#f8f9fa',
     'bg-elevated': '#f3f4f6', 'bg-popover': '#ffffff', groove: '#f2f3f5', hover: '#eceef0', active: '#e6e8ec',
     ink: '#18181b', 'ink-2': '#52525b', 'ink-3': '#63636e', 'ink-hover': '#09090b',
     primary: '#18181b', 'on-primary': '#ffffff', locator: '#e5484d', warn: '#b45309',
     cyan: '#0f766e', emerald: '#15803d', crimson: '#b91c1c', 'crimson-hover': '#991b1b',
-    'border-subtle': '#eeeff2', border: '#e6e7ea', 'border-strong': '#d4d6dc',
+    'border-subtle': '#eceef2', border: '#e2e5ea', 'border-strong': '#cfd4dd',
   }),
   'studio-slate': theme('studio-slate', '专业暗', '中性深灰画布与浅色控件', studio),
   darkroom: theme('darkroom', '深邃暗房', '低亮度中性背景，专注画面', {
-    ...studio, 'bg-sidebar': '#0c0c0e', 'bg-canvas': '#111113', 'bg-surface': '#18181b',
+    ...studio, 'bg-sidebar': '#0c0c0e', 'bg-canvas': '#111113', 'bg-surface': '#18181b', 'bg-subtle': '#151519',
     'bg-elevated': '#212126', 'bg-popover': '#1d1d22', groove: '#08080a', hover: '#26262c', active: '#2f2f36',
-    ink: '#e7e7eb', 'ink-2': '#a4a4ad', 'ink-3': '#92929c', primary: '#eaeae8', 'on-primary': '#111113',
+    ink: '#e7e7eb', 'ink-2': '#a4a4ad', 'ink-3': '#9696a0', primary: '#eaeae8', 'on-primary': '#111113',
     'border-subtle': '#1e1e23', border: '#27272e', 'border-strong': '#383842',
   }),
 };

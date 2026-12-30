@@ -51,10 +51,10 @@ export function ProjectRow(props: CardProps & {
     <ContextMenu items={items}>
       <div className={styles.row} data-active={active}>
         <button className={styles.project} aria-current={active ? "true" : undefined} onClick={open} aria-label={project.title} title={project.title}>
-          <Folder /><span className={styles.ellipsis}>{project.title}</span><Status project={project} compact />
+          <Folder size={16} /><span className={styles.ellipsis}>{project.title}</span><Status project={project} compact />
         </button>
         <Menu.Root>
-          <Menu.Trigger aria-label={project.title + ' 的更多操作'} className={styles.more}><DotsThree weight="bold" /></Menu.Trigger>
+          <Menu.Trigger aria-label={project.title + ' 的更多操作'} className={styles.more}><DotsThree size={16} weight="bold" /></Menu.Trigger>
           <Menu.Portal>
             <Menu.Positioner align="end" sideOffset={4} style={{ zIndex: 80 }}>
               <Menu.Popup className={menu.popup}>

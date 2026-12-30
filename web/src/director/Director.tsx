@@ -41,11 +41,11 @@ const DEFAULT_SETTINGS: AppSettings = {
   agentDefaults: {},
 };
 
+const jobIcons = { export: Export, preview: FilmSlate, chat: ChatTeardropText, make: FilmStrip };
+
 function jobIcon(type: Job['type']) {
-  if (type === 'export') return <Export />;
-  if (type === 'preview') return <FilmSlate />;
-  if (type === 'chat') return <ChatTeardropText />;
-  return <FilmStrip />;
+  const Icon = jobIcons[type] ?? FilmStrip;
+  return <Icon size={14} aria-hidden="true" />;
 }
 
 function useSystemReducedMotion() {
@@ -284,15 +284,22 @@ export default function Director() {
 
   const commands = useMemo<CommandItem[]>(() => {
     const list: CommandItem[] = [
-      { id: 'new-music', label: '新建歌曲 MV', group: '创作', keywords: ['music', 'mv', 'song'], execute: () => setCreateKind('music') },
-      { id: 'new-narration', label: '新建已有旁白短片', group: '创作', keywords: ['narration', 'voice'], execute: () => setCreateKind('narration') },
-      { id: 'new-article', label: '从文章改编新建', group: '创作', keywords: ['article', 'script'], execute: () => setCreateKind('article') },
-      { id: 'new-idea', label: '从一句灵感新建', group: '创作', keywords: ['idea', 'blank'], execute: () => setCreateKind('idea') },
-      { id: 'open-existing', label: '打开已有工程目录', group: '创作', keywords: ['open', 'import', 'linked'], execute: () => setCreateKind('linked') },
-      { id: 'open-sample', label: '载入内置示例工程', group: '创作', keywords: ['sample', 'demo'], execute: () => { void openSample(); } },
+      { id: 'new-music', label: '新建歌曲 MV', group: '创作', icon: 'music', keywords: ['music', 'mv', 'song'], execute: () => setCreateKind('music') },
+      { id: 'new-narration', label: '新建已有旁白短片', group: '创作', icon: 'narration', keywords: ['narration', 'voice'], execute: () => setCreateKind('narration') },
+      { id: 'new-article', label: '从文章改编新建', group: '创作', icon: 'article', keywords: ['article', 'script'], execute: () => setCreateKind('article') },
+      { id: 'new-idea', label: '从一句灵感新建', group: '创作', icon: 'idea', keywords: ['idea', 'blank'], execute: () => setCreateKind('idea') },
+      { id: 'open-existing', label: '打开已有工程目录', group: '创作', icon: 'folder', keywords: ['open', 'import', 'linked'], execute: () => setCreateKind('linked') },
+      { id: 'open-sample', label: '载入内置示例工程', group: '创作', icon: 'sample', keywords: ['sample', 'demo'], execute: () => { void openSample(); } },
     ];
     if (project) {
-      list.push({ id: 'go-library', label: '返回作品库', group: '导航', keywords: ['home', 'library'], shortcut: shortcuts.label('library'), execute: () => { setCurrent(undefined); setFocus(undefined); } });
+      list.push({ id: 'go-library', label: '返回作品库', group: '导航', icon: 'home', keywords: ['home', 'library'], shortcut: shortcuts.label('library'), execute: () => { setCurrent(undefined); setFocus(undefined); } });
+    }
+    if (project?.legacy) {
+      list.push({
+        id: 'open-legacy', label: '打开兼容审片', group: '导航', icon: 'legacy',
+        keywords: ['legacy', '兼容审片', 'workbench'],
+        execute: () => { void run(() => studio.legacy(project.id)); },
+      });
     }
     for (const p of projects ?? []) {
       list.push({
@@ -300,13 +307,14 @@ export default function Director() {
         label: p.title,
         subtitle: kinds[p.kind],
         group: '切换工程',
+        icon: 'project',
         keywords: [p.kind, p.brief],
         execute: () => open(p),
       });
     }
     list.push(
-      { id: 'open-tasks', label: '打开后台任务中心', group: '应用', keywords: ['tasks', 'jobs', 'queue'], execute: () => show('tasks') },
-      { id: 'open-settings', label: '打开设置中心', group: '应用', keywords: ['settings', 'theme', 'agent', '快捷键'], shortcut: shortcuts.label('settings'), execute: () => show('settings') },
+      { id: 'open-tasks', label: '打开后台任务中心', group: '应用', icon: 'tasks', keywords: ['tasks', 'jobs', 'queue'], execute: () => show('tasks') },
+      { id: 'open-settings', label: '打开设置中心', group: '应用', icon: 'settings', keywords: ['settings', 'theme', 'agent', '快捷键'], shortcut: shortcuts.label('settings'), execute: () => show('settings') },
     );
     for (const themeId of THEME_ORDER) {
       const spec = THEME_SPECS[themeId];
@@ -315,12 +323,13 @@ export default function Director() {
         label: `切换为${spec.name}`,
         subtitle: spec.desc,
         group: '外观',
+        icon: 'theme',
         keywords: ['theme', themeId, spec.name],
         execute: () => { void saveSettings({ theme: themeId }).then((res) => { if (res.ok) notify(`已切换为${spec.name}`); }); },
       });
     }
     return list;
-  }, [open, openSample, project, projects, saveSettings, shortcuts]);
+  }, [open, openSample, project, projects, run, saveSettings, shortcuts]);
 
   const openTasks = () => {
     setTaskFilter(decisions.length ? 'decision' : 'all');

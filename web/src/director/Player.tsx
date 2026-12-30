@@ -91,7 +91,7 @@ function TitleFrame({ project, audio, progress, bars }: { project: Project; audi
         {bars.map((bar, i) => <i key={i} style={{ height: pct(bar) }} className={i / bars.length <= progress ? 'past' : ''} />)}
       </div>}
       {project.live ? <button type="button" onClick={preview} disabled={working}>
-        <FilmSlate size={17} />{working ? '正在生成预览…' : '生成工程预览'}</button>
+        <FilmSlate size={14} />{working ? '正在生成预览…' : '生成工程预览'}</button>
         : <small>{audio ? '播放原声，选一段开始构思画面' : '在右侧对话中构思第一幕，或直接交给团队试拍'}</small>}
       {error && <div role="alert">{error}</div>}
     </div>
@@ -544,7 +544,7 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
             onPointerMove={e => { if (drag.current?.type === 'mark') setDraw(rectangle(drag.current.from, point(e))); }}>
             <video key={version.id} ref={primary} src={source} poster={poster} playsInline preload="auto" aria-label={version.label} />
             {!board && viewed === 'single' && box && <span className="dp-rect" data-drawing={!!draw} style={bounds(box)}>
-              {!draw && <span className="dp-rect-tag" style={{ [box.y < .12 ? 'top' : 'bottom']: 'calc(100% + 4px)',
+              {!draw && <span className="dp-rect-tag" style={{ [box.y < .12 ? 'top' : 'bottom']: 'calc(100% + var(--vc-space-1))',
                 [box.x > .8 ? 'right' : 'left']: 0 }}>
                 {ordinal(markIndex >= 0 ? markIndex : marks.length)} · 批注
               </span>}
@@ -563,7 +563,7 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
             if (drag.current?.type !== 'wipe') return;
             const rect = e.currentTarget.parentElement!.getBoundingClientRect();
             setDivider(clamp((e.clientX - rect.left) / rect.width, 0, 1));
-          }} onPointerUp={releaseDrag}><span><CaretLeft weight="bold" /><CaretRight weight="bold" /></span></div>}
+          }} onPointerUp={releaseDrag}><span><CaretLeft size={12} weight="bold" /><CaretRight size={12} weight="bold" /></span></div>}
         {other && <div className="dp-labels">
           {viewed !== 'other' && <span className="dp-tag-a">A · {version?.label}</span>}
           {viewed !== 'single' && <span className="dp-tag-b">
@@ -581,7 +581,7 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
               exit={{ opacity: 0, y: 4, x: '-50%', scale: 0.97 }}
               transition={{ duration: 0.18, ease: UI_EASE_OUT }}
             >
-              {error || tip || pending}{error && <button title="关闭提示" onClick={() => setError('')}><X /></button>}
+              {error || tip || pending}{error && <button title="关闭提示" onClick={() => setError('')}><X size={14} /></button>}
             </motion.div>
           )}
         </AnimatePresence>
@@ -606,27 +606,27 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
               </button>
               <button title="并排对比" aria-label="并排对比" aria-pressed={viewed === 'split'} onClick={() => changeMode('split')}>
                 {viewed === 'split' && <SlideThumb layoutId="cmp" className="dp-slide-cmp" />}
-                <Columns />
+                <Columns size={16} />
               </button>
               <button title="卷帘对比" aria-label="卷帘对比" aria-pressed={viewed === 'wipe'} onClick={() => changeMode('wipe')}>
                 {viewed === 'wipe' && <SlideThumb layoutId="cmp" className="dp-slide-cmp" />}
-                <SquareHalf />
+                <SquareHalf size={16} />
               </button>
             </div>
           </LayoutGroup>}
         </div>
         <div className="dp-transport">
           <IconButton title={shortcuts.hint(loop ? '清除循环' : '循环当前镜头', 'loop')} onClick={toggleLoop} disabled={!duration} aria-pressed={!!loop}>
-            <Repeat />
+            <Repeat size={16} />
           </IconButton>
-          <IconButton title={shortcuts.hint('上一帧', 'previous', 'previous-alt')} disabled={!duration} onClick={() => step(-1)}><SkipBack weight="fill" /></IconButton>
+          <IconButton title={shortcuts.hint('上一帧', 'previous', 'previous-alt')} disabled={!duration} onClick={() => step(-1)}><SkipBack size={16} weight="fill" /></IconButton>
           <IconButton className="dp-toggle" title={shortcuts.hint(paused ? '播放' : '暂停', 'play')} disabled={!duration} onClick={toggle}>
-            {paused ? <Play weight="fill" /> : <Pause weight="fill" />}
+            {paused ? <Play size={14} weight="fill" /> : <Pause size={14} weight="fill" />}
           </IconButton>
-          <IconButton title={shortcuts.hint('下一帧', 'next', 'next-alt')} disabled={!duration} onClick={() => step(1)}><SkipForward weight="fill" /></IconButton>
+          <IconButton title={shortcuts.hint('下一帧', 'next', 'next-alt')} disabled={!duration} onClick={() => step(1)}><SkipForward size={16} weight="fill" /></IconButton>
           <div className="dp-sound">
             <IconButton title={shortcuts.hint(volume ? '静音' : '开启声音', 'mute')} onClick={toggleMute}>
-              {volume ? <SpeakerHigh /> : <SpeakerSlash />}
+              {volume ? <SpeakerHigh size={16} /> : <SpeakerSlash size={16} />}
             </IconButton>
             <input type="range" aria-label="播放音量" min={0} max={1} step={.01} value={volume}
               style={{ '--vol': pct(volume) } as CSSProperties}
@@ -639,11 +639,11 @@ export function Player({ ref, project, version, compare, compact, immersive, mar
             setSpeed(speeds[(speeds.indexOf(speed) + 1) % speeds.length]);
           }}>{Number.isInteger(speed) ? speed.toFixed(1) : speed}×</button>
           {version && !board && <>
-            {onSnapshot && <IconButton className="dp-snap" title={shortcuts.hint('截取当前画面', 'snapshot')} onClick={onSnapshot}><Camera /></IconButton>}
-            <IconButton title={shortcuts.hint('框选批注', 'mark')} aria-pressed={armed} onClick={mark}><SelectionPlus /></IconButton>
+            {onSnapshot && <IconButton className="dp-snap" title={shortcuts.hint('截取当前画面', 'snapshot')} onClick={onSnapshot}><Camera size={16} /></IconButton>}
+            <IconButton title={shortcuts.hint('框选批注', 'mark')} aria-pressed={armed} onClick={mark}><SelectionPlus size={16} /></IconButton>
           </>}
-          {immersive && onExit && <IconButton title="退出放映　Esc" onClick={onExit}><ArrowsIn /></IconButton>}
-          {!immersive && !board && onEnterCinema && <IconButton title={shortcuts.hint('进入放映', 'cinema')} onClick={onEnterCinema}><ArrowsOutSimple /></IconButton>}
+          {immersive && onExit && <IconButton title="退出放映　Esc" onClick={onExit}><ArrowsIn size={16} /></IconButton>}
+          {!immersive && !board && onEnterCinema && <IconButton title={shortcuts.hint('进入放映', 'cinema')} onClick={onEnterCinema}><ArrowsOutSimple size={16} /></IconButton>}
         </div>
       </div>
       {duration > 0 && <ReviewTimeline engine={engine} duration={duration} fps={version?.fps} time={time}

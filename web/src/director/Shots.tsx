@@ -101,7 +101,7 @@ export function Shots({ project, version, position, board, seek, writeShots, mar
       })}
     </div>
     {!shots.length && <div className={styles.empty}>
-      <FilmSlate size={34} weight="light" />
+      <FilmSlate size={20} />
       <h3>从第一镜开始</h3>
       <p>{canEdit ? '手动添加镜头，或在导演手记中让团队先写一份分镜。' : '当前版本尚未划分镜头。'}</p>
       {canEdit && <button className="dd-primary" onClick={() => form()}><ListPlus />添加镜头</button>}

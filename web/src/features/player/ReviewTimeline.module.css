@@ -2,18 +2,18 @@
   .timeline {
     --ruler-height: 17px;
     --wave-height: 26px;
-    --lane-gap: 5px;
+    --lane-gap: var(--vc-space-1);
     --rows: var(--ruler-height) minmax(0, 1fr) var(--wave-height);
     --locator: var(--vc-locator);
     min-height: 0;
     display: grid;
     grid-template-columns: 44px minmax(0, 1fr);
-    gap: 8px;
-    padding: 8px 16px 12px;
+    gap: var(--vc-space-2);
+    padding: var(--vc-space-2) var(--vc-space-4) var(--vc-space-3);
     background: var(--vc-groove);
     border-top: 1px solid var(--vc-border-subtle);
     color: var(--vc-ink-3);
-    font-size: 11px;
+    font-size: var(--vc-text-xs);
   }
   .lanes, .slider {
     display: grid;
@@ -22,7 +22,7 @@
   }
   .lanes {
     align-items: center;
-    font: 11px var(--vc-mono);
+    font: var(--vc-text-xs) var(--vc-mono);
     font-variant-numeric: tabular-nums;
   }
   .timeline[data-board="false"] .lanes span:first-child { align-self: start; }
@@ -44,14 +44,12 @@
     width: 100%;
     height: 100%;
   }
-  .cut { position: absolute; bottom: -3px; height: 6px; width: 1px; background: var(--vc-ink-3); }
-  .strip { overflow: hidden; border-radius: 5px; }
+  .cut { position: absolute; bottom: calc(-1 * var(--lane-gap)); height: var(--vc-space-2); width: 1px; background: var(--vc-ink-3); }
+  .strip, .cell, .wave { overflow: hidden; border-radius: var(--vc-r-xs); }
   .cell {
     position: absolute;
     inset-block: 0;
     container-type: inline-size;
-    overflow: hidden;
-    border-radius: 5px;
     background: var(--vc-bg-elevated);
   }
   .cell::after {
@@ -67,42 +65,45 @@
   .cell canvas, .cell img { object-fit: cover; object-position: 50% 40%; }
   .cell span {
     position: absolute;
-    bottom: 4px;
-    left: 5px;
-    max-width: calc(100% - 10px);
+    bottom: var(--vc-space-1);
+    left: var(--vc-space-1);
+    max-width: calc(100% - var(--vc-space-2));
     display: flex;
     align-items: center;
-    gap: 4px;
-    border-radius: 3px;
-    padding: 1px 5px;
-    color: white;
+    gap: var(--vc-space-1);
+    border-radius: var(--vc-r-xs);
+    padding: 0 var(--vc-space-1);
+    color: var(--vc-on-matte);
     background: var(--dp-overlay);
     white-space: nowrap;
-    line-height: 1.4;
+    line-height: var(--vc-leading-normal);
   }
-  .cell span b { font: 500 11px var(--vc-mono); }
+  .cell span b { font: var(--vc-fw-medium) var(--vc-text-xs) var(--vc-mono); }
   .cell em { font-style: normal; overflow: hidden; text-overflow: ellipsis; }
   .wave {
     --tint: var(--vc-cyan);
     --wave-bg: color-mix(in srgb, var(--tint) 12%, var(--vc-bg-surface));
-    border-radius: 5px;
-    overflow: hidden;
     background: var(--wave-bg);
     color: var(--tint);
+  }
+  .wave::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 28%, transparent);
   }
   .wave[data-muted="true"] { --tint: var(--vc-ink-3); }
   .wave canvas { opacity: .68; }
   .wave span {
     position: absolute;
-    inset-block: 1px;
-    left: 1px;
+    inset-block: 0;
+    left: 0;
     max-width: min(42%, 200px);
-    padding-inline: 8px;
-    border-radius: 4px 0 0 4px;
+    padding-inline: var(--vc-space-2);
     background: var(--wave-bg);
-    line-height: calc(var(--wave-height) - 2px);
-    font-weight: 500;
+    line-height: var(--wave-height);
+    font-weight: var(--vc-fw-medium);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -120,14 +121,15 @@
     position: absolute;
     inset-block: 0;
     border-block: 2px solid var(--vc-ink);
-    width: 6px;
+    width: var(--vc-space-2);
   }
   .loop::before { left: 0; }
   .loop::after { right: 0; }
   .cursor {
     position: absolute;
-    inset: calc(var(--ruler-height) + var(--lane-gap) - 2px) auto -2px -5px;
-    width: 10px;
+    inset: var(--ruler-height) auto 0 0;
+    width: var(--vc-space-3);
+    translate: -50% 0;
     z-index: 1;
   }
   .cursor::after {
@@ -140,23 +142,23 @@
   }
   .cursor i {
     position: absolute;
-    top: -4px;
+    top: calc(-1 * var(--vc-space-1));
     width: 100%;
-    height: 5px;
-    border-radius: 2px 2px 1px 1px;
+    height: var(--vc-space-1);
+    border-radius: var(--vc-r-xs);
     background: var(--locator);
   }
   .slider .hover {
     position: absolute;
-    bottom: calc(100% + 3px);
+    bottom: calc(100% + var(--vc-space-1));
     z-index: 2;
     transform: translateX(-50%);
     background: var(--dp-overlay);
     color: var(--vc-on-matte);
-    border-radius: 4px;
-    padding: 4px 8px;
+    border-radius: var(--vc-r-xs);
+    padding: var(--vc-space-1) var(--vc-space-2);
     white-space: nowrap;
-    font: 12px var(--vc-mono);
+    font: var(--vc-text-sm) var(--vc-mono);
   }
   .pin {
     position: absolute;
@@ -173,19 +175,21 @@
   .pin[data-range="true"]::after {
     content: "";
     position: absolute;
-    top: -5px;
+    top: 50%;
+    translate: 0 -50%;
     right: 0;
-    width: 3px;
-    height: 12px;
+    width: var(--vc-space-1);
+    height: var(--vc-space-3);
     background: currentColor;
     box-shadow: 0 0 0 1px var(--vc-matte);
   }
   .pin button {
     pointer-events: auto;
     position: absolute;
-    top: -9px;
-    width: 16px;
-    height: 18px;
+    top: 50%;
+    translate: 0 -50%;
+    width: var(--vc-space-4);
+    height: var(--wave-height);
     min-height: 0;
     color: inherit;
     border: none;
@@ -194,8 +198,8 @@
   }
   .pin button::before {
     content: "";
-    width: 9px;
-    height: 9px;
+    width: var(--vc-space-2);
+    height: var(--vc-space-2);
     background: currentColor;
     border: 1px solid var(--vc-matte);
     transform: rotate(45deg);
@@ -203,8 +207,7 @@
   .timeline[data-board="true"] {
     --rows: minmax(0, 1fr) var(--wave-height);
     --wave-height: 20px;
-    --lane-gap: 4px;
-    padding-block: 4px 8px;
+    padding-block: var(--vc-space-1) var(--vc-space-2);
   }
   .timeline[data-board="true"] .cell span {
     inset-block: 0;
@@ -215,9 +218,8 @@
   .timeline[data-board="true"] .cell[aria-current="true"] {
     background: color-mix(in srgb, var(--locator) 10%, var(--vc-bg-surface));
   }
-  .timeline[data-board="true"] .cursor { top: -1px; }
+  .timeline[data-board="true"] .cursor { top: 0; }
   @container (max-width: 76px) {
-    .cell span { left: 3px; padding-inline: 3px; }
     .cell span em { display: none; }
   }
   @container (max-width: 32px) { .cell span { visibility: hidden; } }
