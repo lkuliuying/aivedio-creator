@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { exists } from '../server/storage.ts';
 import type { AgentInfo, AppSettings, Job, Project, TaskInput } from '../shared/desktop.ts';
 import { assignmentModel } from './assignment.ts';
 import { acceptProposal, type Approval } from './proposals.ts';
@@ -28,6 +30,30 @@ const stepLabels = {
   review:'审片',note:'处理插话',decision:'处理决定',
 };
 const nextId = ()=>({id:randomUUID(),created:Date.now()});
+
+export type ProjectRun = {id:string;controller:AbortController;done:Promise<unknown>;discard?:boolean};
+export async function missingProject(e:unknown,p:Project){
+  // 缺少素材或外部命令也会报 ENOENT，这些错误仍需在原作品中显示。
+  return (e as NodeJS.ErrnoException)?.code==='ENOENT' && (!p.location||!await exists(join(p.location,'project.json')));
+}
+
+// 删除时所有步骤同时停止，共用一个等待期限。超时后仍保留跟踪，直到执行真正退出。
+export async function abortRuns(runs:Iterable<ProjectRun>,projectId:string,timeoutMs:number) {
+  const targets=[...runs].filter(run=>run.id===projectId);
+  if(!targets.length)return;
+  for(const run of targets){
+    run.discard=true;
+    run.controller.abort();
+  }
+  let timer:NodeJS.Timeout|undefined;
+  try{
+    await Promise.race([
+      Promise.allSettled(targets.map(run=>run.done)),
+      new Promise<void>(resolve=>{timer=setTimeout(resolve,timeoutMs)}),
+    ]);
+  }finally{clearTimeout(timer)}
+}
+
 export function recoverCrew(c:Crew,status:'cancelled'|'interrupted'='cancelled') {
   for(const step of c.steps)if(pending(step))step.status=status;
 }
@@ -122,15 +148,28 @@ function advance(j:Job,c:Crew,p:Project) {
 
 export class CrewDirector {
   private services:Services;
-  private running=new Map<string,{id:string;jid:string;controller:AbortController}>();
+  private running=new Map<string,ProjectRun & {jid:string}>();
   private closing=false;
   constructor(services:Services){this.services=services}
   get count(){return this.running.size}
+  hasActive(projectId:string){return [...this.running.values()].some(run=>run.id===projectId)}
+  abortProject(projectId:string,timeoutMs=3000){return abortRuns(this.running.values(),projectId,timeoutMs)}
   stop(){this.closing=true;for(const run of this.running.values())run.controller.abort()}
-  async start(id:string,job:Job,task:TaskInput,approval?:Approval){
+  private track<T>(id:string,jid:string,key:string,work:(signal:AbortSignal)=>Promise<T>){
+    const controller=new AbortController();
+    const done=work(controller.signal).finally(()=>{this.running.delete(key)});
+    this.running.set(key,{id,jid,controller,done});
+    return done;
+  }
+  start(id:string,job:Job,task:TaskInput,approval?:Approval){
+    return this.track(id,job.id,job.id,signal=>this.begin(id,job,task,signal,approval));
+  }
+  private async begin(id:string,job:Job,task:TaskInput,signal:AbortSignal,approval?:Approval){
     const {library,events}=this.services;
     const defaults=await this.services.getDefaults();
+    signal.throwIfAborted();
     const p=await library.update(id,async state=>{
+      signal.throwIfAborted();
       if(this.closing)throw Error('应用正在关闭');
       if(state.team.length<2||new Set(state.team.map(t=>t.agent)).size!==state.team.length||state.team[0].agent!==job.agent)
         throw Error('请为作品设置主创和至少一位不同的协作成员');
@@ -146,6 +185,7 @@ export class CrewDirector {
       if([task.time,task.end].some(t=>t!==undefined&&(!Number.isFinite(t)||t<0))||
         (task.end!==undefined&&task.end<(task.time??0)))throw Error('交办时间范围无效');
       if(task.attachments?.length)job.attachments=await validateAttachmentRefs(library.dir(id),task.attachments);
+      signal.throwIfAborted();
       const viewing=v&&v.id!==state.selected?v:state;
       job.crew={team:structuredClone(state.team),agentModels:models,time:task.time,end:task.end,rect:task.rect,stage:state.stage,
         revision:1,summary:phases.plan,phase:'plan',steps:[],batch:[],retries:0,
@@ -153,6 +193,7 @@ export class CrewDirector {
       state.jobs.push(job);
       advance(job,job.crew,state);
     });
+    signal.throwIfAborted();
     this.launch(p,job);events.changed(id);return p;
   }
   async cancel(id:string,jid:string){
@@ -167,7 +208,7 @@ export class CrewDirector {
     events.changed(id);
   }
   act(id:string,jid:string,action:CrewAction,approval?:Approval){
-    return this.change(id,jid,async(j,c,p)=>{
+    return this.track(id,jid,randomUUID(),signal=>this.change(id,jid,signal,async(j,c,p)=>{
       if(action.type==='retry'){
         if(j.status!=='error'&&j.status!=='interrupted')throw Error('当前步骤不能重试');
         const affected=blockedSteps(c);
@@ -204,22 +245,25 @@ export class CrewDirector {
       if(approval)acceptProposal(p,approval,j);
       const attachments=await validateAttachmentRefs(this.services.library.dir(id),action.attachments);
       c.steps.push({...nextId(),kind:'note',agent:c.team[0].agent,instruction:text,revision:c.revision,status:'queued',attachments});
-    });
+    }));
   }
 
   // A single project transaction accepts a result and determines all of its successors.
   // Only committed, still-running step ids may start work or submit a candidate.
-  private async change(id:string,jid:string,edit:Edit) {
+  private async change(id:string,jid:string,signal:AbortSignal,edit:Edit) {
     const {library,events}=this.services;
     let notice='';
     const p=await library.update(id,async state=>{
+      signal.throwIfAborted();
       const j=state.jobs.find(job=>job.id===jid);
       if(!j?.crew)throw Error('未找到本次剧组协作');
       const before=j.status;
       await edit(j,j.crew,state);
+      signal.throwIfAborted();
       if(!this.closing)advance(j,j.crew,state);
       if(before!==j.status&&['waiting','error','done'].includes(j.status))notice=j.message??'';
     });
+    signal.throwIfAborted();
     const j=p.jobs.find(job=>job.id===jid)!;
     this.launch(p,j);
     events.changed(id);
@@ -235,10 +279,9 @@ export class CrewDirector {
       if(s.status!=='running'){active?.controller.abort();continue}
       if(active||(s.kind==='note'&&s!==notes[0]))continue;
       const group=s.kind==='note'?notes:[s];
-      const controller=new AbortController();
-      this.running.set(s.id,{id:p.id,jid:j.id,controller});
-      void this.execute(p,j,s,group,controller.signal).catch(e=>console.error('保存协作进展失败',e))
-        .finally(()=>{this.running.delete(s.id);this.services.events.changed(p.id)});
+      void this.track(p.id,j.id,s.id,signal=>this.execute(p,j,s,group,signal).catch(async e=>{
+        if(!signal.aborted&&!await missingProject(e,p))console.error('保存协作进展失败',e);
+      })).finally(()=>this.services.events.changed(p.id));
     }
   }
   private async execute(p:Project,j:Job,s:CrewStep,group:CrewStep[],signal:AbortSignal){
@@ -249,15 +292,19 @@ export class CrewDirector {
       if(signal.aborted||Date.now()-last<800)return;
       last=Date.now();
       void library.update(p.id,state=>{
+        signal.throwIfAborted();
         const job=state.jobs.find(x=>x.id===j.id);
         if(job?.status==='running'&&job.crew?.steps.some(x=>x.id===s.id&&x.status==='running'))job.message=msg.slice(0,350);
-      }).then(()=>events.changed(p.id)).catch(console.error);
+      }).then(()=>events.changed(p.id)).catch(async e=>{
+        if(!signal.aborted&&!await missingProject(e,p))console.error(e);
+      });
     };
     let result:Partial<CrewStep>={},error='';
     try {
       const agent=s.agent!;
       checkMember(p,c,agent);
       const defaults=c.agentModels?.[agent]??(agent===j.agent?j:(await getDefaults())[agent]);
+      signal.throwIfAborted();
       const step=group.length===1?s:{...s,instruction:group.map(n=>n.instruction).join('\n')};
       const intro=crewPrompt(p,j,step);
       const call=async(args:{cwd:string;prompt:string;images?:string[];mode:'chat'|'make'})=>{
@@ -275,6 +322,7 @@ export class CrewDirector {
         const dir=library.dir(p.id);
         const root='discussions/crew/'+segment(s.id);
         const cwd=await checked(dir,root);
+        signal.throwIfAborted();
         await mkdir(cwd,{recursive:true});
         await copyLyricsToWorkDir(dir,cwd,p.lyrics);
         const images:string[]=[],files:string[]=[];
@@ -287,9 +335,12 @@ export class CrewDirector {
         const reply=await call({cwd,images,prompt:files.length?'参考附件 '+files.join('\n'):'',mode:'chat'});
         result={reply:reply.text,session:reply.session};
       }
-    }catch(e){error=failed(e)}
+    }catch(e){
+      if(await missingProject(e,p))return;
+      error=failed(e);
+    }
     if(this.closing||signal.aborted)return;
-    await this.change(p.id,j.id,(job,crew,state)=>{
+    await this.change(p.id,j.id,signal,(job,crew,state)=>{
       const step=crew.steps.find(x=>x.id===s.id);
       if(!step||step.status!=='running'||!['running','waiting'].includes(job.status))return;
       try{

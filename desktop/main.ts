@@ -3,17 +3,18 @@ import { basename, dirname, extname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { access, lstat, mkdir, readFile, realpath, stat } from 'node:fs/promises';
 import { BRAND_APP_ID, BRAND_DISPLAY, BRAND_EN, BRAND_ZH, LEGACY_USER_DATA_NAME } from '../shared/brand.ts';
+import { validateCategoryName } from '../shared/categories.ts';
 import { sampleTeam } from '../shared/crew.ts';
 import { mistDefaults, mistPosition, mistShots } from '../shared/mist.ts';
 import { DEFAULT_THEME, THEME_SPECS, type ThemeChrome } from '../shared/themes.ts';
 import { streamMedia } from './stream.ts';
 import { createStudioServer } from '../server/server.ts';
-import { Library, readLyricsFile, sanitizeFolderName } from './library.ts';
+import { Library, normKey, readLyricsFile, sanitizeFolderName } from './library.ts';
 import { LYRIC_EXTENSIONS } from '../shared/lyrics.ts';
 import { Jobs } from './jobs.ts';
 import { createAgentBridge } from './agents.ts';
 import { ATTACHMENT_FILTERS, formatChatMarkdown, importAttachmentFromFile, stageAttachmentFromBytes } from './attachments.ts';
-import { atomicWrite } from '../server/storage.ts';
+import { atomicWrite, serialized } from '../server/storage.ts';
 import { draw, projectScene, inside } from './render.ts';
 import { poster } from './media.ts';
 import { SettingsStore } from './settings.ts';
@@ -45,7 +46,8 @@ const library = new Library(defaultWorksRoot, { legacyRoots });
 let window:BrowserWindow;
 let tray:Tray|undefined;
 let quitting=false;
-const reviews=new Map<string,BrowserWindow>();
+const reviews=new Map<string,{win:BrowserWindow;closed:Promise<void>}>();
+const removing=new Set<string>();
 const files=new Set<string>();
 const lyricsFiles=new Set<string>();
 const folders=new Set<string>();
@@ -210,8 +212,17 @@ async function sample(shotId?:string){
   return jobs.start(p.id,{preview:true});
 }
 
+function availableProject(id:string){
+  if(removing.has(id))throw Error('作品正在移除，请稍后重试');
+  return id;
+}
+
 async function legacy(id:string){
-  const prior=reviews.get(id);if(prior){prior.focus();return}
+  const prior=reviews.get(id);
+  if(prior){
+    if(!prior.win.isDestroyed()){prior.win.focus();return}
+    await prior.closed;
+  }
   const root=await library.legacyDir(id);
   const server=await createStudioServer(dirname(root),web);
   await new Promise<void>((ok,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',()=>ok())});
@@ -224,28 +235,71 @@ async function legacy(id:string){
   const win=new BrowserWindow({width:1320,height:860,icon:windowIcon,backgroundColor:'#16171a',
     webPreferences:{session:ses,contextIsolation:true,nodeIntegration:false,sandbox:true}});
   applyWinAppDetails(win);
-  reviews.set(id,win);
+  const closed=new Promise<void>(resolve=>win.once('closed',()=>resolve()))
+    .then(()=>server.shutdown()).finally(()=>{reviews.delete(id)});
+  void closed.catch(error=>console.error('关闭兼容审片服务失败',error));
+  reviews.set(id,{win,closed});
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   win.webContents.on('will-navigate',e=>e.preventDefault());
-  win.on('closed',()=>{reviews.delete(id);void server.shutdown()});
   await win.loadURL(origin+'/?trial='+encodeURIComponent(id));
+}
+
+async function closeReview(id:string){
+  const review=reviews.get(id);
+  if(!review)return;
+  if(!review.win.isDestroyed())review.win.close();
+  let timer:NodeJS.Timeout|undefined;
+  try {
+    await Promise.race([review.closed,new Promise<never>((_,reject)=>{
+      timer=setTimeout(()=>reject(Error('兼容审片尚未关闭，请稍后重试')),3000);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// 分类清单和各作品分开落盘，避免连续改名或草稿自动保存重新登记旧名。
+function saveWithCategory(save:()=>Promise<Project>){
+  return serialized('library-categories',async ()=>{
+    const saved=await save();
+    if(saved.category)await settingsStore.ensureCategory(saved.category);
+    return saved;
+  });
 }
 
 function bind(){
   const actions:Omit<StudioApi,'media'|'onChange'>={
     list:()=>library.list(),agents:checkAgents,
-    pick,pickFolder,pickLyrics,sample,legacy,sound:(id,cue)=>jobs.sound(id,cue),
+    pick,pickFolder,pickLyrics,sample,
+    legacy:id=>serialized('review:'+id,()=>legacy(availableProject(id))),
+    sound:(id,cue)=>jobs.sound(availableProject(id),cue),
     async setLyrics(id){
       const picked=await pickLyrics();
-      return picked ? library.setLyrics(id,picked.path) : null;
+      return picked ? library.setLyrics(availableProject(id),picked.path) : null;
     },
-    clearLyrics:id=>library.clearLyrics(id),
+    clearLyrics:id=>library.clearLyrics(availableProject(id)),
     settings:()=>settingsStore.load(),
+    createCategory:name=>serialized('library-categories',()=>settingsStore.addCategory(name)),
+    renameCategory:(from,to)=>serialized('library-categories',async ()=>{
+      const oldName=validateCategoryName(from);
+      const newName=validateCategoryName(to);
+      const next=await settingsStore.renameCategory(oldName,newName);
+      await library.renameCategory(oldName,newName);
+      notifyChange();
+      return next;
+    }),
+    deleteCategory:name=>serialized('library-categories',async ()=>{
+      const category=validateCategoryName(name);
+      const next=await settingsStore.deleteCategory(category);
+      await library.clearCategory(category);
+      notifyChange();
+      return next;
+    }),
     async updateSettings(patch:Partial<AppSettings>){
       if(patch.worksRoot && !folders.has(resolve(patch.worksRoot)) && resolve(patch.worksRoot)!==resolve(defaultWorksRoot)){
         throw new Error('请通过文件夹选择器选择默认作品保存位置');
       }
-      // Never allow renderer IPC to inject arbitrary externalWorks paths.
+      // 外部目录和分类只能由各自的专用操作维护。
       const safePatch: Partial<AppSettings> = {
         ...(patch.codexQuotaPolicy !== undefined ? { codexQuotaPolicy: patch.codexQuotaPolicy } : {}),
         ...(patch.shortcuts !== undefined ? { shortcuts: patch.shortcuts } : {}),
@@ -285,22 +339,52 @@ function bind(){
       if(input.saveDir && !folders.has(resolve(input.saveDir)) && resolve(input.saveDir)!==resolve(library.root)){
         throw new Error('请通过文件夹选择器选择保存位置');
       }
-      const created = await cover(await library.create(input));
-      if (created.location) {
-        const parent = resolve(dirname(created.location)).toLowerCase();
-        const root = resolve(library.root).toLowerCase();
-        if (parent !== root) {
-          const updated = await settingsStore.addExternalWork(created.location);
+      const created = await saveWithCategory(async () => {
+        const saved = await library.create(input);
+        const root = await realpath(library.root).catch(() => library.root);
+        if (saved.location && normKey(dirname(saved.location)) !== normKey(root)) {
+          const updated = await settingsStore.addExternalWork(saved.location);
           library.setExternalWorks(updated.externalWorks);
+          return library.get(saved.id);
         }
-      }
-      return created;
+        return saved;
+      });
+      return cover(created);
     },
-    async relink(id){const folder=await pick('folder');return folder?library.relink(id,folder):library.get(id)},
-    patch:(id,patch)=>library.patch(id,patch),
+    async remove(id,mode='trash'){
+      if(mode!=='trash'&&mode!=='unlink')throw Error('无效的作品移除方式');
+      removing.add(availableProject(id));
+      try {
+        await serialized('review:'+id,()=>closeReview(id));
+        const wasActive=jobs.hasActive(id);
+        await jobs.abortProject(id);
+        await serialized('library-categories',async ()=>{
+          const {dir,wasExternal}=await library.remove(id,mode,target=>shell.trashItem(target)).catch(async error=>{
+            // 若回收失败，仍在库中的作品不能一直显示任务进行中。
+            if(wasActive){
+              await jobs.recover(id).catch(e=>console.warn('无法恢复中断的任务记录',e));
+              notifyChange(id);
+            }
+            throw error;
+          });
+          if(wasExternal){
+            const next=await settingsStore.removeExternalWork(dir);
+            library.setExternalWorks(next.externalWorks);
+          }
+        });
+        notifyChange();
+      } finally {
+        removing.delete(id);
+      }
+    },
+    async relink(id){
+      const folder=await pick('folder');
+      return folder?library.relink(availableProject(id),folder):library.get(id);
+    },
+    patch:(id,patch)=>saveWithCategory(()=>library.patch(availableProject(id),patch)),
     async addAsset(id){
       const file=await pick('media');
-      if(file)await library.addAsset(id,file);
+      if(file)await library.addAsset(availableProject(id),file);
       return library.get(id);
     },
     async receive(id){
@@ -310,13 +394,13 @@ function bind(){
       if(!file)return false;
       if(extname(file).toLowerCase()!=='.json'||(await stat(file)).size>8*1024*1024) throw Error('请选择不超过 8 MB 的 JSON 制作稿');
       const delivery=await readFile(file,'utf8');
-      await jobs.start(id,{delivery});
+      await jobs.start(availableProject(id),{delivery});
       return true;
     },
-    start:(id,task)=>jobs.start(id,{task}),async cancel(id,job){await jobs.cancel(id,job)},
-    approve:(id,job,assignee,text)=>jobs.approve(id,job,assignee,text),
-    crew:(id,job,action)=>jobs.crew.act(id,job,action),
-    async preview(id){await jobs.start(id,{preview:true})},
+    start:(id,task)=>jobs.start(availableProject(id),{task}),async cancel(id,job){await jobs.cancel(id,job)},
+    approve:(id,job,assignee,text)=>jobs.approve(availableProject(id),job,assignee,text),
+    crew:(id,job,action)=>jobs.crew.act(availableProject(id),job,action),
+    async preview(id){await jobs.start(availableProject(id),{preview:true})},
     async exportFilm(id,options={}){
       const p=await library.get(id);
       const name=p.title.replace(/[\\/:*?"<>|]/g,'_');
@@ -325,19 +409,19 @@ function bind(){
       if(!target.filePath)return false;
       if(extname(target.filePath).toLowerCase()!=='.mp4')throw new Error('请选择 MP4 文件名');
       if(await access(target.filePath).then(()=>true,()=>false))throw new Error('请另存为新文件，保留已有版本');
-      await jobs.start(id,{output:target.filePath,options});
+      await jobs.start(availableProject(id),{output:target.filePath,options});
       return true;
     },
     async sync(id,v,apply){
-      const plan=await library.sync(id,v,false);
+      const plan=await library.sync(availableProject(id),v,false);
       if(!apply||plan.conflicts.length||!plan.files.length)return plan;
       const ok=await dialog.showMessageBox(window,{type:'warning',message:'写回原工程的 '+plan.files.length+' 个文件？',
         detail:plan.files.slice(0,12).join('\n'),buttons:['取消','备份并写回'],defaultId:0,cancelId:0});
-      return ok.response===1?library.sync(id,v,true):Promise.reject(new Error('已取消写回'));
+      return ok.response===1?library.sync(availableProject(id),v,true):Promise.reject(new Error('已取消写回'));
     },
     async restore(id){
       const ok=await dialog.showMessageBox(window,{type:'warning',message:'将上次写回的文件恢复为备份？',buttons:['取消','恢复'],defaultId:0,cancelId:0});
-      if(ok.response===1)await library.restore(id);else throw new Error('已取消恢复');
+      if(ok.response===1)await library.restore(availableProject(id));else throw new Error('已取消恢复');
     },
     async reveal(id,jobId){
       const p=await library.get(id);

@@ -19,7 +19,12 @@ export const stages: Record<Project['stage'], string> = {
 };
 export const running = (job: Job) => ['queued', 'running'].includes(job.status);
 export const selected = (p: Project) => p.versions.find(v => v.id === p.selected);
-export const linked = (p:Project) => p.source && !p.source.replaceAll('\\','/').endsWith('/' + p.id + '/source');
+export function linked(p: Project) {
+  if (!p.source) return false;
+  const normalize = (path: string) => path.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase();
+  const source = normalize(p.source);
+  return p.location ? source !== normalize(p.location) + '/source' : !source.endsWith('/' + p.id.toLowerCase() + '/source');
+}
 export const basename = (path: string) => path.split(/[/\\]/).pop() || path;
 export function lyricsSummary(lyrics: LyricsData | LyricsPreview) {
   const count = 'lineCount' in lyrics ? lyrics.lineCount : lyrics.lines.length;
@@ -47,6 +52,17 @@ export function mergeProjects(previous:Project[] | undefined, incoming: Project[
     if (!remote || item.updated > remote.updated) fresh.set(item.id,item);
   }
   return [...fresh.values()];
+}
+/** The full library owns membership, even if a newer local save raced the read. */
+export function reconcileProjects(previous: Project[] | undefined, incoming: Project[]): Project[] {
+  const local = new Map(previous?.map(p => [p.id, p]));
+  return incoming.map(remote => {
+    const saved = local.get(remote.id);
+    return saved && saved.updated > remote.updated ? saved : remote;
+  });
+}
+export function removeProject(previous: Project[] | undefined, id: string): Project[] {
+  return (previous ?? []).filter(p => p.id !== id);
 }
 export const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
   .replace(/^Error invoking remote method '[^']+': (Error: )?/, '');

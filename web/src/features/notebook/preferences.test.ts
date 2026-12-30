@@ -39,3 +39,22 @@ test('save failure preserves even an explicit return to local defaults until ret
   await change('a', {});
   assert.deepEqual(rows, {});
 });
+
+test('移除作品丢弃排队的偏好，迟到的失败不会重新显示或触发下一次保存', async () => {
+  let fail!: () => void;
+  const gate = new Promise<boolean>(resolve => { fail = () => resolve(false); });
+  const saved: string[] = [];
+  let rows: Record<string, PendingPreferences> = {};
+  const change = preferenceWriter(async id => {
+    saved.push(id);
+    return id === 'a' ? gate : false;
+  }, next => { rows = next; });
+  const pending = change('a', { workMode: 'make' });
+  await change('a', { workMode: 'discuss' });
+  await change('b', { workMode: 'make' });
+  change.discard('a');
+  fail();
+  await pending;
+  assert.deepEqual(saved, ['a', 'b']);
+  assert.deepEqual(rows, { b: { saving: false, values: { workMode: 'make' } } });
+});

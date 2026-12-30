@@ -1,30 +1,84 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ArrowRight, MagnifyingGlass, Sidebar, X,
+  ArrowRight, MagnifyingGlass, Plus, Sidebar, Tag, X,
 } from '@phosphor-icons/react';
 import { BRAND_ZH } from '../../../shared/brand.ts';
+import { CATEGORY_ALL, CATEGORY_UNCATEGORIZED, UNCATEGORIZED_LABEL, categoryKey } from '../../../shared/categories.ts';
 import type { AgentInfo, Kind, Project } from '../../../shared/desktop.ts';
 import { DesktopStatus, ProjectSidebar, type NavigationProps } from '../features/library/DesktopShell.tsx';
 import { Create } from '../features/library/CreateDialog.tsx';
 import { OpeningDesk } from '../features/library/OpeningDesk.tsx';
-import { ProjectRow, ProjectTile, type Review } from '../features/library/ProjectLead.tsx';
-import { libraryShelf, resolveLibraryTarget, type LibrarySession, type VaultFilter, type VaultSort } from '../features/library/resolveLibraryTarget.ts';
+import { ProjectTile, type ProjectActions, type Review } from '../features/library/ProjectLead.tsx';
+import { ProjectTree } from '../features/library/ProjectTree.tsx';
+import {
+  categoryCounts, libraryShelf, resolveLibraryTarget, type LibrarySession, type VaultCategoryFilter, type VaultFilter, type VaultSort,
+} from '../features/library/resolveLibraryTarget.ts';
 import styles from '../features/library/Library.module.css';
 import { useShortcuts } from '../lib/shortcuts.ts';
 import { basename, type Run } from './model.ts';
 import { IconButton } from './ui.tsx';
 
-export type { VaultFilter };
+export type { VaultCategoryFilter, VaultFilter };
 
 const filters = [['all', '全部'], ['active', '进行中'], ['approved', '已定稿']] as const;
 const narrowWindow = '(max-width: 1020px)';
 
+type CategoryControls = {
+  projects: Project[];
+  categories: string[];
+  categoryFilter: VaultCategoryFilter;
+  onCategoryFilterChange: (cat: VaultCategoryFilter) => void;
+  onManageCategories: (focusCategory?: string, action?: 'rename' | 'delete') => void;
+};
+
+function CategoryBar({ projects, categories, categoryFilter, onCategoryFilterChange, onManageCategories }: CategoryControls) {
+  const selected = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    selected.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [categoryFilter]);
+
+  const counts = categoryCounts(projects);
+  const tabs = [
+    { value: CATEGORY_ALL, label: '全部', count: projects.length },
+    ...categories.map(name => ({ value: name, label: name, count: counts.get(categoryKey(name)) ?? 0 })),
+  ];
+  const uncategorized = counts.get(CATEGORY_UNCATEGORIZED);
+  if (categories.length && uncategorized) {
+    tabs.push({ value: CATEGORY_UNCATEGORIZED, label: UNCATEGORIZED_LABEL, count: uncategorized });
+  }
+  const active = categoryKey(categoryFilter);
+  return (
+    <div className={styles.categoryBar}>
+      <div className={styles.categoryTabs} role="group" aria-label="按分类筛选作品">
+        {tabs.map(({ value, label, count }) => {
+          const pressed = categoryKey(value) === active;
+          return (
+            <button key={value} ref={pressed ? selected : undefined} aria-pressed={pressed}
+              title={label} onClick={() => onCategoryFilterChange(value)}>
+              <span className={styles.ellipsis}>{label}</span><span>{count}</span>
+            </button>
+          );
+        })}
+      </div>
+      <button onClick={() => onManageCategories()}>
+        {categories.length ? <><Tag size={14} />管理分类</> : <><Plus size={14} />新建分类</>}
+      </button>
+    </div>
+  );
+}
+
 export function Library({
   projects, worksRoot, search, onSearchChange, filter, onFilterChange,
+  categories, categoryFilter, onCategoryFilterChange, onManageCategories, onCreateInCategory,
+  onEditProject, onMoveCategory, onNewCategoryFor, onDeleteProject,
   agents, checking, theme, onToggleTheme, onSettings, onTasks, decisions, activeTasks,
   open, run, onOpenPalette, sessionFor, onReview, onOpenSample, sampleBusy,
-}: NavigationProps & {
-  projects: Project[];
+}: NavigationProps & CategoryControls & {
+  onCreateInCategory?: (category?: string) => void;
+  onEditProject: ProjectActions['onEdit'];
+  onMoveCategory: ProjectActions['onMoveCategory'];
+  onNewCategoryFor: ProjectActions['onNewCategoryFor'];
+  onDeleteProject: ProjectActions['onDelete'];
   worksRoot: string;
   search: string;
   onSearchChange: (q: string) => void;
@@ -39,7 +93,7 @@ export function Library({
   onOpenSample: () => void;
   sampleBusy: boolean;
 }) {
-  const [create, setCreate] = useState<Kind>();
+  const [create, setCreate] = useState<{ kind: Kind; category?: string }>();
   const [idea, setIdea] = useState('');
   const [folded, setFolded] = useState(() => window.matchMedia(narrowWindow).matches);
   const [sort, setSort] = useState<VaultSort>('updated');
@@ -48,14 +102,17 @@ export function Library({
   const shortcuts = useShortcuts();
   const empty = !projects.length;
   const canSample = !projects.some(p => p.sample === 'mist');
-  const filtered = filter !== 'all' || !!search.trim();
-  const view = search.trim() ? '搜索结果' : filter === 'approved' ? '已定稿' : filter === 'active' ? '进行中' : '新创作';
+  const searching = !!search.trim();
+  const filtered = filter !== 'all' || searching || categoryFilter !== CATEGORY_ALL;
+  const customCategory = categoryFilter !== CATEGORY_ALL && categoryFilter !== CATEGORY_UNCATEGORIZED ? categoryFilter : undefined;
+  const categoryName = categoryFilter === CATEGORY_UNCATEGORIZED ? UNCATEGORIZED_LABEL : customCategory;
+  const view = searching ? '搜索结果' : categoryName ?? (filter === 'approved' ? '已定稿' : filter === 'active' ? '进行中' : '新创作');
   const rootLabel = !worksRoot || basename(worksRoot) === 'works' ? '默认作品库' : basename(worksRoot);
-  const { lead, items } = libraryShelf(projects, filter, search, filtered ? sort : 'updated');
-  const cards = (lead ? [lead, ...items] : items).map(p => ({
-    target: resolveLibraryTarget(p, sessionFor(p.id), p === lead ? 'review' : 'resume'),
-    onReview, run,
-  }));
+  const { lead, items } = libraryShelf(projects, filter, search, filtered ? sort : 'updated', categoryFilter);
+  const targets = (lead ? [lead, ...items] : items).map(p =>
+    resolveLibraryTarget(p, sessionFor(p.id), p === lead ? 'review' : 'resume'));
+  const cardProps = { onReview, run, categories, onEdit: onEditProject, onMoveCategory, onNewCategoryFor, onDelete: onDeleteProject };
+  const createInCategory = onCreateInCategory ?? ((category?: string) => setCreate({ kind: 'idea', category }));
 
   useEffect(() => {
     const media = window.matchMedia(narrowWindow);
@@ -78,6 +135,7 @@ export function Library({
   function resetFilters() {
     onSearchChange('');
     onFilterChange('all');
+    onCategoryFilterChange(CATEGORY_ALL);
   }
 
   return (
@@ -89,20 +147,21 @@ export function Library({
               onClick={() => setFolded(!folded)}><Sidebar size={16} /></IconButton>
             {folded && <span>{BRAND_ZH}</span>}
           </div>
-          <span className={styles.view}>{view}</span>
-          <button onClick={() => setCreate('linked')}>导入工程或视频</button>
+          <span className={styles.view} title={view}>{view}</span>
+          <button onClick={() => setCreate({ kind: 'linked', category: customCategory })}>导入工程或视频</button>
         </header>
 
         {!folded && (
           <ProjectSidebar count={projects.length} {...{ theme, onToggleTheme, onSettings, onTasks, decisions, activeTasks, onOpenPalette }}
-            onCreate={() => setCreate('idea')} startActive={!filtered} onStart={() => {
+            onManageCategories={() => onManageCategories()} onCreate={() => setCreate({ kind: 'idea' })}
+            startActive={!filtered} onStart={() => {
               resetFilters();
               requestAnimationFrame(() => ideaInput.current?.focus());
             }}>
             {!empty && <>
               <div className={styles.search}>
                 <MagnifyingGlass size={14} />
-                <input ref={searchInput} type="search" aria-label="搜索作品" placeholder="搜索片名或简介"
+                <input ref={searchInput} type="search" aria-label="搜索作品" placeholder="搜索片名、简介或分类"
                   value={search} onChange={e => onSearchChange(e.target.value)} />
                 {search && <IconButton title="清空搜索" onClick={() => {
                   onSearchChange('');
@@ -116,29 +175,40 @@ export function Library({
               </div>
             </>}
             <div className={styles.tree}>
-              {cards.map(card => <ProjectRow key={card.target.project.id} {...card} />)}
+              <ProjectTree targets={targets} {...cardProps} forceExpand={searching} showEmpty={!filtered}
+                onSelectCategory={onCategoryFilterChange} onCreateInCategory={createInCategory} onManageCategories={onManageCategories} />
             </div>
           </ProjectSidebar>
         )}
 
         <main className={'dd-library ' + styles.canvas}>
+          {(categories.length > 0 || !empty) && (
+            <CategoryBar {...{ projects, categories, categoryFilter, onCategoryFilterChange, onManageCategories }} />
+          )}
           {filtered ? (
             <section className={styles.results} aria-label="筛选结果">
               <div className={styles.sectionHead}>
-                <h1>{view}</h1><span>{cards.length} 部</span>
+                <h1 className={styles.ellipsis} title={categoryName ?? view}>{categoryName ?? view}</h1>
+                <span>{targets.length} 部</span>
                 <select aria-label="作品排序" value={sort} onChange={e => setSort(e.target.value as VaultSort)}>
                   <option value="updated">最近更新</option>
                   <option value="created">最近创建</option>
                   <option value="title">作品名称</option>
                 </select>
+                {customCategory && <button onClick={() => createInCategory(customCategory)}><Plus size={14} />在此分类新建</button>}
                 <button onClick={resetFilters}><X size={14} />清空筛选</button>
               </div>
-              {cards.map(card => <ProjectTile key={card.target.project.id} {...card} />)}
-              {!cards.length && <p>没有匹配当前条件的作品</p>}
+              {targets.map(target => <ProjectTile key={target.project.id} target={target} {...cardProps} />)}
+              {!targets.length && (customCategory && !searching && filter === 'all' ? (
+                <div className={styles.emptyCategory}>
+                  <p>此分类下还没有作品</p>
+                  <button onClick={() => createInCategory(customCategory)}><Plus size={14} />在此分类新建作品</button>
+                </div>
+              ) : <p>没有匹配当前条件的作品</p>)}
             </section>
           ) : (
             <div className={styles.center}>
-              <OpeningDesk idea={idea} setIdea={setIdea} input={ideaInput} create={setCreate} />
+              <OpeningDesk idea={idea} setIdea={setIdea} input={ideaInput} create={kind => setCreate({ kind })} />
               <section className={styles.recent} aria-label="继续最近的作品">
                 {canSample && empty && (
                   <div className={styles.sampleBanner}>
@@ -161,7 +231,7 @@ export function Library({
                     )}
                   </div>
                   <div className={styles.strip}>
-                    {cards.slice(0, 2).map(card => <ProjectTile key={card.target.project.id} {...card} />)}
+                    {targets.slice(0, 2).map(target => <ProjectTile key={target.project.id} target={target} {...cardProps} />)}
                   </div>
                 </>}
               </section>
@@ -174,7 +244,8 @@ export function Library({
           <span className={styles.ellipsis} title={worksRoot}>工作区　{rootLabel}</span>
         </DesktopStatus>
       </div>
-      {create && <Create initial={create} initialBrief={create === 'idea' ? idea : undefined}
+      {create && <Create initial={create.kind} initialBrief={create.kind === 'idea' ? idea : undefined}
+        categories={categories} initialCategory={create.category}
         worksRoot={worksRoot} open={open} close={() => setCreate(undefined)} run={run} />}
     </>
   );

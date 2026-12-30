@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -206,6 +206,137 @@ test('取消只影响本作品的任务，重启只标记遗留运行中和排�
   assert.deepEqual(after.jobs.map(j => j.status),['cancelled','interrupted','interrupted','done','waiting']);
   assert.equal(runs,1);
   assert.equal(jobs.count,0);
+});
+
+test('按作品同时中止单任务、声音和剧组，等待收尾且不打断另一部作品', async t => {
+  const signals:AbortSignal[]=[];
+  const other=gate(),cleanup=gate();
+  let untouched:AbortSignal|undefined;
+  const {lib,jobs,idle,notices}=await fixture(t,async ({signal,agent})=>{
+    if(agent==='agy'){
+      untouched=signal;
+      await other.wait;
+      return {text:'继续完成'};
+    }
+    signals.push(signal);
+    await cleanup.wait;
+    return {text:'延迟交回'};
+  });
+  jobs.voice=async (_id,_cue,_start,signal)=>{
+    signals.push(signal);
+    await cleanup.wait;
+    signal.throwIfAborted();
+    assert.fail('声音任务没有被中止');
+  };
+  const {id}=await lib.create({kind:'idea',title:'待删除'});
+  const kept=await lib.create({kind:'idea',title:'保留'});
+  await lib.patch(id,{team:[{agent:'codex',role:'主创'},{agent:'claude',role:'画面'}]});
+  try{
+    await jobs.start(kept.id,{task:{type:'chat',agent:'agy',prompt:'继续讨论'}});
+    await jobs.start(id,{task:{type:'chat',agent:'claude',prompt:'讨论'}});
+    await jobs.start(id,{task:{type:'make',agent:'codex',mode:'crew',prompt:'剧组制作'}});
+    const sound=assert.rejects(jobs.sound(id,{kind:'effect',text:'敲门'}),{name:'AbortError'});
+    await until(()=>signals.length===3&&!!untouched,'等待任务启动超时');
+    assert.ok(jobs.crew.hasActive(id)&&jobs.hasActive(id)&&jobs.hasActive(kept.id));
+    const before=await lib.get(id);
+    let finished=false;
+    const stopped=jobs.abortProject(id).then(()=>{finished=true});
+    assert.ok(signals.every(s=>s.aborted));
+    assert.equal(untouched?.aborted,false);
+    await delay(10);
+    assert.equal(finished,false);
+    cleanup.release();
+    await stopped;
+    await sound;
+    assert.equal(jobs.hasActive(id),false);
+    assert.equal(jobs.crew.hasActive(id),false);
+    assert.equal(jobs.hasActive(kept.id),true);
+    assert.deepEqual(await lib.get(id),before);
+    assert.deepEqual(notices,[]);
+    // 回收失败时只恢复目标作品的运行记录。
+    await jobs.recover(id);
+    const recovered=await lib.get(id);
+    assert.deepEqual(recovered.jobs.map(j=>j.status),['interrupted','interrupted']);
+    assert.equal(recovered.jobs.find(j=>j.crew)?.crew?.steps[0].status,'interrupted');
+    assert.equal((await lib.get(kept.id)).jobs[0].status,'running');
+  }finally{cleanup.release();other.release()}
+  await idle();
+  assert.equal((await lib.get(kept.id)).jobs[0].reply,'继续完成');
+});
+
+test('中止达到期限后及时返回，迟到的结果与进度不会写回作品', async t => {
+  const hold=gate();
+  let active:AbortSignal|undefined;
+  const {lib,jobs,idle,notices}=await fixture(t,async ({signal,onProgress})=>{
+    active=signal;
+    await hold.wait;
+    onProgress('迟到的进度');
+    return {text:'迟到的结果'};
+  });
+  const {id}=await lib.create({kind:'idea',title:'超时退出'});
+  try{
+    await jobs.start(id,{task:{type:'chat',agent:'codex',prompt:'先讨论'}});
+    await until(()=>!!active,'没有启动讨论');
+    const before=await lib.get(id);
+    const deadline=setTimeout(hold.release,1000);
+    try{await jobs.abortProject(id,20)}finally{clearTimeout(deadline)}
+    assert.ok(active?.aborted&&jobs.hasActive(id));
+    hold.release();
+    await idle();
+    assert.deepEqual(await lib.get(id),before);
+    assert.deepEqual(notices,[]);
+  }finally{hold.release()}
+});
+
+test('作品中止也覆盖排队中的单任务与剧组，阻止首次写入和启动',async t=>{
+  const {jobs,lib}=await fixture(t);
+  const {id}=await lib.create({kind:'idea',title:'尚未开工'});
+  await lib.patch(id,{team:[{agent:'codex',role:'主创'},{agent:'claude',role:'画面'}]});
+  const task={agent:'codex',type:'make',prompt:'制作'} as const;
+  const pending=[
+    assert.rejects(jobs.start(id,{task}),{name:'AbortError'}),
+    assert.rejects(jobs.start(id,{task:{...task,mode:'crew'}}),{name:'AbortError'}),
+  ];
+  assert.ok(jobs.hasActive(id)&&jobs.crew.hasActive(id));
+  await jobs.abortProject(id);
+  await Promise.all(pending);
+  assert.equal(jobs.hasActive(id),false);
+  assert.deepEqual((await lib.get(id)).jobs,[]);
+});
+
+test('作品目录已经移走时，交回失败不会再次落盘或发送成功通知',async t=>{
+  const hold=gate();
+  let entered=false;
+  const {lib,jobs,idle,notices,root}=await fixture(t,async ()=>{
+    entered=true;
+    await hold.wait;
+    return {text:'已完成'};
+  });
+  const {id}=await lib.create({kind:'idea',title:'移走的作品'});
+  try{
+    await jobs.start(id,{task:{type:'chat',agent:'codex',prompt:'讨论'}});
+    await until(()=>entered,'没有启动讨论');
+    await rename(lib.dir(id),join(root,'已移走'));
+    const update=lib.update.bind(lib);
+    let writes=0;
+    lib.update=(id,fn)=>{writes++;return update(id,fn)};
+    hold.release();
+    await idle();
+    assert.equal(writes,1);
+    assert.deepEqual(notices,[]);
+  }finally{hold.release()}
+});
+
+test('作品仍在时，缺失外部文件产生的 ENOENT 仍会记录为任务错误',async t=>{
+  const {lib,jobs,idle}=await fixture(t,async ()=>{
+    throw Object.assign(Error('外部工具不存在'),{code:'ENOENT'});
+  });
+  const {id}=await lib.create({kind:'idea',title:'缺少工具'});
+  await jobs.start(id,{task:{type:'chat',agent:'codex',prompt:'讨论'}});
+  await idle();
+  const [job]=(await lib.get(id)).jobs;
+  assert.equal(job.status,'error');
+  assert.equal(job.message,'外部工具不存在');
 });
 
 test('导出途中改选不会改变已锁定的影片；发布时目标被占用不覆盖文件', async t => {

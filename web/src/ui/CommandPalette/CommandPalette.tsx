@@ -1,6 +1,6 @@
 import {
   Clock, FileText, FilmSlate, FilmStrip, FolderOpen, GearSix, House, Lightbulb,
-  MagnifyingGlass, Microphone, MonitorPlay, MusicNotes, Palette, type Icon,
+  MagnifyingGlass, Microphone, MonitorPlay, MusicNotes, Palette, PencilSimple, Tag, Trash, type Icon,
 } from '@phosphor-icons/react';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { filterCommands, type CommandIconId, type CommandItem } from '../../lib/commands.ts';
@@ -20,6 +20,9 @@ const commandIcons: Record<CommandIconId, Icon> = {
   settings: GearSix,
   theme: Palette,
   legacy: MonitorPlay,
+  tag: Tag,
+  edit: PencilSimple,
+  trash: Trash,
 };
 
 /** Local navigation always takes priority over application shortcuts. */

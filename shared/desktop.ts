@@ -35,6 +35,7 @@ export type AppSettings = {
   motion: MotionMode;
   worksRoot: string;
   externalWorks: string[];
+  categories: string[];
   agentDefaults: Partial<Record<AgentId, AgentDefaults>>;
 };
 export const MODEL_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,99}$/;
@@ -122,13 +123,16 @@ export type Project = {
   workMode?:'discuss'|'make';
   agentModels?:AppSettings['agentDefaults'];
   id:string; title:string; kind:Kind; brief:string; created:number; updated:number;
+  category?:string;
+  /** 仅由作品库根据实际目录派生，不写入 project.json。 */
+  external?:boolean;
   source?:string; location?:string; missing?:string[]; live?:string; legacy?:boolean;
   lyrics?:LyricsData;
   assets:Asset[]; tracks:Track[]; versions:Version[]; selected?:string; jobs:Job[]; marks:Mark[];
   team:Role[]; autonomy:'ask'|'key'|'auto'; grants:Grant[];
   position:number; shots:Shot[]; stage:'idea'|'sample'|'film'|'approved';
 };
-export type ProjectPatch = Partial<Pick<Project,'title'|'brief'|'tracks'|'selected'|'team'|'autonomy'|'grants'|'position'|'marks'|'shots'|'stage'|'workMode'|'agentModels'>>;
+export type ProjectPatch = Partial<Pick<Project,'title'|'brief'|'category'|'tracks'|'selected'|'team'|'autonomy'|'grants'|'position'|'marks'|'shots'|'stage'|'workMode'|'agentModels'>>;
 /** 独立音轨会让播放器静音画面文件。首次叠加时将片中原声转为可独立调节的音轨。 */
 export function appendTrack(p:Project, added:Track):Track[] {
   if (p.tracks.length) return [...p.tracks, added];
@@ -137,7 +141,8 @@ export function appendTrack(p:Project, added:Track):Track[] {
   if (!source || added.assetId === source.id) return [added];
   return [{id:crypto.randomUUID(),assetId:source.id,kind:'original',gain:1,muted:false,start:0},added];
 }
-export type CreateInput = {title:string; kind:Kind; brief?:string; file?:string; lyricsFile?:string; copy?:boolean; saveDir?:string};
+export type CreateInput = {title:string; kind:Kind; brief?:string; category?:string; file?:string; lyricsFile?:string; copy?:boolean; saveDir?:string};
+export type RemoveProjectMode = 'trash' | 'unlink';
 export type SyncPlan = {files:string[]; conflicts:string[]; backup?:string};
 export type TaskInput = {
   mode?:'crew';
@@ -158,6 +163,9 @@ export type StudioApi = {
   agents():Promise<AgentInfo[]>;
   settings():Promise<AppSettings>;
   updateSettings(patch:Partial<AppSettings>):Promise<AppSettings>;
+  createCategory(name:string):Promise<AppSettings>;
+  renameCategory(from:string,to:string):Promise<AppSettings>;
+  deleteCategory(name:string):Promise<AppSettings>;
   pick(kind:'folder'|'audio'|'media'|'video'):Promise<string|null>;
   pickLyrics():Promise<LyricsPreview|null>;
   setLyrics(id:string):Promise<Project|null>;
@@ -168,6 +176,7 @@ export type StudioApi = {
   exportChat(id:string):Promise<boolean>;
   openPath(target:string):Promise<void>;
   create(input:CreateInput):Promise<Project>;
+  remove(id:string,mode?:RemoveProjectMode):Promise<void>;
   relink(id:string):Promise<Project>;
   patch(id:string,values:ProjectPatch):Promise<Project>;
   addAsset(id:string):Promise<Project>;

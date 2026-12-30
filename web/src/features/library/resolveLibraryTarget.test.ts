@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { CATEGORY_ALL, CATEGORY_UNCATEGORIZED, UNCATEGORIZED_LABEL } from '../../../../shared/categories.ts';
 import type { Project, Version } from '../../../../shared/desktop.ts';
 import { mistDefaults, mistNote, mistShots } from '../../../../shared/mist.ts';
-import { libraryShelf, resolveLibraryTarget } from './resolveLibraryTarget.ts';
+import { categoryCounts, groupProjectsByCategory, libraryShelf, resolveLibraryTarget } from './resolveLibraryTarget.ts';
 
 const shot = { id: 's', title: '山谷', start: 0, end: 2 };
 const original: Version = { id: 'a', label: '原剪', path: 'a.mp4', created: 10, poster: 'a.jpg', shots: [] };
@@ -117,5 +118,55 @@ describe('libraryShelf', () => {
     assert.deepEqual(libraryShelf(all, 'active', '夜行', 'updated').items, [review]);
     assert.deepEqual(libraryShelf(all, 'approved', '', 'updated').items, [newest]);
     assert.deepEqual(libraryShelf([], 'all', '', 'updated').items, []);
+  });
+
+  it('keeps all category matches in the requested order, including the pending lead', () => {
+    const pending = { ...review, category: '个人 MV' };
+    const draft = { ...oldest, category: '个人 mv' };
+    const works = [pending, newest, draft];
+    assert.equal(libraryShelf(works, 'all', '', 'created', CATEGORY_ALL).lead, pending);
+    assert.deepEqual(libraryShelf(works, 'all', '', 'created', '个人 Mv'), { lead: undefined, items: [draft, pending] });
+    assert.deepEqual(libraryShelf(works, 'all', '', 'updated', CATEGORY_UNCATEGORIZED), { lead: undefined, items: [newest] });
+    assert.deepEqual(libraryShelf(works, 'all', '', 'updated', '空分类'), { lead: undefined, items: [] });
+  });
+
+  it('searches category names without case sensitivity and combines all active filters', () => {
+    const active = { ...review, category: 'MV 演出' };
+    const approved = { ...newest, category: 'MV 演出' };
+    const works = [oldest, active, approved];
+    assert.deepEqual(libraryShelf(works, 'all', ' mv ', 'updated'), { lead: undefined, items: [approved, active] });
+    assert.deepEqual(libraryShelf(works, 'approved', '演出', 'updated', 'mv 演出').items, [approved]);
+    assert.deepEqual(libraryShelf(works, 'active', '夜深', 'updated', 'MV 演出').items, [active]);
+    assert.deepEqual(libraryShelf(works, 'all', '演出', 'updated', CATEGORY_UNCATEGORIZED).items, []);
+  });
+});
+
+describe('groupProjectsByCategory', () => {
+  const target = (id: string, category?: string) => resolveLibraryTarget(project({ id, category }), undefined, 'resume');
+  const targets = [target('a'), target('b', '旧工程'), target('c', 'mv'), target('d', 'MV'), target('e')];
+  const categories = ['短片', 'MV', 'mv'];
+
+  it('counts both spellings and uncategorized works consistently across the bar and management dialog', () => {
+    const counts = categoryCounts(targets.map(t => t.project));
+    assert.equal(counts.get('mv'), 2);
+    assert.equal(counts.get('旧工程'), 1);
+    assert.equal(counts.get(CATEGORY_UNCATEGORIZED), 2);
+    assert.equal(counts.size, 3);
+  });
+
+  it('uses configured labels and order, appends discovered categories and puts uncategorized works last', () => {
+    assert.deepEqual(groupProjectsByCategory(targets, categories), [
+      { key: '短片', name: '短片', isUncategorized: false, items: [] },
+      { key: 'mv', name: 'MV', isUncategorized: false, items: [targets[2], targets[3]] },
+      { key: '旧工程', name: '旧工程', isUncategorized: false, items: [targets[1]] },
+      { key: CATEGORY_UNCATEGORIZED, name: UNCATEGORIZED_LABEL, isUncategorized: true, items: [targets[0], targets[4]] },
+    ]);
+  });
+
+  it('hides empty groups on request and never adds an empty uncategorized group', () => {
+    const filtered = groupProjectsByCategory(targets.slice(1, 3), categories, { showEmpty: false });
+    assert.deepEqual(filtered.map(g => g.name), ['MV', '旧工程']);
+    assert.deepEqual(groupProjectsByCategory([], categories).map(g => g.name), ['短片', 'MV']);
+    assert.deepEqual(groupProjectsByCategory([], categories, { showEmpty: false }), []);
   });
 });

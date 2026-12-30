@@ -4,6 +4,7 @@ import {
   Microphone, MusicNotes, PencilSimple, TextAlignLeft, Waveform, X,
 } from '@phosphor-icons/react';
 import type { Kind, LyricsPreview, Project } from '../../../../shared/desktop.ts';
+import { UNCATEGORIZED_LABEL } from '../../../../shared/categories.ts';
 import { basename, kinds, lyricsSummary, type Run } from '../../director/model.ts';
 import { Dialog, DialogCloseButton, IconButton } from '../../director/ui.tsx';
 import { creationTitle } from './creationTitle.ts';
@@ -51,10 +52,12 @@ function SaveLocation({ root, directory, change, run }: {
   );
 }
 
-export function Create({ initial, initialBrief = '', worksRoot, open, close, run }: {
+export function Create({ initial, initialBrief = '', categories = [], initialCategory = '', worksRoot, open, close, run }: {
   initial: Kind; initialBrief?: string; worksRoot?: string; open: (p: Project) => void; close: () => void; run: Run;
+  categories?: string[]; initialCategory?: string;
 }) {
   const [kind, choose] = useState(initial);
+  const [category, setCategory] = useState(initialCategory);
   const [previous, remember] = useState<Kind>('idea');
   const [drafts, setDrafts] = useState<Partial<Record<Kind, Draft>>>(() => ({ [initial]: { brief: initialBrief } }));
   const [saveDir, setSaveDir] = useState<string>();
@@ -99,6 +102,7 @@ export function Create({ initial, initialBrief = '', worksRoot, open, close, run
     const project = await run(() => window.studio!.create({
       title: name, kind, file, brief: importing ? '' : brief.trim(), copy: link && copy,
       ...(kind === 'music' && lyrics ? { lyricsFile: lyrics.path } : {}),
+      ...(category ? { category } : {}),
       ...(saveDir ? { saveDir } : {}),
     }));
     lock(false);
@@ -184,6 +188,13 @@ export function Create({ initial, initialBrief = '', worksRoot, open, close, run
                   onChange={event => update({ title: event.target.value })}
                   onBlur={() => { if (!title?.trim() && title !== undefined) update({ title: undefined }); }}
                   placeholder={link ? '使用工程中的作品名称' : '自动取名，也可直接填写'} />
+              </label>
+              <label className={styles.category}>
+                所属分类
+                <select aria-label="所属分类" value={category} onChange={event => setCategory(event.target.value)}>
+                  <option value="">{UNCATEGORIZED_LABEL}</option>
+                  {categories.map(name => <option key={name} value={name}>{name}</option>)}
+                </select>
               </label>
               {worksRoot && <SaveLocation root={worksRoot} directory={saveDir} change={setSaveDir} run={run} />}
             </div>

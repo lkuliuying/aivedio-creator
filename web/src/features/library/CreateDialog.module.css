@@ -1,7 +1,7 @@
 @layer features {
   .dialog {
     width: min(720px, calc(100vw - var(--vc-space-8)));
-    max-height: min(520px, calc(100vh - var(--vc-space-12)));
+    max-height: min(528px, calc(100vh - var(--vc-space-12)));
     border-radius: var(--vc-r-lg);
     box-shadow: var(--vc-shadow-dialog);
     overflow: hidden;
@@ -36,7 +36,7 @@
   .layout {
     display: grid;
     grid-template-columns: 188px minmax(0, 1fr);
-    height: 448px;
+    height: 488px;
     max-height: calc(100vh - 50px);
     min-width: 0;
     margin: 0;
@@ -44,7 +44,7 @@
     border: 0;
     font-size: var(--vc-text-base);
   }
-  .layout:has(.lyricsPicker, .lyricsSelected):has(.path) { height: 484px; }
+  .layout:has(.lyricsPicker, .lyricsSelected):has(.path) { height: 524px; }
   .sidebar {
     display: flex;
     flex-direction: column;
@@ -178,13 +178,20 @@
   }
 
   .details { display: grid; gap: var(--vc-space-2); }
-  .title, .location {
+  .title, .category, .location {
     display: grid;
     grid-template-columns: 72px minmax(0, 1fr);
     align-items: center;
     color: var(--vc-ink-2);
   }
   .title input { height: var(--vc-h-lg); }
+  .category select {
+    height: var(--vc-h-md);
+    padding-block: 0;
+    color: var(--vc-ink);
+    background: var(--vc-bg-surface);
+    text-overflow: ellipsis;
+  }
   .directory { display: flex; align-items: center; gap: var(--vc-space-1); }
   .directory button { height: var(--vc-h-sm); padding-inline: var(--vc-space-2); }
   .title input, .directory button:first-child { padding-inline: var(--vc-space-3); color: var(--vc-ink); }

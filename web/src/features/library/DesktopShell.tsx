@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
-import { Clock, GearSix, MagnifyingGlass, Moon, Plus, Sun } from '@phosphor-icons/react';
+import { Clock, GearSix, MagnifyingGlass, Moon, Plus, Sun, Tag } from '@phosphor-icons/react';
 import { BRAND_EN } from '../../../../shared/brand.ts';
 import type { AgentInfo, ThemeId } from '../../../../shared/desktop.ts';
 import { BrandMark } from '../../components/BrandMark.tsx';
 import { IconButton } from '../../director/ui.tsx';
 import { useShortcuts } from '../../lib/shortcuts.ts';
 import styles from './Library.module.css';
+import tree from './ProjectTree.module.css';
 
 export type NavigationProps = {
   theme: ThemeId;
@@ -19,12 +20,13 @@ export type NavigationProps = {
 
 export function ProjectSidebar({
   count, theme, onToggleTheme, onSettings, onTasks, decisions, activeTasks, onOpenPalette,
-  onCreate, onStart, startActive, children,
+  onCreate, onStart, startActive, onManageCategories, children,
 }: NavigationProps & {
   count: number;
   onCreate: () => void;
   onStart?: () => void;
   startActive?: boolean;
+  onManageCategories?: () => void;
   children: ReactNode;
 }) {
   const shortcuts = useShortcuts();
@@ -44,7 +46,10 @@ export function ProjectSidebar({
         </button>
       </div>
       <div className={styles.catalog}>
-        <h2>作品<span>{count}</span></h2>
+        <div className={tree.catalogHead}>
+          <h2>作品<span>{count}</span></h2>
+          {onManageCategories && <IconButton title="管理分类" onClick={() => onManageCategories()}><Tag size={14} /></IconButton>}
+        </div>
         {children}
       </div>
       <div className={styles.foot}>

@@ -1,0 +1,18 @@
+@layer features {
+  .category {
+    display: grid;
+    gap: var(--vc-space-2);
+  }
+  .row {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--vc-space-2);
+  }
+  .row label { min-width: 0; flex: 1; }
+  .row select, .row input, .row button {
+    height: var(--vc-h-md);
+    padding-block: 0;
+    font-size: var(--vc-text-base);
+  }
+  .row select { color: var(--vc-ink); font-weight: 400; text-overflow: ellipsis; }
+}

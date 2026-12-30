@@ -14,7 +14,6 @@ import {
   type AttachmentRef,
   type AttachmentType,
   type Job,
-  type Kind,
   type Mark as Annotation,
   type Project,
   type Version,
@@ -25,7 +24,8 @@ import { mergeAttachments, resolveDirectionTarget } from '../features/notebook/d
 import { useShortcuts } from '../lib/shortcuts.ts';
 import { INLINE_REVEAL_VARIANTS, PANEL_VARIANTS } from '../lib/motion.ts';
 import { DesktopStatus, ProjectSidebar, type NavigationProps } from '../features/library/DesktopShell.tsx';
-import { ProjectRow, type Review } from '../features/library/ProjectLead.tsx';
+import type { ProjectActions, Review } from '../features/library/ProjectLead.tsx';
+import { ProjectTree } from '../features/library/ProjectTree.tsx';
 import { resolveLibraryTarget, type LibrarySession } from '../features/library/resolveLibraryTarget.ts';
 import library from '../features/library/Library.module.css';
 import { SplitHandle } from '../ui/SplitHandle/SplitHandle.tsx';
@@ -33,7 +33,7 @@ import { AudioPanel } from './AudioPanel.tsx';
 import { Conversation, ConversationTools, type Draft, type Pending } from './Conversation.tsx';
 import { adopt, currentShot, selected, stages, type Common } from './model.ts';
 import { Player, type PlayerHandle } from './Player.tsx';
-import { ExportDialog, ProjectDialog, SyncDialog, TeamPanel, Versions } from './Production.tsx';
+import { ExportDialog, TeamPanel, Versions } from './Production.tsx';
 import { Shots } from './Shots.tsx';
 import { IconButton, time } from './ui.tsx';
 import './workspace.css';
@@ -113,7 +113,13 @@ type Props = Common & ComposerPreferences & NavigationProps & {
   onPatchSession?: (projectId: string, updater: (prev: ProjectSession) => ProjectSession) => void;
   onReview: Review;
   sessionFor: (id: string) => LibrarySession | undefined;
-  createWork: (kind: Kind) => void;
+  categories: string[];
+  onManageCategories: (focusCategory?: string, action?: 'rename' | 'delete') => void;
+  onCreateInCategory: (category?: string) => void;
+  onEditProject: ProjectActions['onEdit'];
+  onMoveCategory: ProjectActions['onMoveCategory'];
+  onNewCategoryFor: ProjectActions['onNewCategoryFor'];
+  onDeleteProject: ProjectActions['onDelete'];
   onRetryDetect?: () => void;
   agents: AgentInfo[];
   checkingAgents?: boolean;
@@ -133,7 +139,7 @@ export function Workspace(props: Props) {
     onSessionChange,
     onPatchSession,
     onReview, sessionFor,
-    createWork,
+    categories, onManageCategories, onCreateInCategory, onEditProject, onMoveCategory, onNewCategoryFor, onDeleteProject,
     onOpenPalette,
     onRetryDetect,
     agents,
@@ -161,7 +167,7 @@ export function Workspace(props: Props) {
     return () => window.removeEventListener('resize', resize);
   }, []);
   const [idle, setIdle] = useState(false);
-  const [modal, show] = useState<'info' | 'sync' | 'export'>();
+  const [exportOpen, setExportOpen] = useState(false);
   const [watchId, setWatch] = useState<string | undefined>(() => validId(entry?.watchId ?? initialSession?.watchId));
   const [compareId, setCompare] = useState<string | undefined>(() => entry?.watchId && entry.watchId !== initialSession?.watchId ? undefined : validId(initialSession?.compareId));
   const [pos, setPosition] = useState(entry?.startAt ?? p.position);
@@ -239,7 +245,6 @@ export function Workspace(props: Props) {
     }
     return changed;
   });
-  const close = () => show(undefined);
   const savePosition = useEffectEvent(() => {
     clearTimeout(timer.current);
     if (Math.abs(saved.current - location.current) < 0.001) return;
@@ -522,11 +527,11 @@ export function Workspace(props: Props) {
           {!showTree && <span>{BRAND_ZH}</span>}
         </div>
         <div className="dd-window-tabs">
-          <button className="dd-title" onClick={() => show('info')} title={p.title + ' · 作品信息与工程设置'}>
+          <button className="dd-title" onClick={() => onEditProject(p)} title={p.title + ' · 作品信息与工程设置'}>
             <span>{p.title}</span>
           </button>
           {!!p.missing?.length && (
-            <IconButton title="查看缺失素材" onClick={() => show('info')}>
+            <IconButton title="查看缺失素材" onClick={() => onEditProject(p)}>
               <WarningCircle weight="fill" color="var(--vc-crimson)" />
             </IconButton>
           )}
@@ -560,7 +565,7 @@ export function Workspace(props: Props) {
               <Check weight="bold" />采用此版
             </button>
           )}
-          <button className="dd-export" title="导出成片" aria-label="导出" onClick={() => { player.current?.pause(); show('export'); }}>
+          <button className="dd-export" title="导出成片" aria-label="导出" onClick={() => { player.current?.pause(); setExportOpen(true); }}>
             <Export weight="bold" />导出成片
           </button>
         </div>
@@ -568,16 +573,15 @@ export function Workspace(props: Props) {
 
       <main className="dd-desk">
         {showTree && (
-          <ProjectSidebar count={projects.length} onCreate={() => createWork('idea')}
+          <ProjectSidebar count={projects.length} onCreate={() => onCreateInCategory()} onManageCategories={() => onManageCategories()}
             theme={props.theme} decisions={props.decisions} activeTasks={props.activeTasks}
             onOpenPalette={onOpenPalette} onTasks={props.onTasks} onSettings={props.onSettings} onToggleTheme={props.onToggleTheme}>
             <div className={library.tree}>
-              {tree.map(target => {
-                const current = target.project.id === p.id;
-                return <ProjectRow key={target.project.id} target={target} onReview={navigate} run={run}
-                  active={current ? board ? 'board' : compare ? 'compare' : 'desk' : undefined}
-                  onCompare={current && p.versions.length > 1 ? startCompare : undefined} />;
-              })}
+              <ProjectTree targets={tree} activeProjectId={p.id} onReview={navigate} run={run}
+                active={board ? 'board' : compare ? 'compare' : 'desk'}
+                onCompare={p.versions.length > 1 ? startCompare : undefined}
+                categories={categories} onEdit={onEditProject} onDelete={onDeleteProject}
+                {...{ onMoveCategory, onNewCategoryFor, onManageCategories, onCreateInCategory }} />
             </div>
           </ProjectSidebar>
         )}
@@ -742,9 +746,7 @@ export function Workspace(props: Props) {
         </DesktopStatus>
       )}
 
-      {modal === 'info' && <ProjectDialog {...common} close={close} sync={() => show('sync')} />}
-      {modal === 'sync' && <SyncDialog {...common} close={close} />}
-      {modal === 'export' && <ExportDialog {...common} close={close} tasks={tasks} />}
+      {exportOpen && <ExportDialog {...common} close={() => setExportOpen(false)} tasks={tasks} />}
     </div>
   );
 }

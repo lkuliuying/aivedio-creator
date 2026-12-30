@@ -1,6 +1,9 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import { atomicWrite, serialized } from '../server/storage.ts';
+import {
+  categoryKey, MAX_CATEGORIES, normalizeCategoryName, sanitizeCategoryList, validateCategoryName,
+} from '../shared/categories.ts';
 import { parseShortcuts, restoreShortcuts } from '../shared/shortcuts.ts';
 import { DEFAULT_THEME, THEME_ORDER } from '../shared/themes.ts';
 import {
@@ -35,6 +38,10 @@ function sanitizeAgentDefaults(raw: unknown): Partial<Record<AgentId, AgentDefau
   return result;
 }
 
+function pathKey(path: string): string {
+  return process.platform === 'win32' ? path.toLowerCase() : path;
+}
+
 function uniqueAbsolutePaths(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
@@ -42,7 +49,7 @@ function uniqueAbsolutePaths(raw: unknown): string[] {
   for (const item of raw) {
     if (typeof item !== 'string' || !item.trim() || !isAbsolute(item)) continue;
     const normalized = resolve(item);
-    const key = process.platform === 'win32' ? normalized.toLowerCase() : normalized;
+    const key = pathKey(normalized);
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(normalized);
@@ -63,11 +70,30 @@ export function normalizeSettings(raw: unknown, defaultWorksRoot: string): AppSe
     ? resolve(obj.worksRoot)
     : fallbackRoot;
   const externalWorks = uniqueAbsolutePaths(obj.externalWorks);
+  const categories = sanitizeCategoryList(obj.categories);
   const agentDefaults = sanitizeAgentDefaults(obj.agentDefaults);
   const shortcuts = restoreShortcuts(obj.shortcuts);
   const codexQuotaPolicy = !Object.hasOwn(obj, 'codexQuotaPolicy') ? DEFAULT_CODEX_QUOTA_POLICY
     : isCodexQuotaPolicy(obj.codexQuotaPolicy) ? obj.codexQuotaPolicy : 'subscription';
-  return { theme, motion, worksRoot, externalWorks, agentDefaults, shortcuts, codexQuotaPolicy };
+  return { theme, motion, worksRoot, externalWorks, categories, agentDefaults, shortcuts, codexQuotaPolicy };
+}
+
+type SettingsChange = { next: AppSettings; historyRoots: string[] } | undefined;
+
+function categoryIndex(categories: string[], name: string): number {
+  const key = categoryKey(name);
+  return categories.findIndex(item => categoryKey(item) === key);
+}
+
+function putCategory(categories: string[], name: string, index = -1): void {
+  const existing = categoryIndex(categories, name);
+  if (existing !== -1 && existing !== index) throw new Error(`分类「${name}」已存在`);
+  if (index !== -1) {
+    categories[index] = name;
+    return;
+  }
+  if (categories.length >= MAX_CATEGORIES) throw new Error(`分类数量已达上限（${MAX_CATEGORIES} 个）`);
+  categories.push(name);
 }
 
 /** Persistent desktop settings stored atomically and serialized under userData/settings.json. */
@@ -111,7 +137,7 @@ export class SettingsStore {
   }
 
   private async mutate(
-    fn: (current: AppSettings, historyRoots: string[]) => Promise<{ next: AppSettings; historyRoots: string[] }> | { next: AppSettings; historyRoots: string[] },
+    fn: (current: AppSettings, historyRoots: string[]) => Promise<SettingsChange> | SettingsChange,
   ): Promise<AppSettings> {
     return serialized(this.file, async () => {
       let current: AppSettings;
@@ -125,6 +151,7 @@ export class SettingsStore {
         history = disk.historyRoots;
       }
       const result = await fn(current, history);
+      if (!result) return current;
       const normalized = normalizeSettings(result.next, this.defaultWorksRoot);
       const nextHistory = uniqueAbsolutePaths(result.historyRoots);
       await atomicWrite(this.file, JSON.stringify({ ...normalized, historyRoots: nextHistory }, null, 2));
@@ -191,5 +218,48 @@ export class SettingsStore {
       next: { ...current, externalWorks: [...current.externalWorks, dir] },
       historyRoots,
     }));
+  }
+
+  async removeExternalWork(dir: string): Promise<AppSettings> {
+    const key = pathKey(resolve(dir));
+    return this.mutate((current, historyRoots) => {
+      current.externalWorks = current.externalWorks.filter(item => pathKey(item) !== key);
+      return { next: current, historyRoots };
+    });
+  }
+
+  async addCategory(name: string): Promise<AppSettings> {
+    return this.mutate((current, historyRoots) => {
+      putCategory(current.categories, validateCategoryName(name));
+      return { next: current, historyRoots };
+    });
+  }
+
+  async ensureCategory(name: string): Promise<AppSettings> {
+    return this.mutate((current, historyRoots) => {
+      const category = validateCategoryName(name);
+      if (current.categories.length >= MAX_CATEGORIES || categoryIndex(current.categories, category) !== -1) return;
+      current.categories.push(category);
+      return { next: current, historyRoots };
+    });
+  }
+
+  async renameCategory(from: string, to: string): Promise<AppSettings> {
+    return this.mutate((current, historyRoots) => {
+      const index = categoryIndex(current.categories, validateCategoryName(from));
+      putCategory(current.categories, validateCategoryName(to), index);
+      return { next: current, historyRoots };
+    });
+  }
+
+  async deleteCategory(name: string): Promise<AppSettings> {
+    return this.mutate((current, historyRoots) => {
+      const category = normalizeCategoryName(name);
+      if (!category) return;
+      const index = categoryIndex(current.categories, category);
+      if (index === -1) return;
+      current.categories.splice(index, 1);
+      return { next: current, historyRoots };
+    });
   }
 }

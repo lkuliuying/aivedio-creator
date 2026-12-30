@@ -19,7 +19,7 @@ import { brief, parseDelivery, scenePage } from './brief.ts';
 import { checked, manifest, segment } from './library-files.ts';
 import { synthesize } from './voice.ts';
 import type { Scene } from './render.ts';
-import { CrewDirector, recoverCrew } from './crew.ts';
+import { abortRuns, CrewDirector, missingProject, recoverCrew, type ProjectRun } from './crew.ts';
 import { CrewMedia } from './crewMedia.ts';
 
 type Renderer = {
@@ -41,7 +41,7 @@ export class Jobs {
   private runner:typeof runAgent;
   private getDefaults:()=>Promise<AppSettings['agentDefaults']>;
   private agentInfo:()=>AgentInfo[];
-  private running=new Map<string,{id:string;controller:AbortController}>();
+  private running=new Map<string,ProjectRun>();
   constructor(
     library:Library,
     render:Renderer,
@@ -56,13 +56,24 @@ export class Jobs {
     this.crew = new CrewDirector({library,events,runner,getDefaults,agentInfo,media});
   }
   get count(){return this.running.size+this.crew.count}
-  async recover(){
+  hasActive(projectId:string){
+    return [...this.running.values()].some(run=>run.id===projectId)||this.crew.hasActive(projectId);
+  }
+  async abortProject(projectId:string,timeoutMs=3000){
+    await Promise.all([
+      abortRuns(this.running.values(),projectId,timeoutMs),
+      this.crew.abortProject(projectId,timeoutMs),
+    ]);
+  }
+  async recover(projectId?:string){
     const unfinished=(j:Job)=>active(j)||(j.status==='waiting'&&j.crew?.steps.some(s=>s.status==='running'||s.status==='queued'));
-    for(const p of await this.library.list()) if(p.jobs.some(unfinished)) {
+    const projects=projectId===undefined?await this.library.list():[await this.library.get(projectId)];
+    for(const p of projects) if(p.jobs.some(unfinished)) {
       await this.library.update(p.id,state=>{
         for(const j of state.jobs.filter(unfinished)){
           if(j.crew)recoverCrew(j.crew,'interrupted');
-          j.status='interrupted'; j.message='上次运行已中断，请核对外部会话后再重试。';
+          j.status='interrupted';
+          j.message=projectId?'移除作品未完成，任务已中断。':'上次运行已中断，请核对外部会话后再重试。';
         }
       });
     }
@@ -74,6 +85,7 @@ export class Jobs {
   }
   stop(){for(const run of this.running.values())run.controller.abort();this.crew.stop()}
   async voice(projectId:string,cue:LocalSound,start:number,signal:AbortSignal) {
+    signal.throwIfAborted();
     const id=randomUUID();
     const path='media/'+id+'.wav';
     await mkdir(join(this.library.dir(projectId),'media'),{recursive:true});
@@ -84,26 +96,37 @@ export class Jobs {
     const track:Track={id:randomUUID(),assetId:id,kind:cue.kind,gain:cue.kind==='voice'?1:.55,start,muted:false};
     return {asset,track};
   }
-  async sound(id:string,cue:LocalSound){
-    const project=await this.library.get(id);
+  private track<T>(id:string,work:(signal:AbortSignal)=>Promise<T>){
     const controller=new AbortController(), token=randomUUID();
-    this.running.set(token,{controller,id});
-    try{
-      const {asset,track}=await this.voice(id,cue,0,controller.signal);
+    const done=work(controller.signal).finally(()=>{
+      this.running.delete(token);this.events.changed(id);
+    });
+    this.running.set(token,{controller,id,done});
+    return done;
+  }
+  sound(id:string,cue:LocalSound){
+    return this.track(id,async signal=>{
+      const project=await this.library.get(id);
+      signal.throwIfAborted();
+      const {asset,track}=await this.voice(id,cue,0,signal);
+      signal.throwIfAborted();
       const result=await this.library.update(id,p=>{
+        signal.throwIfAborted();
         p.assets.push(asset);
         if(p.selected!==project.selected)return;
         p.tracks=appendTrack(p,track);
       });
-      this.events.notify(id,project.title,'已生成声音素材');
+      if(!signal.aborted)this.events.notify(id,project.title,'已生成声音素材');
       return result;
-    }finally{this.running.delete(token);this.events.changed(id)}
+    });
   }
   approve(id:string,jobId:string,assignee?:Assignee,text?:string):Promise<Project> {
-    return serialized('approve:'+id+':'+jobId,async()=>{
+    return this.track(id,signal=>serialized('approve:'+id+':'+jobId,async()=>{
+      signal.throwIfAborted();
       const intent=text===undefined?'approve':approvalIntent(text);
       if(!intent)throw Error('请先明确同意当前方案');
       const p=await this.library.get(id);
+      signal.throwIfAborted();
       const job=p.jobs.find(j=>j.id===jobId);
       if(job?.proposal?.status==='approved')return p;
       const source=pendingProposal(p,jobId);
@@ -120,7 +143,7 @@ export class Jobs {
         return this.crew.act(id,related.id,{type:'note',text:task.prompt,attachments:task.attachments},approval);
       }
       return this.start(id,{task,approval});
-    });
+    }));
   }
   async start(id:string, action:Action) {
     const task='task' in action?action.task:undefined;
@@ -138,13 +161,13 @@ export class Jobs {
       agent:task?.agent,prompt:task?.prompt??('output' in action?'导出成片':'delivery' in action?'导入本地制作稿':'生成预览'),status:'queued',
       ...(approval && {approvedProposalId:approval.id})};
     if(task?.mode==='crew')return this.crew.start(id,job,task,approval);
-    const defaults=task?await this.getDefaults():{};
     if(task?.dispatchId && typeof task.dispatchId==='string')job.dispatchId=task.dispatchId.slice(0,80);
     const controller=new AbortController();
-    this.running.set(job.id,{id,controller});
-    let p:Project;
-    try {
-      p=await this.library.update(id,async state=>{
+    const queued=(async()=>{
+      const defaults=task?await this.getDefaults():{};
+      controller.signal.throwIfAborted();
+      return this.library.update(id,async state=>{
+        controller.signal.throwIfAborted();
         job.base=task?.versionId??state.selected;
         if(task){
           prepareDiscussion(state,job,task,'amendment' in action && !!action.amendment);
@@ -160,16 +183,28 @@ export class Jobs {
           const validAttachments=await validateAttachmentRefs(this.library.dir(id),task.attachments);
           if(validAttachments.length)job.attachments=validAttachments;
         }
+        controller.signal.throwIfAborted();
         state.jobs.push(job);
       });
-    } catch(e){ this.running.delete(job.id); throw e }
-    this.events.changed(id);
-    void this.execute(p,job,action,controller.signal).catch(e=>console.error('任务状态保存失败',e));
-    return p;
+    })();
+    const run:ProjectRun={id,controller,done:queued};
+    this.running.set(job.id,run);
+    try{
+      const p=await queued;
+      if(run.discard)throw controller.signal.reason;
+      this.events.changed(id);
+      run.done=this.execute(p,job,action,run).catch(async e=>{
+        if(!run.discard&&!await missingProject(e,p))console.error('任务状态保存失败',e);
+      });
+      return p;
+    }catch(e){this.running.delete(job.id);throw e}
   }
-  private async execute(p:Project,job:Job,action:Action,signal:AbortSignal) {
-    const update=async(fn:(j:Job,proj:Project)=>void)=>{
+  private async execute(p:Project,job:Job,action:Action,run:ProjectRun) {
+    const {signal}=run.controller;
+    const update=async(fn:(j:Job,proj:Project)=>void,allowCancelled=false)=>{
+      if(!allowCancelled||run.discard)signal.throwIfAborted();
       await this.library.update(p.id,proj=>{
+        if(!allowCancelled||run.discard)signal.throwIfAborted();
         const j=proj.jobs.find(j=>j.id===job.id);
         if(j&&active(j))fn(j,proj);
       });
@@ -179,7 +214,9 @@ export class Jobs {
     const report=(message:string)=>{
       if(Date.now()-last<650||signal.aborted)return;
       last=Date.now();
-      void update(j=>{j.message=message.slice(0,350)}).catch(console.error);
+      void update(j=>{j.message=message.slice(0,350)}).catch(async e=>{
+        if(!signal.aborted&&!await missingProject(e,p))console.error(e);
+      });
     };
     let notice='';
     try{
@@ -189,7 +226,8 @@ export class Jobs {
         : 'output' in action ? await this.export(p,job,action,signal,report)
         : 'delivery' in action ? await this.receive(p,job,action.delivery,signal,report)
         : await this.preview(p,job,signal,report);
-      if(!result.output)signal.throwIfAborted();
+      // 普通取消仍需记录已发布的成片，移除作品则跳过所有写回。
+      if(!result.output||run.discard)signal.throwIfAborted();
       notice=result.version?'新版本已交回，请审阅':result.output?'成片已导出':'收到新的回复';
       await update((j,state)=>{
         if(j.proposal){
@@ -211,24 +249,27 @@ export class Jobs {
           state.versions.push(result.version);
           j.versionId=result.version.id;
         }
-      });
+      },!!result.output);
       if(result.detail && 'amendment' in action && action.amendment && !signal.aborted){
         try {await this.approve(p.id,job.id,action.amendment);}
         catch(error){
+          if(signal.aborted||await missingProject(error,p)){notice='';return}
           notice='修订方案已保留，未能开工：'+errorText(error);
           await this.library.update(p.id,state=>{
+            signal.throwIfAborted();
             const j=state.jobs.find(item=>item.id===job.id);
             if(j?.proposal?.status==='pending')j.message=notice;
           });
         }
       }
     }catch(e){
+      if(run.discard||await missingProject(e,p)){notice='';return}
       notice=signal.aborted?'已取消任务':errorText(e).slice(0,1500);
-      await update(j=>{j.status=signal.aborted?'cancelled':'error';j.message=notice});
+      await update(j=>{j.status=signal.aborted?'cancelled':'error';j.message=notice},true);
     }finally{
       this.running.delete(job.id);
       this.events.changed(p.id);
-      this.events.notify(p.id,p.title,notice.slice(0,160),job.id);
+      if(notice&&!run.discard)this.events.notify(p.id,p.title,notice.slice(0,160),job.id);
     }
   }
   private async agent(p:Project,job:Job,task:TaskInput,signal:AbortSignal,report:Reporter):Promise<JobResult>{
@@ -254,6 +295,7 @@ export class Jobs {
     const cwd=chat
       ? await checked(projectDir,chatRelDir)
       : await this.library.prepare(p.id,job.id,undefined,p);
+    signal.throwIfAborted();
     await mkdir(cwd,{recursive:true});
     if(chat)await copyLyricsToWorkDir(projectDir,cwd,p.lyrics);
     signal.throwIfAborted();
@@ -283,6 +325,7 @@ export class Jobs {
         }
       }
     }
+    signal.throwIfAborted();
     const result=await this.runner({
       agent:task.agent,mode:task.type,prompt,cwd,signal,onProgress:report,
       activity:'《'+p.title+'》 · '+(amend?'评估修改':chat?'讨论':'制作'),
@@ -303,6 +346,7 @@ export class Jobs {
   }
   async finish(p:Project,job:Job,cwd:string,before:Record<string,string>,prior:Scene|undefined,
       result:{text:string;session?:string},signal:AbortSignal,report:Reporter):Promise<JobResult>{
+    signal.throwIfAborted();
     const base=p.versions.find(v=>v.id===job.base);
     await atomicWrite(join(dirname(cwd),'response.txt'),result.text);
     const meta=await checked(cwd,'storyboard.json');
@@ -313,6 +357,7 @@ export class Jobs {
       let scene:Scene;
       if(delivery.draw) {
         const path=await checked(cwd,'director-scene.html');
+        signal.throwIfAborted();
         await atomicWrite(path,scenePage(delivery));
         const {duration,width,height,fps}=delivery;
         scene={duration,width,height,fps,entry:'director-scene.html'};
@@ -330,11 +375,12 @@ export class Jobs {
         else if(p.live)scene=await this.render.projectScene(cwd);
         else throw new Error('请交回包含 renderFrame 的 index.html 或 result.mp4');
       }
+      signal.throwIfAborted();
       await atomicWrite(join(dirname(cwd),'scene.json'),JSON.stringify(scene));
       await this.render.draw(cwd,scene,out,signal,report);
     }
     signal.throwIfAborted();
-    const version=await this.candidate(p,job,out,delivery.shots,delivery.summary);
+    const version=await this.candidate(p,job,out,delivery.shots,delivery.summary,signal);
     const assets:Asset[]=[],tracks:Track[]=[...p.tracks];
     if(!tracks.length&&base&&!version.hasAudio){
       let original=p.assets.find(a=>a.path===base.path);
@@ -363,8 +409,9 @@ export class Jobs {
       version.note=delivery.summary+' · 有声音超出镜头结尾，请重排时长后再定稿。';
     return {version,assets,reply:delivery.summary,session:result.session};
   }
-  private async candidate(p:Project,job:Job,file:string,shots:Shot[],note:string):Promise<Version>{
+  private async candidate(p:Project,job:Job,file:string,shots:Shot[],note:string,signal:AbortSignal):Promise<Version>{
     const info=await probe(file);
+    signal.throwIfAborted();
     if(!info.width||!info.height||!info.duration)throw new Error('交回的文件缺少有效画面');
     const folder='jobs/'+job.id+'/work/';
     const v:Version={id:randomUUID(),jobId:job.id,path:folder+'result.mp4',created:Date.now(),parent:job.base,
@@ -377,11 +424,13 @@ export class Jobs {
   }
   private async preview(p:Project,job:Job,signal:AbortSignal,report:Reporter):Promise<JobResult>{
     const root=await this.library.prepare(p.id,job.id);
+    signal.throwIfAborted();
     const out=join(root,'result.mp4');
     const v=p.versions.find(v=>v.id===job.base);
     const resolve=(ref:string)=>this.library.resolve(p.id,ref);
     if(p.live&&!v) {
       const scene=await this.render.projectScene(root);
+      signal.throwIfAborted();
       await atomicWrite(join(dirname(root),'scene.json'),JSON.stringify(scene));
       await this.render.draw(root,scene,out,signal,report);
     }else{
@@ -396,12 +445,14 @@ export class Jobs {
         if(await exists(prior)) {
           const scene:Scene=JSON.parse(await readFile(prior,'utf8'));
           if(await exists(await checked(root,scene.entry))) {
+            signal.throwIfAborted();
             await atomicWrite(join(dirname(root),'scene.json'),JSON.stringify(scene));
           }
         }
       }
     }
-    const version=await this.candidate(p,job,out,v?.shots??p.shots,'本机预览');
+    signal.throwIfAborted();
+    const version=await this.candidate(p,job,out,v?.shots??p.shots,'本机预览',signal);
     const assets:Asset[]=[];
     if (!p.tracks.length && version.hasAudio) {
       assets.push({id:randomUUID(),name:version.label+' · 原声',path:version.path,type:'video',hasAudio:true,duration:version.duration});
@@ -413,6 +464,7 @@ export class Jobs {
     if(!version)throw new Error('找不到待导出版本');
     const dir=join(this.library.dir(p.id),'jobs',job.id);
     const resolve=await freezeInputs(p,ref=>this.library.resolve(p.id,ref),join(dir,'inputs'));
+    signal.throwIfAborted();
     await atomicWrite(join(dir,'export.json'),JSON.stringify({version,tracks:p.tracks,assets:p.assets,options:action.options},null,2));
     const temp=join(dirname(action.output),'.'+job.id+'.mp4');
     try{

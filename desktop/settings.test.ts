@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { MAX_CATEGORIES } from '../shared/categories.ts';
 import { MODEL_NAME_RE, normalizeSettings, SettingsStore } from './settings.ts';
 
 test('Codex 额度策略默认允许额外余额，旧配置沿用默认值，三种选择都能独立保存', async t => {
@@ -92,6 +93,7 @@ test('SettingsStore returns defaults, persists atomically, and deduplicates exte
   assert.equal(initial.motion, 'system');
   assert.equal(initial.worksRoot, resolve(defaultRoot));
   assert.deepEqual(initial.externalWorks, []);
+  assert.deepEqual(initial.categories, []);
   assert.deepEqual(initial.agentDefaults, {});
 
   const updated = await store.update({
@@ -129,6 +131,7 @@ test('normalizeSettings falls back on invalid values and rejects unsafe model na
     motion: 'hyper',
     worksRoot: 'relative/path',
     externalWorks: ['relative/bad', join(dir, 'ok-dir')],
+    categories: [null, ' MV   预告 ', 'mv 预告', '全部', 'A\nB', '甲'.repeat(33), 123, '短片'],
     agentDefaults: {
       codex: { model: '--inject evil', effort: 'super' },
       claude: { model: 'claude-sonnet-4-5', effort: 'high' },
@@ -140,6 +143,7 @@ test('normalizeSettings falls back on invalid values and rejects unsafe model na
   assert.equal(loaded.motion, 'system');
   assert.equal(loaded.worksRoot, resolve(defaultRoot));
   assert.deepEqual(loaded.externalWorks, [resolve(join(dir, 'ok-dir'))]);
+  assert.deepEqual(loaded.categories, ['MV 预告', '短片']);
   assert.equal(loaded.agentDefaults.codex, undefined);
   assert.deepEqual(loaded.agentDefaults.claude, { model: 'claude-sonnet-4-5', effort: 'high' });
 
@@ -166,6 +170,74 @@ test('normalizeSettings falls back on invalid values and rejects unsafe model na
 
   const normalized = normalizeSettings(null, defaultRoot);
   assert.equal(normalized.theme, 'daylight');
+  assert.deepEqual(normalized.categories, []);
+});
+
+test('分类操作串行保存，重复登记保留首次拼写，通用更新无法覆盖分类', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'fc-settings-categories-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const reopen = () => new SettingsStore(dir, join(dir, 'works'));
+  const store = reopen();
+  await writeFile(store.file, JSON.stringify({ theme: 'darkroom' }));
+  assert.deepEqual((await store.load()).categories, []);
+  await Promise.all([
+    store.addCategory(' MV   预告 '), store.ensureCategory('mv 预告'), store.ensureCategory('短片'),
+    store.update({ motion: 'reduced' }), store.update({ categories: ['覆盖'] }),
+  ]);
+  await assert.rejects(store.addCategory('  mv 预告 '), /已存在/);
+  await assert.rejects(store.addCategory('全部'), /保留/);
+  await assert.rejects(store.ensureCategory('ALL'), /保留/);
+  const restored = await reopen().load();
+  assert.deepEqual(restored.categories, ['MV 预告', '短片']);
+  assert.equal(restored.motion, 'reduced');
+  assert.equal(restored.theme, 'darkroom');
+});
+
+test('重命名分类保持顺序、允许仅改大小写，拒绝冲突，支持未登记分类和重复删除', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'fc-settings-rename-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const reopen = () => new SettingsStore(dir, join(dir, 'works'));
+  const store = reopen();
+  await writeFile(store.file, JSON.stringify({ categories: ['MV', '电影', 'Vlog'] }));
+  assert.deepEqual((await store.renameCategory(' mv ', 'mv')).categories, ['mv', '电影', 'Vlog']);
+  assert.deepEqual((await store.renameCategory('电影', ' 科幻   电影 ')).categories, ['mv', '科幻 电影', 'Vlog']);
+  await assert.rejects(store.renameCategory('MV', 'vlog'), /已存在/);
+  await assert.rejects(store.renameCategory('旧作品', 'MV'), /已存在/);
+  await assert.rejects(store.renameCategory('全部', '新分类'), /保留/);
+  await assert.rejects(store.renameCategory('mv', '未分类'), /保留/);
+  assert.deepEqual((await reopen().load()).categories, ['mv', '科幻 电影', 'Vlog']);
+  await store.renameCategory('旧作品', '外部作品');
+  for (const name of ['VLOG', 'Vlog', '不存在']) {
+    assert.deepEqual((await store.deleteCategory(name)).categories, ['mv', '科幻 电影', '外部作品']);
+  }
+  assert.deepEqual((await reopen().load()).categories, ['mv', '科幻 电影', '外部作品']);
+});
+
+test('分类满额时新增报错，自动登记跳过，已有分类仍可重命名', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'fc-settings-full-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = new SettingsStore(dir, join(dir, 'works'));
+  const categories = Array.from({ length: MAX_CATEGORIES }, (_, i) => '分类' + i);
+  await writeFile(store.file, JSON.stringify({ categories }));
+  await assert.rejects(store.addCategory('额外分类'), /上限/);
+  await assert.rejects(store.renameCategory('未登记', '额外分类'), /上限/);
+  assert.deepEqual((await store.ensureCategory('额外分类')).categories, categories);
+  assert.deepEqual((await store.renameCategory('分类0', '新分类')).categories, ['新分类', ...categories.slice(1)]);
+});
+
+test('取消外部作品登记按平台路径大小写规则匹配，保留其他目录', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'fc-settings-external-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const reopen = () => new SettingsStore(dir, join(dir, 'works'));
+  const store = reopen();
+  const target = join(dir, 'External');
+  const other = join(dir, 'External-2');
+  await store.addExternalWork(target);
+  await store.addExternalWork(other);
+  const removed = await store.removeExternalWork(join(dir, 'external'));
+  assert.deepEqual(removed.externalWorks, process.platform === 'win32' ? [other] : [target, other]);
+  await store.removeExternalWork(target);
+  assert.deepEqual((await reopen().load()).externalWorks, [other]);
 });
 
 test('SettingsStore deep-merges concurrent agentDefaults and preserves historyRoots before load()', async t => {

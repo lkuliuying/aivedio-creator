@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { AgentId, Job, Project, Version } from '../../../shared/desktop.ts';
-import { adopt, balanceTracks, currentShot, linked, lyricsSummary, mergeProjects, sessionFor } from './model.ts';
+import { adopt, balanceTracks, currentShot, linked, lyricsSummary, mergeProjects, reconcileProjects, removeProject, sessionFor } from './model.ts';
 
 test('歌词摘要在新建预览和工程信息中按句数、时间轴与格式一致显示', () => {
   const file = { name: '片段.lrc', path: 'media/test.lrc', format: 'lrc' as const, timed: true };
@@ -29,6 +29,25 @@ test('旧读取不能撤销本地保存或覆盖后到的回片，同名作品�
   assert.deepEqual(mergeProjects([a], [project('A',1),b]),[a,b]);
   const received = project('A',3);
   assert.deepEqual(mergeProjects([a,b],[received]),[received,b]);
+});
+
+test('全量同步按库中 ID 和顺序保留作品，不恢复已移除作品，也不回退较新的本地内容', () => {
+  const newer = project('A', 8);
+  const previous = [newer, project('B', 3), project('C', 9)];
+  const incoming = [project('D'), { ...project('B', 3), external: true }, project('A', 6)];
+  assert.deepEqual(reconcileProjects(undefined, incoming), incoming);
+  assert.deepEqual(reconcileProjects(previous, incoming), [incoming[0], incoming[1], newer]);
+  assert.deepEqual(reconcileProjects(previous, []), []);
+  assert.deepEqual(reconcileProjects(previous, [project('A', 10)]), [project('A', 10)]);
+});
+
+test('移除只按 ID 过滤，同名作品、原列表和重复移除均安全', () => {
+  const previous = [project('A'), project('B')];
+  const next = removeProject(previous, 'A');
+  assert.deepEqual(next, [previous[1]]);
+  assert.deepEqual(removeProject(next, 'A'), next);
+  assert.deepEqual(removeProject(undefined, 'A'), []);
+  assert.equal(previous.length, 2);
 });
 
 test('主创的讨论、制作副本、团队里另一位成员的会话各自独立', () => {
@@ -61,4 +80,11 @@ test('只有外部关联工程提供重新定位与写回入口', () => {
   assert.ok(!linked(p));
   assert.ok(!linked({...p,source:'C:\\works\\id\\source'}));
   assert.ok(linked({...p,source:'F:\\作品\\原稿'}));
+});
+
+test('以片名命名的工作区以实际路径区分副本和原工程，兼容斜杠和大小写', () => {
+  const p = { ...project('id'), location: 'C:\\Works\\沿岸的风\\' };
+  assert.equal(linked({ ...p, source: 'c:/works/沿岸的风/Source/' }), false);
+  assert.equal(linked({ ...p, source: 'D:/其它/id/source' }), true);
+  assert.equal(linked({ ...p, source: 'C:\\Works\\沿岸的风\\source2' }), true);
 });

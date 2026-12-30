@@ -7,9 +7,12 @@ import {
   FilmSlate, FilmStrip, FolderOpen, Play, WarningCircle, X,
 } from '@phosphor-icons/react';
 import { BRAND_DISPLAY, BRAND_ZH } from '../../../shared/brand.ts';
+import { CATEGORY_ALL, categoryKey, collectCategories, validateCategoryName } from '../../../shared/categories.ts';
 import { DEFAULT_THEME, THEME_ORDER, THEME_SPECS } from '../../../shared/themes.ts';
-import { DEFAULT_CODEX_QUOTA_POLICY, type AgentInfo, type AppSettings, type Job, type Kind, type Project } from '../../../shared/desktop.ts';
-import type { CommandItem } from '../lib/commands.ts';
+import {
+  DEFAULT_CODEX_QUOTA_POLICY, type AgentInfo, type AppSettings, type Job, type Kind, type Project, type RemoveProjectMode,
+} from '../../../shared/desktop.ts';
+import { projectCommands, type CommandItem } from '../lib/commands.ts';
 import { createShortcuts, ShortcutsContext } from '../lib/shortcuts.ts';
 import { shot4 } from '../assets/mist/index.ts';
 import { activeCrew } from '../features/crew/dispatch.ts';
@@ -20,11 +23,14 @@ import { SlideThumb } from '../lib/motionUi.tsx';
 import { CommandPalette } from '../ui/CommandPalette/CommandPalette.tsx';
 import { TooltipProvider } from '../ui/Tooltip/Tooltip.tsx';
 import { Create } from '../features/library/CreateDialog.tsx';
-import { Library, type VaultFilter } from './Library.tsx';
+import { CategoryDialog } from '../features/library/CategoryDialog.tsx';
+import { DeleteProjectDialog } from '../features/library/DeleteProjectDialog.tsx';
+import { Library, type VaultCategoryFilter, type VaultFilter } from './Library.tsx';
+import { ProjectDialog, SyncDialog } from './Production.tsx';
 import { SettingsDialog, type SaveSettingsResult } from './SettingsDialog.tsx';
 import { Workspace, type ProjectSession, type WorkspaceEntry } from './Workspace.tsx';
 import { Dialog, DialogCloseButton, Mark, when } from './ui.tsx';
-import { jobLabel, kinds, mergeProjects, message, running, states } from './model.ts';
+import { jobLabel, mergeProjects, message, reconcileProjects, removeProject, running, states } from './model.ts';
 import type { Run } from './model.ts';
 
 const studio = window.studio!;
@@ -37,6 +43,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   motion: 'system',
   worksRoot: '',
   externalWorks: [],
+  categories: [],
   codexQuotaPolicy: DEFAULT_CODEX_QUOTA_POLICY,
   agentDefaults: {},
 };
@@ -79,10 +86,17 @@ export default function Director() {
   const [agents, setAgents] = useState<AgentInfo[]>([]);
   const [modal, show] = useState<'tasks' | 'settings'>();
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [createKind, setCreateKind] = useState<Kind>();
+  const [createContext, setCreateContext] = useState<{ kind: Kind; category?: string }>();
+  const [editingProjectId, setEditingProjectId] = useState<string>();
+  const [deletingProjectId, setDeletingProjectId] = useState<string>();
+  const [syncProjectId, setSyncProjectId] = useState<string>();
+  const [categoryDialog, setCategoryDialog] = useState<{
+    open: true; assignProjectId?: string; focusCategory?: string; action?: 'rename' | 'delete';
+  }>();
   const [taskFilter, setTaskFilter] = useState<TaskFilter>('all');
   const [librarySearch, setLibrarySearch] = useState('');
   const [libraryFilter, setLibraryFilter] = useState<VaultFilter>('all');
+  const [libraryCategoryFilter, setLibraryCategoryFilter] = useState<VaultCategoryFilter>(CATEGORY_ALL);
   const [film, screen] = useState<{ p: Project; job: Job }>();
   const [error, setError] = useState('');
   const [notice, notify] = useState('');
@@ -94,6 +108,10 @@ export default function Director() {
   const effectiveMotion = resolveEffectiveMotion(settings.motion, systemReduced);
 
   const project = projects?.find((p) => p.id === current);
+  const editingProject = projects?.find(p => p.id === editingProjectId);
+  const deletingProject = projects?.find(p => p.id === deletingProjectId);
+  const syncProject = projects?.find(p => p.id === syncProjectId);
+  const allCategories = useMemo(() => collectCategories(settings.categories, projects ?? []), [settings.categories, projects]);
   const jobs = (projects ?? []).flatMap((p) => p.jobs.map((job) => ({ p, job }))).sort((a, b) => {
     const first = pendingDecision(a.job);
     const second = pendingDecision(b.job);
@@ -126,7 +144,8 @@ export default function Director() {
   const refresh = useCallback(async () => {
     const seq = ++generation.current;
     const all = await run(() => studio.list());
-    if (all && generation.current === seq) setProjects((previous) => mergeProjects(previous, all));
+    if (generation.current !== seq) return;
+    if (all) setProjects(previous => reconcileProjects(previous, all));
     return all;
   }, [run]);
 
@@ -139,12 +158,17 @@ export default function Director() {
     check(false);
   }, [run]);
 
+  const applyChange = useCallback((changed: Project) => {
+    // A late save from an unmounted workspace must not add a removed project back.
+    setProjects(all => all?.some(p => p.id === changed.id) ? mergeProjects(all, [changed]) : all);
+  }, []);
+
   const update = useCallback((task: () => Promise<Project | null>) => run(async () => {
     const changed = await task();
     if (!changed) return;
-    setProjects((all) => mergeProjects(all, [changed]));
+    applyChange(changed);
     return changed;
-  }), [run]);
+  }), [applyChange, run]);
 
   const [preferences, setPreferences] = useState<Record<string, PendingPreferences>>({});
   const [savePreferences] = useState(() => preferenceWriter(
@@ -169,22 +193,6 @@ export default function Director() {
     setFocus(job && { ...job });
   }, []);
 
-  const openSample = useCallback(async () => {
-    if (creatingSample.current) return;
-    creatingSample.current = true;
-    setSampleBusy(true);
-    try {
-      const p = await run(() => studio.sample());
-      if (p) {
-        open(p);
-        setEntry({ poster: shot4, view: 'desk' });
-      }
-    } finally {
-      creatingSample.current = false;
-      setSampleBusy(false);
-    }
-  }, [open, run]);
-
   const applyDomSettings = useCallback((next: AppSettings, resolvedMotion: 'standard' | 'reduced') => {
     document.documentElement.dataset.theme = next.theme;
     document.documentElement.dataset.motion = next.motion;
@@ -206,6 +214,101 @@ export default function Director() {
       settingsRef.current = loaded;
     }
   }, [applyDomSettings, run, systemReduced]);
+
+  const openCreated = useCallback((p: Project) => {
+    setCreateContext(undefined);
+    open(p);
+    // Supersede any list request that began before the new project existed.
+    void refresh();
+    void loadSettings();
+  }, [open, refresh, loadSettings]);
+
+  const openSample = useCallback(async () => {
+    if (creatingSample.current) return;
+    creatingSample.current = true;
+    setSampleBusy(true);
+    try {
+      const p = await run(() => studio.sample());
+      if (p) {
+        openCreated(p);
+        setEntry({ poster: shot4, view: 'desk' });
+      }
+    } finally {
+      creatingSample.current = false;
+      setSampleBusy(false);
+    }
+  }, [openCreated, run]);
+
+  async function handleCreateCategory(name: string) {
+    const created = validateCategoryName(name);
+    if (allCategories.some(item => categoryKey(item) === categoryKey(created))) {
+      throw new Error(`分类「${created}」已存在`);
+    }
+    const next = await studio.createCategory(created);
+    setSettings(next);
+    settingsRef.current = next;
+    if (categoryDialog?.assignProjectId) {
+      try {
+        applyChange(await studio.patch(categoryDialog.assignProjectId, { category: created }));
+      } catch (error) {
+        throw new Error(`已新建分类「${created}」，但未能移入作品。${message(error)}`);
+      }
+      setCategoryDialog(undefined);
+      notify(`已移入「${created}」`);
+    }
+    return true;
+  }
+
+  async function changeCategory(name: string, replacement?: string) {
+    try {
+      const next = replacement === undefined
+        ? await studio.deleteCategory(name)
+        : await studio.renameCategory(name, replacement);
+      setSettings(next);
+      settingsRef.current = next;
+      setLibraryCategoryFilter(filter => categoryKey(filter) === categoryKey(name) ? replacement ?? CATEGORY_ALL : filter);
+      await refresh();
+      return true;
+    } catch (error) {
+      // Settings and projects are written separately. Reload both if one of the writes failed.
+      await Promise.all([loadSettings(), refresh()]);
+      throw error;
+    }
+  }
+  const handleRenameCategory = (from: string, to: string) => changeCategory(from, validateCategoryName(to));
+  const handleDeleteCategory = (name: string) => changeCategory(name);
+
+  async function handleMoveCategory(p: Project, category: string) {
+    if (await update(() => studio.patch(p.id, { category }))) {
+      notify(category ? `已移入「${category}」` : '已移回未分类');
+    }
+  }
+
+  async function handleConfirmDelete(p: Project, mode: RemoveProjectMode) {
+    if (current === p.id) {
+      setCurrent(undefined);
+      setFocus(undefined);
+      // Let the workspace unmount and release the player's file handles before trashing the folder.
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    }
+    try {
+      await studio.remove(p.id, mode);
+    } catch (error) {
+      const list = await refresh();
+      if (list && !list.some(item => item.id === p.id)) {
+        setDeletingProjectId(undefined);
+        setError(message(error));
+      }
+      throw error;
+    }
+    ++generation.current;
+    sessionsRef.current.delete(p.id);
+    savePreferences.discard(p.id);
+    setProjects(previous => removeProject(previous, p.id));
+    setDeletingProjectId(undefined);
+    notify(mode === 'unlink' ? '已从作品库移除，本地文件已保留' : '已移入系统回收站');
+    await loadSettings();
+  }
 
   const saveSettings = useCallback(async (patch: Partial<AppSettings>): Promise<SaveSettingsResult> => {
     const cur = settingsRef.current;
@@ -284,11 +387,11 @@ export default function Director() {
 
   const commands = useMemo<CommandItem[]>(() => {
     const list: CommandItem[] = [
-      { id: 'new-music', label: '新建歌曲 MV', group: '创作', icon: 'music', keywords: ['music', 'mv', 'song'], execute: () => setCreateKind('music') },
-      { id: 'new-narration', label: '新建已有旁白短片', group: '创作', icon: 'narration', keywords: ['narration', 'voice'], execute: () => setCreateKind('narration') },
-      { id: 'new-article', label: '从文章改编新建', group: '创作', icon: 'article', keywords: ['article', 'script'], execute: () => setCreateKind('article') },
-      { id: 'new-idea', label: '从一句灵感新建', group: '创作', icon: 'idea', keywords: ['idea', 'blank'], execute: () => setCreateKind('idea') },
-      { id: 'open-existing', label: '打开已有工程目录', group: '创作', icon: 'folder', keywords: ['open', 'import', 'linked'], execute: () => setCreateKind('linked') },
+      { id: 'new-music', label: '新建歌曲 MV', group: '创作', icon: 'music', keywords: ['music', 'mv', 'song'], execute: () => setCreateContext({ kind: 'music' }) },
+      { id: 'new-narration', label: '新建已有旁白短片', group: '创作', icon: 'narration', keywords: ['narration', 'voice'], execute: () => setCreateContext({ kind: 'narration' }) },
+      { id: 'new-article', label: '从文章改编新建', group: '创作', icon: 'article', keywords: ['article', 'script'], execute: () => setCreateContext({ kind: 'article' }) },
+      { id: 'new-idea', label: '从一句灵感新建', group: '创作', icon: 'idea', keywords: ['idea', 'blank'], execute: () => setCreateContext({ kind: 'idea' }) },
+      { id: 'open-existing', label: '打开已有工程目录', group: '创作', icon: 'folder', keywords: ['open', 'import', 'linked'], execute: () => setCreateContext({ kind: 'linked' }) },
       { id: 'open-sample', label: '载入内置示例工程', group: '创作', icon: 'sample', keywords: ['sample', 'demo'], execute: () => { void openSample(); } },
     ];
     if (project) {
@@ -301,18 +404,10 @@ export default function Director() {
         execute: () => { void run(() => studio.legacy(project.id)); },
       });
     }
-    for (const p of projects ?? []) {
-      list.push({
-        id: 'proj-' + p.id,
-        label: p.title,
-        subtitle: kinds[p.kind],
-        group: '切换工程',
-        icon: 'project',
-        keywords: [p.kind, p.brief],
-        execute: () => open(p),
-      });
-    }
     list.push(
+      ...projectCommands(projects ?? [], project, {
+        manage: () => setCategoryDialog({ open: true }), edit: setEditingProjectId, remove: setDeletingProjectId, open,
+      }),
       { id: 'open-tasks', label: '打开后台任务中心', group: '应用', icon: 'tasks', keywords: ['tasks', 'jobs', 'queue'], execute: () => show('tasks') },
       { id: 'open-settings', label: '打开设置中心', group: '应用', icon: 'settings', keywords: ['settings', 'theme', 'agent', '快捷键'], shortcut: shortcuts.label('settings'), execute: () => show('settings') },
     );
@@ -336,6 +431,14 @@ export default function Director() {
     show('tasks');
   };
   const navigation = {
+    categories: allCategories,
+    onCreateInCategory: (category?: string) => setCreateContext({ kind: 'idea', category }),
+    onManageCategories: (focusCategory?: string, action?: 'rename' | 'delete') =>
+      setCategoryDialog({ open: true, focusCategory, action }),
+    onEditProject: (p: Project) => setEditingProjectId(p.id),
+    onDeleteProject: (p: Project) => setDeletingProjectId(p.id),
+    onMoveCategory: handleMoveCategory,
+    onNewCategoryFor: (p: Project) => setCategoryDialog({ open: true, assignProjectId: p.id }),
     onSettings: () => show('settings'),
     onTasks: openTasks,
     onOpenPalette: () => setPaletteOpen(true),
@@ -366,8 +469,10 @@ export default function Director() {
               onSearchChange={setLibrarySearch}
               filter={libraryFilter}
               onFilterChange={setLibraryFilter}
+              categoryFilter={libraryCategoryFilter}
+              onCategoryFilterChange={setLibraryCategoryFilter}
               run={run}
-              open={open}
+              open={openCreated}
               sampleBusy={sampleBusy}
               onOpenSample={openSample}
             />
@@ -384,7 +489,6 @@ export default function Director() {
               initialSession={sessionsRef.current.get(project.id)}
               onSessionChange={(next) => saveSession(project.id, next)}
               onPatchSession={patchSession}
-              createWork={(kind) => setCreateKind(kind)}
               run={run}
               agents={agents}
               checkingAgents={checking}
@@ -398,15 +502,38 @@ export default function Director() {
             />
           )}
 
-          {createKind && (
+          {createContext && (
             <Create
-              initial={createKind}
+              initial={createContext.kind}
+              categories={allCategories}
+              initialCategory={createContext.category}
               worksRoot={settings.worksRoot}
-              open={(p) => { setCreateKind(undefined); open(p); }}
-              close={() => setCreateKind(undefined)}
+              open={openCreated}
+              close={() => setCreateContext(undefined)}
               run={run}
             />
           )}
+
+          {editingProject && (
+            <ProjectDialog key={editingProject.id} project={editingProject} run={run} update={update}
+              patch={fields => update(() => studio.patch(editingProject.id, fields))}
+              categories={allCategories} onCreateCategory={handleCreateCategory}
+              onDelete={() => { setEditingProjectId(undefined); setDeletingProjectId(editingProject.id); }}
+              sync={() => { setEditingProjectId(undefined); setSyncProjectId(editingProject.id); }}
+              close={() => setEditingProjectId(undefined)} />
+          )}
+          {deletingProject && (
+            <DeleteProjectDialog project={deletingProject} onConfirm={handleConfirmDelete}
+              close={() => setDeletingProjectId(undefined)} />
+          )}
+          {categoryDialog?.open && (
+            <CategoryDialog categories={settings.categories} projects={projects ?? []}
+              assignProject={projects?.find(p => p.id === categoryDialog.assignProjectId)}
+              focusCategory={categoryDialog.focusCategory} action={categoryDialog.action}
+              onCreate={handleCreateCategory} onRename={handleRenameCategory} onDelete={handleDeleteCategory}
+              close={() => setCategoryDialog(undefined)} />
+          )}
+          {syncProject && <SyncDialog project={syncProject} run={run} close={() => setSyncProjectId(undefined)} />}
 
           {modal === 'settings' && (
             <SettingsDialog

@@ -1,0 +1,43 @@
+@layer features {
+  .dialog { overflow-wrap: anywhere; }
+  .dialog form,
+  .list li {
+    display: grid;
+    gap: var(--vc-space-2);
+    min-width: 0;
+    margin: 0;
+  }
+  .dialog .line {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--vc-space-2);
+    min-width: 0;
+  }
+  .line input {
+    height: var(--vc-h-md);
+    padding-block: var(--vc-space-1);
+  }
+  .line button { flex: none; }
+  .line input ~ button { min-height: var(--vc-h-md); }
+  .list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    max-height: min(48vh, 360px);
+    overflow-y: auto;
+    font-variant-numeric: tabular-nums;
+    border-top: 1px solid var(--vc-border-subtle);
+  }
+  .list li { padding: var(--vc-space-2) var(--vc-space-1); }
+  .list li + li { border-top: 1px solid var(--vc-border-subtle); }
+  .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .list small { margin-right: var(--vc-space-2); }
+  .list button { padding-inline: var(--vc-space-2); }
+}

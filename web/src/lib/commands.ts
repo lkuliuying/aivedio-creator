@@ -1,5 +1,8 @@
+import type { Project } from '../../../shared/desktop.ts';
+import { kinds } from '../director/model.ts';
+
 export type CommandIconId = 'music' | 'narration' | 'article' | 'idea' | 'folder' | 'sample'
-  | 'home' | 'project' | 'tasks' | 'settings' | 'theme' | 'legacy';
+  | 'home' | 'project' | 'tasks' | 'settings' | 'theme' | 'legacy' | 'tag' | 'edit' | 'trash';
 
 export type CommandItem = {
   id: string;
@@ -12,6 +15,36 @@ export type CommandItem = {
   enabled?: boolean;
   execute: () => void;
 };
+
+export function projectCommands(projects: readonly Project[], current: Project | undefined, actions: {
+  manage: () => void;
+  edit: (id: string) => void;
+  remove: (id: string) => void;
+  open: (project: Project) => void;
+}): CommandItem[] {
+  const commands: CommandItem[] = [
+    { id: 'manage-categories', label: '管理作品分类', group: '作品', icon: 'tag',
+      keywords: ['category', 'tag', '新建分类'], execute: actions.manage },
+  ];
+  if (current) commands.push(
+    { id: 'edit-project', label: '编辑当前作品信息', group: '作品', icon: 'edit',
+      keywords: ['edit', '重命名'], execute: () => actions.edit(current.id) },
+    { id: 'delete-project', label: '删除当前作品', group: '作品', icon: 'trash',
+      keywords: ['delete', 'trash', '移除'], execute: () => actions.remove(current.id) },
+  );
+  for (const p of projects) {
+    commands.push({
+      id: 'proj-' + p.id,
+      label: p.title,
+      subtitle: [kinds[p.kind], p.category].filter(Boolean).join(' · '),
+      group: '切换工程',
+      icon: 'project',
+      keywords: [p.kind, p.brief, p.category ?? ''],
+      execute: () => actions.open(p),
+    });
+  }
+  return commands;
+}
 
 /** Filter and rank commands by simple case-insensitive substring match against label, group, subtitle, and keywords. */
 export function filterCommands(items: readonly CommandItem[], query: string): CommandItem[] {

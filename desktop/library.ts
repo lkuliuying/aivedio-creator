@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { constants, copyFile, lstat, mkdir, readdir, readFile, realpath, rename, rm } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { finite, readConfig } from '../server/config.ts';
 import { createTimelineReader } from '../server/projects.ts';
 import { atomicWrite, exists, serialized } from '../server/storage.ts';
-import type { Asset, CreateInput, LyricsData, Project, ProjectPatch, SyncPlan, Track, TrackKind, Version } from '../shared/desktop.ts';
+import { categoryKey, validateCategoryName } from '../shared/categories.ts';
+import type { Asset, CreateInput, LyricsData, Project, ProjectPatch, RemoveProjectMode, SyncPlan, Track, TrackKind, Version } from '../shared/desktop.ts';
 import { decodeLyricBytes, detectLyricFormat, MAX_LYRICS_BYTES, parseLyrics } from '../shared/lyrics.ts';
 import { checked, copyTree, inside, manifest, parentBaseline, restoreSource, segment, syncSource } from './library-files.ts';
 import { probe, type MediaInfo } from './media.ts';
@@ -15,7 +17,7 @@ const projectId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const kinds = ['music','narration','article','idea','linked','video'];
 const allowed = new Set<string>([
   'title','brief','tracks','selected','team','autonomy','grants','position','marks','shots','stage',
-  'workMode','agentModels',
+  'workMode','agentModels','category',
 ] satisfies (keyof ProjectPatch)[]);
 const RESERVED_WIN_NAME = /^(?:con|prn|aux|nul|(?:com|lpt)[1-9¹²³])(?:\..*)?$/i;
 
@@ -38,9 +40,23 @@ export type LibraryOptions = {
   externalWorks?: string[];
 };
 
-function normKey(path: string): string {
+export function normKey(path: string): string {
   const resolved = resolve(path);
   return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+async function realOrMissing(path: string) {
+  try {
+    return await realpath(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    return resolve(path);
+  }
+}
+
+function setCategory(p: Project, value: unknown) {
+  if (value === undefined || (typeof value === 'string' && !value.trim())) delete p.category;
+  else p.category = validateCategoryName(value);
 }
 
 function isProjectShape(value: unknown): value is Project {
@@ -76,6 +92,7 @@ function applyPatch(p: Project, values: ProjectPatch) {
     }
   }
   Object.assign(p, values);
+  if ('category' in values) setCategory(p, values.category);
   if (typeof p.title !== 'string' || !p.title.trim() || typeof p.brief !== 'string') throw Error('作品名称或创意无效');
   if (p.selected !== undefined && !p.versions.some(v => v.id === p.selected)) throw Error('找不到所选版本');
   if (!finite(p.position) || p.position < 0 || !['ask','key','auto'].includes(p.autonomy) ||
@@ -245,6 +262,18 @@ export class Library {
     this.externalWorks = dirs.map(p => resolve(p));
   }
 
+  private registered(dir: string) {
+    const key = normKey(dir);
+    return this.externalWorks.some(path => normKey(path) === key);
+  }
+
+  private async locationInfo(dir: string) {
+    const realDir = await realpath(dir);
+    const roots = await Promise.all([this.root, ...this.legacyRoots].map(realOrMissing));
+    const inManagedRoot = roots.some(root => inside(root, realDir));
+    return { realDir, roots, inManagedRoot };
+  }
+
   dir(id: string) {
     if (!projectId.test(id)) throw Error('无效的作品编号');
     return this.dirs.get(id) ?? join(this.root, id);
@@ -341,11 +370,17 @@ export class Library {
 
   private async record(id: string): Promise<{ project: Project; dir: string }> {
     const dir = await this.locateDir(id);
+    const project = await this.readProject(id, dir);
+    snapshotSelected(project);
+    return { project, dir };
+  }
+
+  private async readProject(id: string, dir: string) {
+    if (!(await lstat(dir)).isDirectory()) throw Error('作品目录无效或为符号链接');
     const path = await checked(dir, 'project.json');
     const raw: unknown = JSON.parse(await readFile(path, 'utf8'));
     if (!isProjectShape(raw) || raw.id !== id) throw Error('作品编号不一致');
-    snapshotSelected(raw);
-    return { project: raw, dir };
+    return raw;
   }
 
   private async status(p: Project, dir: string): Promise<Project> {
@@ -367,6 +402,8 @@ export class Library {
     if (missing.length) p.missing = missing;
     else delete p.missing;
     p.location = dir;
+    if (this.registered(dir) && !(await this.locationInfo(dir)).inManagedRoot) p.external = true;
+    else delete p.external;
     return p;
   }
 
@@ -375,11 +412,16 @@ export class Library {
     return this.status(project, dir);
   }
 
-  private async save(p: Project, dir: string) {
+  private async writeProject(p: Project, dir: string) {
     delete p.missing;
     delete p.location;
-    snapshotSelected(p);
+    delete p.external;
     await atomicWrite(join(dir, 'project.json'), JSON.stringify(p, null, 2));
+  }
+
+  private async save(p: Project, dir: string) {
+    snapshotSelected(p);
+    await this.writeProject(p, dir);
     return this.status(p, dir);
   }
 
@@ -428,6 +470,7 @@ export class Library {
     const p: Project = {id:randomUUID(), title:input.title.trim(), kind, brief:input.brief ?? '',
       created:now, updated:now, stage:'idea', assets:[], versions:[], tracks:[], jobs:[], marks:[], position:0,
       shots:[], team:[{agent:'codex',role:'主创'}], grants:[], autonomy:'key'};
+    setCategory(p, input.category);
     const parent = saveDir ? await this.validParent(saveDir) : await this.validParent(this.root);
     const titleHint = p.title || (kind === 'linked' && file ? basename(file) : file ? basename(file, extname(file)) : p.brief.trim().split(/[。\n！？]/)[0]);
     const dir = await this.reserveProjectDir(parent, titleHint);
@@ -472,6 +515,84 @@ export class Library {
 
   async patch(id: string, values: ProjectPatch) {
     return this.update(id, p => applyPatch(p, values));
+  }
+
+  async renameCategory(from: string, to: string): Promise<number> {
+    return this.changeCategory(from, validateCategoryName(to));
+  }
+
+  async clearCategory(name: string): Promise<number> {
+    return this.changeCategory(name);
+  }
+
+  private async changeCategory(name: string, next?: string) {
+    const key = categoryKey(name);
+    const matches = (p: Project) => typeof p.category === 'string' && categoryKey(p.category) === key;
+    let count = 0;
+    for (const [id, { project, dir }] of await this.scanIndex()) {
+      if (!matches(project)) continue;
+      await serialized('library-project:' + id, async () => {
+        // 在锁内重读，保留并发保存的草稿和原有排序时间。
+        const current = await this.readProject(id, dir);
+        if (!matches(current)) return;
+        if (next === undefined) delete current.category;
+        else current.category = next;
+        await this.writeProject(current, dir);
+        count++;
+      });
+    }
+    return count;
+  }
+
+  async remove(
+    id: string, mode: RemoveProjectMode = 'trash', trashDir?: (dir: string) => Promise<void>,
+  ): Promise<{ dir: string; wasExternal: boolean }> {
+    if (typeof id !== 'string' || !projectId.test(id)) throw Error('无效的作品编号');
+    return serialized('library-project:' + id, async () => {
+      if (mode !== 'trash' && mode !== 'unlink') throw Error('无效的作品移除方式');
+      const { project, dir } = await this.record(id);
+      const original = await lstat(dir, { bigint: true });
+      if (!original.isDirectory()) throw Error('作品目录无效或为符号链接');
+      const { realDir, roots, inManagedRoot } = await this.locationInfo(dir);
+      if (dirname(realDir) === realDir || roots.some(root => inside(realDir, root))) {
+        throw Error('不能移除作品库根目录或其上级目录');
+      }
+      const wasExternal = this.registered(dir);
+      if (mode === 'unlink') {
+        if (inManagedRoot || !wasExternal) throw Error('默认作品库内的作品无法仅取消登记，请移入回收站');
+      } else {
+        if (!inManagedRoot && !wasExternal) throw Error('作品目录未登记，请刷新作品库后重试');
+        if (!trashDir) throw Error('未提供回收站操作，无法移除作品');
+        if (project.source) {
+          // 复制导入的 source 是工作区副本。关联的原工程必须独立于待回收目录。
+          const source = await realOrMissing(project.source);
+          const copy = normKey(source) === normKey(join(realDir, 'source'));
+          if (!copy && (inside(realDir, source) || inside(source, realDir) || inside(dir, project.source))) {
+            throw Error('作品目录与原工程重叠，无法安全移入回收站');
+          }
+        }
+        const waits = [150, 300, 500];
+        for (let attempt = 0; ; attempt++) {
+          // 退避期间路径可能被替换，不能把新出现的同名目录当成原作品。
+          const target = await lstat(dir, { bigint: true });
+          if (!target.isDirectory() || target.dev !== original.dev || target.ino !== original.ino ||
+              normKey(await realpath(dir)) !== normKey(realDir)) {
+            throw Error('作品目录已更改或为符号链接，请刷新作品库后重试');
+          }
+          try {
+            await trashDir(dir);
+            break;
+          } catch (error) {
+            const code = (error as NodeJS.ErrnoException).code;
+            if (code !== 'EBUSY' && code !== 'EPERM' && code !== 'EACCES') throw error;
+            if (attempt >= waits.length) throw Error('作品目录正被其他程序占用，请关闭相关窗口后重试');
+            await delay(waits[attempt]);
+          }
+        }
+      }
+      this.dirs.delete(id);
+      return { dir, wasExternal };
+    });
   }
 
   // 已交办的任务可能还要复制交办时的原件，更换和移除只改变当前工程引用。

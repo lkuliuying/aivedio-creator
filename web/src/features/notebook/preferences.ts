@@ -13,7 +13,7 @@ export function preferenceWriter(
   show: (pending: Record<string, PendingPreferences>) => void,
 ) {
   const rows = new Map<string, PendingPreferences>();
-  return async (id: string, patch: Choices) => {
+  async function write(id: string, patch: Choices) {
     const previous = rows.get(id);
     const values = { ...previous?.values, ...patch };
     rows.set(id, { values, saving: true });
@@ -23,11 +23,17 @@ export function preferenceWriter(
     for (;;) {
       const current = rows.get(id)!;
       const saved = await save(id, current.values);
+      if (!rows.has(id)) return;
       if (current !== rows.get(id)) continue;
       if (saved) rows.delete(id);
       else rows.set(id, { ...current, saving: false });
       show(Object.fromEntries(rows));
       return;
     }
-  };
+  }
+  return Object.assign(write, {
+    discard(id: string) {
+      if (rows.delete(id)) show(Object.fromEntries(rows));
+    },
+  });
 }

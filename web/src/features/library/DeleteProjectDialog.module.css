@@ -1,0 +1,56 @@
+@layer features {
+  .summary,
+  .source {
+    display: grid;
+    gap: var(--vc-space-1);
+    overflow-wrap: anywhere;
+  }
+  .summary {
+    padding: var(--vc-space-3);
+    border-radius: var(--vc-r-md);
+    background: var(--vc-bg-sidebar);
+    font-variant-numeric: tabular-nums;
+  }
+  .summary p {
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  .warning {
+    display: flex;
+    align-items: center;
+    gap: var(--vc-space-2);
+    padding: var(--vc-space-2) var(--vc-space-3);
+    color: var(--vc-warn);
+    background: var(--vc-warn-soft);
+    border-radius: var(--vc-r-sm);
+  }
+  .choices {
+    display: grid;
+    gap: var(--vc-space-3);
+  }
+  .choices label {
+    flex-direction: row;
+    gap: var(--vc-space-2);
+    color: var(--vc-ink);
+    font-size: var(--vc-text-base);
+    cursor: pointer;
+  }
+  .choices input {
+    align-self: flex-start;
+    width: auto;
+    margin: var(--vc-space-1) 0 0;
+    accent-color: var(--vc-primary);
+    cursor: inherit;
+  }
+  .choices small {
+    display: block;
+    font-weight: var(--vc-fw-regular);
+    margin-top: var(--vc-space-1);
+  }
+  .confirm {
+    border-color: color-mix(in srgb, var(--vc-crimson) 30%, transparent);
+    color: var(--vc-crimson);
+  }
+  .confirm:hover:enabled { background: var(--vc-crimson-soft); }
+}

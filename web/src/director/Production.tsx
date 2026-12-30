@@ -5,11 +5,13 @@ import {
   ShieldCheck, Star, TextAlignLeft, X,
 } from '@phosphor-icons/react';
 import type { AgentInfo, Project, SyncPlan, Version } from '../../../shared/desktop.ts';
+import { categoryKey, MAX_CATEGORY_LENGTH, UNCATEGORIZED_LABEL, validateCategoryName } from '../../../shared/categories.ts';
 import { INLINE_REVEAL_VARIANTS } from '../lib/motion.ts';
 import { useShortcuts } from '../lib/shortcuts.ts';
 import crewStyles from '../features/crew/Crew.module.css';
 import type { Common } from './model.ts';
-import { agents, kinds, linked, lyricsSummary, running, selected, stages, stamp } from './model.ts';
+import { agents, kinds, linked, lyricsSummary, message, running, selected, stages, stamp } from './model.ts';
+import styles from './ProjectDialog.module.css';
 import { Dialog, DialogCloseButton, IconButton, when } from './ui.tsx';
 
 const studio = window.studio!;
@@ -232,11 +234,41 @@ export function Versions({ project: p, run, patch, version, compare, watch, pair
 
 type Close = { close: () => void };
 
-export function ProjectDialog({ project: p, close, patch, run, sync, update }: Common & Close & { sync: () => void }) {
+export function ProjectDialog({ project: p, close, patch, run, sync, update, categories, onCreateCategory, onDelete }: Common & Close & {
+  categories: string[];
+  onCreateCategory: (name: string) => Promise<boolean>;
+  onDelete?: () => void;
+  sync?: () => void;
+}) {
   const [title, rename] = useState(p.title);
   const [brief, write] = useState(p.brief);
+  const [category, setCategory] = useState(() => categories.find(name => categoryKey(name) === categoryKey(p.category ?? '')) ?? '');
+  const [newCategory, setNewCategory] = useState<string>();
+  const [categoryError, setCategoryError] = useState('');
+  const [saving, setSaving] = useState(false);
   const [lyricsBusy, setLyricsBusy] = useState(false);
   const [lyricsNotice, setLyricsNotice] = useState('');
+  const busy = saving || lyricsBusy;
+
+  function editCategory(value?: string) {
+    setNewCategory(value);
+    setCategoryError('');
+  }
+  async function addCategory() {
+    if (busy) return;
+    setSaving(true);
+    try {
+      const name = validateCategoryName(newCategory);
+      if (await onCreateCategory(name)) {
+        setCategory(name);
+        editCategory();
+      } else setCategoryError('未能新建分类，请重试');
+    } catch (error) {
+      setCategoryError(message(error));
+    } finally {
+      setSaving(false);
+    }
+  }
   async function changeLyrics(action: 'set' | 'clear') {
     setLyricsBusy(true);
     setLyricsNotice('');
@@ -244,9 +276,35 @@ export function ProjectDialog({ project: p, close, patch, run, sync, update }: C
     setLyricsBusy(false);
     if (changed) setLyricsNotice(action === 'set' ? '已导入歌词' : '已移除歌词');
   }
-  return <Dialog title="作品信息与工程" subtitle={`${kinds[p.kind]} · ${stages[p.stage]}`} close={close}>
-    <div className="dd-form">
+  return <Dialog title="作品信息与工程" subtitle={`${kinds[p.kind]} · ${stages[p.stage]}`} close={close} busy={busy}>
+    <div className="dd-form" inert={busy || undefined}>
       <label>作品名称<input value={title} onChange={e => rename(e.target.value)} /></label>
+      <div className={styles.category}>
+        <div className={styles.row}>
+          <label>所属分类
+            <select aria-label="所属分类" value={category} onChange={e => setCategory(e.target.value)}>
+              <option value="">{UNCATEGORIZED_LABEL}</option>
+              {categories.map(name => <option key={name} value={name}>{name}</option>)}
+            </select>
+          </label>
+          <button type="button" className="dd-text" aria-expanded={newCategory !== undefined}
+            onClick={() => editCategory(newCategory === undefined ? '' : undefined)}><Plus size={14} />新建分类</button>
+        </div>
+        {newCategory !== undefined && <form className={styles.row} onSubmit={e => { e.preventDefault(); void addCategory(); }}>
+          <input autoFocus aria-label="新分类名称" placeholder="输入新分类名称" value={newCategory}
+            maxLength={MAX_CATEGORY_LENGTH} onChange={e => editCategory(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                e.stopPropagation();
+                editCategory();
+              }
+            }} />
+          <button type="submit">添加</button>
+          <button type="button" className="dd-text" onClick={() => editCategory()}>取消</button>
+        </form>}
+        {categoryError && <p role="alert" className="dd-warning">{categoryError}</p>}
+      </div>
       <label>创作要求与简报<textarea rows={4} value={brief} onChange={e => write(e.target.value)} /></label>
       {(p.kind === 'music' || p.lyrics) && <div className="dd-lyrics">
         <div className="dd-between">
@@ -270,7 +328,7 @@ export function ProjectDialog({ project: p, close, patch, run, sync, update }: C
         <button onClick={() => run(() => studio.reveal(p.id))}><FolderOpen />打开工作目录</button>
       </div>
       {p.location && <p className="dd-path" title={p.location}>{p.location}</p>}
-      {p.source && p.source !== p.location && <p className="dd-path" title={'关联原工程：' + p.source}>原工程：{p.source}</p>}
+      {p.source && p.source !== p.location && <p className="dd-path" title={p.source}>{linked(p) ? '原工程' : '工程副本'}：{p.source}</p>}
       {!!p.missing?.length && <div className="dd-sync">
         <b className="dd-warning">缺失的素材或引用（{p.missing.length}）</b>
         {p.missing.map(ref => <code key={ref}>{ref}</code>)}
@@ -278,19 +336,23 @@ export function ProjectDialog({ project: p, close, patch, run, sync, update }: C
       {(p.legacy || linked(p)) && <div className="dd-row">
         {p.legacy && <button onClick={() => run(() => studio.legacy(p.id))}>打开兼容审片</button>}
         {linked(p) && <button onClick={() => update(() => studio.relink(p.id))}>重新定位原目录</button>}
-        {linked(p) && <button onClick={sync}>写回与恢复</button>}
+        {linked(p) && sync && <button onClick={sync}>写回与恢复</button>}
       </div>}
     </div>
     <footer>
-      <DialogCloseButton>取消</DialogCloseButton>
-      <button className="dd-primary" disabled={!title.trim()} onClick={async () => {
-        if (await patch({ title: title.trim(), brief })) close();
+      {onDelete && <button type="button" className="dd-danger-ghost" style={{ marginRight: 'auto' }}
+        disabled={busy} onClick={onDelete}>删除作品</button>}
+      <DialogCloseButton disabled={busy}>取消</DialogCloseButton>
+      <button className="dd-primary" disabled={!title.trim() || busy} onClick={async () => {
+        setSaving(true);
+        if (await patch({ title: title.trim(), brief, category })) close();
+        else setSaving(false);
       }}>保存更改</button>
     </footer>
   </Dialog>;
 }
 
-export function SyncDialog({ project: p, close, run }: Common & Close) {
+export function SyncDialog({ project: p, close, run }: Pick<Common, 'project' | 'run'> & Close) {
   const [plan, result] = useState<SyncPlan>();
   const [restore, undo] = useState(false);
   const [busy, lock] = useState(false);

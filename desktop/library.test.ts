@@ -53,12 +53,176 @@ test('草稿、授权和进度按作品持久化；并发保存不会丢失任�
   assert.equal(first.position,1.5);
   assert.equal(first.grants[0].service,'图片工具');
   assert.deepEqual(second.grants,[]);
-  for (const field of ['source','location','id','jobs','versions','assets','lyrics','live','updated','__proto__']) {
+  for (const field of ['source','location','external','id','jobs','versions','assets','lyrics','live','updated','__proto__']) {
     await assert.rejects(lib.patch(a.id,{[field]:'x'} as ProjectPatch), /保留字段/);
   }
   await assert.rejects(lib.patch(a.id,{selected:'abc'}),/版本/);
   await assert.rejects(lib.patch(a.id,{position:NaN}),/无效/);
   assert.deepEqual(await restart.get(a.id),first);
+});
+
+test('创建与编辑作品时规范化分类，空值清除分类，非法输入不落盘', async t => {
+  const { lib } = await fixture(t);
+  const input = { kind: 'idea' as const, title: '旅行' };
+  const p = await lib.create({ ...input, category: '  城市   随拍  ' });
+  assert.equal(p.category, '城市 随拍');
+  assert.equal((await new Library(lib.root).get(p.id)).category, '城市 随拍');
+  for (const category of ['全部', '未分类', 'aLL', 'a\nb', 'x'.repeat(33), 42 as unknown as string]) {
+    await assert.rejects(lib.create({ ...input, category }), /分类/);
+    await assert.rejects(lib.patch(p.id, { category }), /分类/);
+  }
+  assert.deepEqual(await readdir(lib.root), [input.title]);
+  assert.equal((await lib.get(p.id)).category, p.category);
+  for (const category of ['', ' 　', undefined]) {
+    const edited = await lib.patch(p.id, { category: '  夜景   MV ' });
+    assert.equal(edited.category, '夜景 MV');
+    assert.equal('category' in await lib.patch(p.id, { category }), false);
+    assert.equal('category' in await lib.get(p.id), false);
+  }
+  assert.equal('category' in await lib.create({ ...input, category: '  ' }), false);
+});
+
+test('批量改名和清除分类覆盖历史库与外部作品，保留每个作品原有的更新时间', async t => {
+  const { lib, root } = await fixture(t);
+  const legacy = join(root, '旧库');
+  const a = await lib.create({ kind: 'idea', title: '甲', category: 'MV' });
+  const b = await lib.create({ kind: 'idea', title: '乙', category: 'mv', saveDir: legacy });
+  const c = await lib.create({ kind: 'idea', title: '丙', category: 'Mv', saveDir: join(root, '另存') });
+  const other = await lib.create({ kind: 'idea', title: '丁', category: '短片' });
+  const library = new Library(lib.root, { legacyRoots: [legacy], externalWorks: [c.location!] });
+  await assert.rejects(library.renameCategory('MV', '未分类'), /分类/);
+  assert.equal(await library.renameCategory('mV', '  音乐   Video '), 3);
+  for (const p of [a, b, c]) {
+    const renamed = await library.get(p.id);
+    assert.equal(renamed.category, '音乐 Video');
+    assert.equal(renamed.updated, p.updated);
+  }
+  assert.equal(await library.clearCategory('音乐 video'), 3);
+  assert.equal(await library.clearCategory('音乐 Video'), 0);
+  for (const p of [a, b, c]) {
+    const cleared = await library.get(p.id);
+    assert.equal('category' in cleared, false);
+    assert.equal(cleared.updated, p.updated);
+  }
+  assert.equal((await library.get(other.id)).category, other.category);
+  assert.equal((await library.get(other.id)).updated, other.updated);
+});
+
+test('只有已登记且位于扫描根之外的作品可以仅取消登记，外部标志不写入草稿', async t => {
+  const { lib, root } = await fixture(t);
+  const legacy = join(root, '旧库');
+  const local = await lib.create({ kind: 'idea', title: '默认' });
+  const old = await lib.create({ kind: 'idea', title: '旧作', saveDir: legacy });
+  const custom = await lib.create({ kind: 'idea', title: '外部', saveDir: join(root, '作品库备份') });
+  assert.equal(custom.external, undefined);
+  await assert.rejects(lib.remove(custom.id, 'unlink'), /无法仅取消登记/);
+  lib.setLegacyRoots([legacy]);
+  lib.setExternalWorks([local.location!, old.location!, custom.location!]);
+  for (const p of [local, old]) {
+    assert.equal((await lib.get(p.id)).external, undefined);
+    await assert.rejects(lib.remove(p.id, 'unlink'), /无法仅取消登记/);
+  }
+  assert.equal((await lib.list()).find(p => p.id === custom.id)?.external, true);
+  const saved = await lib.update(custom.id, p => { p.external = true; });
+  assert.equal(saved.external, true);
+  const meta = join(custom.location!, 'project.json');
+  const before = await readFile(meta, 'utf8');
+  assert.equal('external' in JSON.parse(before), false);
+  const result = await lib.remove(custom.id, 'unlink', async () => assert.fail('取消登记不能调用回收站'));
+  assert.deepEqual(result, { dir: custom.location, wasExternal: true });
+  lib.setExternalWorks([]);
+  assert.deepEqual(await readFile(meta, 'utf8'), before);
+  await assert.rejects(lib.get(custom.id));
+  assert.deepEqual(new Set((await lib.list()).map(p => p.id)), new Set([local.id, old.id]));
+});
+
+test('关联和复制的作品只回收各自工作区，原工程目录与全部文件逐字节不变', async t => {
+  const { lib, root, file, link } = await fixture(t);
+  async function snapshot() {
+    const entries = await readdir(file, { recursive: true, withFileTypes: true });
+    const tree = new Map<string, Buffer | null>();
+    for (const entry of entries) {
+      const path = join(entry.parentPath, entry.name);
+      tree.set(path, entry.isDirectory() ? null : await readFile(path));
+    }
+    return tree;
+  }
+  const original = await snapshot();
+  for (const copy of [false, true]) {
+    const p = await lib.create({ ...link, copy });
+    const workspace = await lib.get(p.id);
+    const trash = join(root, '回收站-' + p.id);
+    const result = await lib.remove(p.id, 'trash', async dir => {
+      assert.equal(dir, workspace.location);
+      assert.notEqual(await realpath(dir), await realpath(file));
+      await rename(dir, trash);
+    });
+    assert.deepEqual(result, { dir: workspace.location, wasExternal: false });
+    assert.equal(await exists(p.location!), false);
+    assert.ok(await exists(join(trash, 'project.json')));
+    assert.equal(await exists(join(trash, 'source')), copy);
+    assert.deepEqual(await snapshot(), original);
+    await assert.rejects(lib.get(p.id));
+  }
+});
+
+test('回收外部工作区遇到临时文件锁时重试同一个目录', async t => {
+  const { lib, root } = await fixture(t);
+  const p = await lib.create({ kind: 'idea', title: '拍摄', saveDir: join(root, '另存') });
+  lib.setExternalWorks([p.location!]);
+  let attempts = 0;
+  const result = await lib.remove(p.id, 'trash', async dir => {
+    assert.equal(dir, p.location);
+    if (++attempts === 1) throw Object.assign(Error('busy'), { code: 'EBUSY' });
+    await rename(dir, join(root, '回收站'));
+  });
+  assert.equal(attempts, 2);
+  assert.equal(await exists(p.location!), false);
+  assert.deepEqual(result, { dir: p.location, wasExternal: true });
+});
+
+test('回收重试不触碰同名替换目录，持续占用时保留作品并提示关闭窗口', async t => {
+  const { lib, root } = await fixture(t);
+  const p = await lib.create({ kind: 'idea', title: '保留' });
+  let calls = 0;
+  await assert.rejects(lib.remove(p.id, 'trash', async () => {
+    calls++;
+    throw Object.assign(Error('locked'), { code: calls % 2 ? 'EPERM' : 'EACCES' });
+  }), /占用.*重试/);
+  assert.equal(calls, 4);
+  assert.equal((await lib.get(p.id)).title, p.title);
+  await assert.rejects(lib.remove(p.id, 'trash', async dir => {
+    assert.equal(++calls, 5);
+    await rename(dir, join(root, '原工作区'));
+    await mkdir(dir);
+    throw Object.assign(Error('busy'), { code: 'EBUSY' });
+  }), /目录已更改/);
+  assert.equal(calls, 5);
+  assert.ok(await exists(join(root, '原工作区', 'project.json')));
+});
+
+test('回收前拒绝非法参数、扫描根、目录联接和与原工程重合的工作区', async t => {
+  const { lib, root } = await fixture(t);
+  const p = await lib.create({ kind: 'idea', title: '保留' });
+  const dir = p.location!;
+  const targets: string[] = [];
+  const trash = async (target: string) => { targets.push(target); };
+  await assert.rejects(lib.remove('../bad', 'trash', trash));
+  await assert.rejects(lib.remove(p.id, 'invalid' as 'trash', trash));
+  await assert.rejects(lib.remove(p.id));
+  const asRoot = new Library(dir, { externalWorks: [dir] });
+  const asLegacy = new Library(join(root, '新库'), { legacyRoots: [dir], externalWorks: [dir] });
+  await assert.rejects(asRoot.remove(p.id, 'trash', trash));
+  await assert.rejects(asLegacy.remove(p.id, 'trash', trash));
+  await lib.update(p.id, project => { project.source = dir; });
+  await assert.rejects(lib.remove(p.id, 'trash', trash));
+  await lib.update(p.id, project => { delete project.source; });
+  const moved = join(root, '已移动');
+  await rename(dir, moved);
+  await symlink(moved, dir, 'junction');
+  await assert.rejects(lib.remove(p.id, 'trash', trash));
+  assert.deepEqual(targets, []);
+  assert.ok(await exists(join(moved, 'project.json')));
 });
 
 test('关联与复制彼此独立，导入旧作时间轴；隔离审片不改原作，重定位后保留草稿', async t => {

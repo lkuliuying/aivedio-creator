@@ -1,29 +1,56 @@
 import { useState } from 'react';
-import { Menu } from '@base-ui/react/menu';
 import {
-  Check, DotsThree, Folder, FolderOpen, Play, SquaresFour, WarningCircle,
+  Check, DotsThree, Folder, FolderOpen, FolderSimple, PencilSimple, Play, Plus, SquaresFour, Trash, WarningCircle,
 } from '@phosphor-icons/react';
+import { categoryKey, UNCATEGORIZED_LABEL } from '../../../../shared/categories.ts';
 import type { Project } from '../../../../shared/desktop.ts';
 import { poster } from '../../assets/mist/index.ts';
 import { kinds, type Run } from '../../director/model.ts';
 import { time, when } from '../../director/ui.tsx';
-import { ContextMenu } from '../../ui/ContextMenu/ContextMenu.tsx';
-import menu from '../../ui/ContextMenu/ContextMenu.module.css';
+import { ContextMenu, DropdownMenu, type MenuEntry } from '../../ui/ContextMenu/ContextMenu.tsx';
 import { getProjectStatus } from '../projects/projectStatus.ts';
 import type { LibraryTarget } from './resolveLibraryTarget.ts';
 import styles from './Library.module.css';
+import tree from './ProjectTree.module.css';
 
 export type Review = (project: Project, versionId?: string, view?: 'desk' | 'board') => void;
-type CardProps = { target: LibraryTarget; onReview: Review; run: Run };
+export type ProjectActions = {
+  categories: string[];
+  onEdit: (project: Project) => void;
+  onMoveCategory: (project: Project, category: string) => void;
+  onNewCategoryFor: (project: Project) => void;
+  onDelete: (project: Project) => void;
+};
+type CardProps = ProjectActions & { target: LibraryTarget; onReview: Review; run: Run };
 
-function projectItems({ target: { project, version, shots }, onReview, run }: CardProps) {
+function projectItems({
+  target: { project, version, shots }, onReview, run, categories, onEdit, onMoveCategory, onNewCategoryFor, onDelete,
+}: CardProps): MenuEntry[] {
+  const current = categoryKey(project.category ?? '');
+  const moveItems = [...categories, ''].map((category): MenuEntry => {
+    const selected = categoryKey(category) === current;
+    return {
+      id: 'category-' + category, label: category || UNCATEGORIZED_LABEL,
+      icon: selected ? <Check size={14} weight="bold" /> : <span className={tree.checkSpace} />,
+      onSelect: () => { if (!selected) onMoveCategory(project, category); },
+    };
+  });
   return [
     { id: 'open', label: '打开作品', icon: <Play size={14} weight="fill" />,
       onSelect: () => onReview(project, version?.id) },
     ...(!version && !shots.length ? [] : [{ id: 'board', label: '分镜总览', icon: <SquaresFour size={14} />,
       onSelect: () => onReview(project, version?.id, 'board') }]),
+    { kind: 'separator', id: 'manage' },
+    { id: 'edit', label: '编辑作品信息…', icon: <PencilSimple size={14} />, onSelect: () => onEdit(project) },
+    { kind: 'submenu', id: 'move', label: '移动到分类', icon: <FolderSimple size={14} />, items: [
+      ...moveItems,
+      { kind: 'separator', id: 'create' },
+      { id: 'new-category', label: '新建分类…', icon: <Plus size={14} />, onSelect: () => onNewCategoryFor(project) },
+    ] },
     { id: 'reveal', label: '在资源管理器中查看', icon: <FolderOpen size={14} />,
       onSelect: () => void run(() => window.studio!.reveal(project.id)) },
+    { kind: 'separator', id: 'remove' },
+    { id: 'delete', label: '删除作品…', icon: <Trash size={14} />, danger: true, onSelect: () => onDelete(project) },
   ];
 }
 
@@ -53,20 +80,11 @@ export function ProjectRow(props: CardProps & {
         <button className={styles.project} aria-current={active ? "true" : undefined} onClick={open} aria-label={project.title} title={project.title}>
           <Folder size={16} /><span className={styles.ellipsis}>{project.title}</span><Status project={project} compact />
         </button>
-        <Menu.Root>
-          <Menu.Trigger aria-label={project.title + ' 的更多操作'} className={styles.more}><DotsThree size={16} weight="bold" /></Menu.Trigger>
-          <Menu.Portal>
-            <Menu.Positioner align="end" sideOffset={4} style={{ zIndex: 80 }}>
-              <Menu.Popup className={menu.popup}>
-                {items.map(item => (
-                  <Menu.Item key={item.id} className={menu.item} onClick={item.onSelect}>
-                    {item.icon}{item.label}
-                  </Menu.Item>
-                ))}
-              </Menu.Popup>
-            </Menu.Positioner>
-          </Menu.Portal>
-        </Menu.Root>
+        <DropdownMenu items={items}>
+          <button type="button" aria-label={project.title + ' 的更多操作'} className={styles.more}>
+            <DotsThree size={16} weight="bold" />
+          </button>
+        </DropdownMenu>
       </div>
       {version && (
         <button className={styles.sub} aria-current={active === 'desk'} onClick={() => onReview(project, version.id, 'desk')}>
@@ -125,7 +143,10 @@ export function ProjectTile(props: CardProps) {
             <b className={styles.ellipsis}>{project.title}</b>
             <Status project={project} />
           </span>
-          <small className={styles.ellipsis}>{meta}</small>
+          <small className={tree.meta}>
+            {project.category && <span className={tree.category} title={project.category}>{project.category}</span>}
+            <span className={styles.ellipsis}>{meta}</span>
+          </small>
         </span>
       </button>
     </ContextMenu>

@@ -1,4 +1,6 @@
 @layer components {
+  .positioner { z-index: 80; }
+
   .popup {
     background: var(--vc-bg-popover);
     color: var(--vc-ink);
@@ -7,6 +9,10 @@
     box-shadow: var(--vc-shadow-popover);
     padding: var(--vc-space-1);
     min-width: 172px;
+    max-width: min(320px, var(--available-width));
+    max-height: var(--available-height);
+    overflow-y: auto;
+    overscroll-behavior: contain;
     z-index: 70;
     outline: none;
     transform-origin: var(--transform-origin);
@@ -37,7 +43,11 @@
     outline: none;
   }
 
-  .item[data-highlighted] {
+  .item > svg { flex: none; }
+  .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .caret { margin-left: auto; }
+
+  .item[data-highlighted], .item[data-popup-open] {
     background: var(--vc-hover);
     color: var(--vc-ink-hover);
   }
